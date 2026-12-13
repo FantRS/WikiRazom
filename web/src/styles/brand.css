@@ -1,0 +1,366 @@
+/*
+ * Brand identity: the mark, the wordmark and the login screen. The mark's colours are tokens here, so a new brand colour
+ * changes in one place. The tile uses --app-gradient from styles.css; the glyph stays white in both themes.
+ * Keep public/favicon.svg, the PNG icons and the manifest in step with these values (see scripts/make-icons.mjs).
+ */
+
+:root {
+    --app-brand-glyph: #ffffff;
+    --app-brand-spark: #ffd166;
+}
+
+/* ================================================================ mark and wordmark */
+
+.brand-mark {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    background: var(--app-gradient);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.brand-mark-glyph {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.brand-mark-letter {
+    fill: var(--app-brand-glyph);
+}
+
+.brand-mark-spark {
+    fill: var(--app-brand-spark);
+}
+
+.brand-wordmark {
+    color: var(--app-text);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+}
+
+.brand-wordmark-dot {
+    color: var(--app-accent);
+}
+
+/* ================================================================ login */
+
+.login-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    background: var(--app-bg);
+}
+
+/* The form column: brand head on top, the card centred in the rest of the height. */
+.login-form-pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 32px;
+    min-width: 0;
+    padding: 24px 16px 48px;
+}
+
+.login-brand-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 17px;
+}
+
+.login-form-body {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 380px;
+}
+
+.login-card-title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: var(--app-text);
+}
+
+/* The showcase is decorative and hidden on phones, where only the form is shown. */
+.login-showcase {
+    display: none;
+}
+
+.login-showcase-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 560px;
+}
+
+.login-tagline {
+    margin: 0;
+    font-family: var(--mantine-font-family-headings);
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--app-text);
+    text-wrap: balance;
+}
+
+.login-lead {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--app-text-muted);
+}
+
+/* Product preview: a miniature app window built from tokens only. aria-hidden in LoginPage, no images, no motion. */
+.login-preview {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 640px;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+    box-shadow: 0 24px 56px -24px rgba(16, 24, 40, 0.28);
+}
+
+.login-preview-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+}
+
+.login-preview-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--app-border-strong);
+}
+
+.login-preview-search {
+    display: flex;
+    align-items: center;
+    width: 180px;
+    height: 22px;
+    margin-left: 12px;
+    padding: 0 8px;
+    border: 1px solid var(--app-border);
+    border-radius: 6px;
+    background: var(--app-surface);
+    font-size: 11px;
+    color: var(--app-text-faint);
+}
+
+.login-preview-body {
+    display: grid;
+    grid-template-columns: 172px minmax(0, 1fr);
+    min-height: 320px;
+}
+
+.login-preview-side {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 16px 10px;
+    border-right: 1px solid var(--app-border);
+    background: var(--app-sidebar-bg);
+}
+
+.login-preview-label {
+    margin: 14px 8px 4px;
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--app-text-faint);
+}
+
+.login-preview-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+.login-preview-nav.is-active {
+    background: var(--app-active);
+    color: var(--app-active-text);
+    font-weight: 600;
+}
+
+.login-preview-icon {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: var(--app-border-strong);
+}
+
+.login-preview-icon.is-accent {
+    background: var(--app-accent);
+}
+
+.login-preview-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 24px 28px;
+}
+
+.login-preview-crumb {
+    font-size: 11px;
+    color: var(--app-text-faint);
+}
+
+.login-preview-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--app-text);
+}
+
+.login-preview-line {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--app-border-strong);
+    opacity: 0.6;
+}
+
+.login-preview-callout {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0;
+    padding: 12px 14px;
+    border-left: 3px solid var(--app-accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--app-accent-soft);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--app-text);
+}
+
+.login-preview-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+.login-preview-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.login-preview-card-head strong {
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text);
+}
+
+.login-preview-spark {
+    display: block;
+    width: 100%;
+    height: 56px;
+}
+
+.login-preview-spark polygon {
+    fill: var(--app-accent-soft);
+}
+
+.login-preview-spark polyline {
+    fill: none;
+    stroke: var(--app-accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+@media (min-width: 900px) {
+    .login-shell {
+        flex-direction: row;
+    }
+
+    .login-form-pane {
+        flex: 0 0 clamp(400px, 40%, 480px);
+        padding: 40px 32px;
+    }
+
+    .login-showcase {
+        position: relative;
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        justify-content: center;
+        gap: 40px;
+        min-width: 0;
+        padding: 48px 56px;
+        overflow: hidden;
+        border-left: 1px solid var(--app-border);
+        background: var(--login-backdrop), var(--app-sidebar-bg);
+    }
+
+    /* Faint dot grid behind the copy and the preview; it fades out towards the edges. */
+    .login-showcase::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(var(--app-border-strong) 1px, transparent 1px);
+        background-size: 22px 22px;
+        mask-image: radial-gradient(ellipse 70% 60% at 40% 45%, black 20%, transparent 75%);
+        opacity: 0.7;
+        pointer-events: none;
+    }
+
+    .login-showcase-copy {
+        max-width: 560px;
+    }
+
+    .login-preview {
+        max-width: 640px;
+    }
+}
+
+/* Narrow desktop windows: the preview keeps its window and content, but drops the sidebar. */
+@media (min-width: 900px) and (max-width: 1099px) {
+    .login-preview-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .login-preview-side {
+        display: none;
+    }
+}

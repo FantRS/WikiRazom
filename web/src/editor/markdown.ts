@@ -1,0 +1,20 @@
+/*
+ * Markdown bridge of the live editor: the BlockNote document <-> the Markdown stored on the server.
+ * The conversion rules are in markdown-core.ts (shared with the server tests); this file only connects them to the editor.
+ */
+import type { BlockNoteEditor } from "@blocknote/core";
+import { fromCoreBlocks, prepareForMarkdown, tidyCalloutMarkdown, type CoreBlock } from "./markdown-core";
+
+type AnyEditor = BlockNoteEditor<any, any, any>;
+
+/** Markdown of the given blocks. Custom blocks become fences and alerts; nested non-list blocks are flattened. */
+export function toMarkdown(editor: AnyEditor, blocks: readonly unknown[]): string {
+    const prepared = prepareForMarkdown(blocks as CoreBlock[]);
+    return tidyCalloutMarkdown(editor.blocksToMarkdownLossy(prepared as unknown as Parameters<AnyEditor["blocksToMarkdownLossy"]>[0]));
+}
+
+/** Editor blocks for stored Markdown: valid chart, mermaid and math fences and [!TYPE] quotes become custom blocks. */
+export function fromMarkdown<E extends AnyEditor>(editor: E, markdown: string): Parameters<E["replaceBlocks"]>[1] {
+    const parsed = editor.tryParseMarkdownToBlocks(markdown) as unknown as CoreBlock[];
+    return fromCoreBlocks(parsed) as unknown as Parameters<E["replaceBlocks"]>[1];
+}

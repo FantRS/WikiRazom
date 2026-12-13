@@ -1,0 +1,632 @@
+/*
+ * WikiRazom AI surfaces: drawer, chat, answers, editor preview. Colours come from the tokens in styles.css, so light and
+ * dark themes match. The violet gradient (--app-gradient) is the AI accent: the sparkles tile and the send button only.
+ */
+
+/* ================================================================ accent */
+
+.ai-brand-tile {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    background: var(--app-gradient);
+    color: var(--app-brand-glyph);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.ai-brand-tile--sm {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+}
+
+/* AI button (editor toolbar, proposal review): a default button. The gradient is only on the sparkles tile inside it. */
+.ai-button.mantine-Button-root {
+    background: var(--app-surface) !important;
+    color: var(--app-text) !important;
+    border: 1px solid var(--app-border-strong) !important;
+    box-shadow: none;
+}
+
+.ai-button.mantine-Button-root:hover:not(:disabled) {
+    background: var(--app-hover) !important;
+}
+
+/* The small gradient tile with the sparkles icon: 16px, radius 4. */
+.ai-spark-tile {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: var(--app-gradient);
+    color: var(--app-brand-glyph);
+}
+
+/* AI send button: gradient fill, white label. Mantine's own background is overridden with !important. */
+.ai-send.mantine-ActionIcon-root {
+    background: var(--app-gradient) !important;
+    color: var(--app-brand-glyph) !important;
+    border: 0 !important;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.ai-send.mantine-ActionIcon-root:hover:not(:disabled) {
+    filter: brightness(1.06);
+}
+
+.ai-button.mantine-Button-root:disabled,
+.ai-button.mantine-Button-root[data-disabled],
+.ai-send.mantine-ActionIcon-root:disabled,
+.ai-send.mantine-ActionIcon-root[data-disabled] {
+    background: var(--app-surface-sunken) !important;
+    color: var(--app-text-faint) !important;
+    box-shadow: none;
+}
+
+.ai-send.is-stop.mantine-ActionIcon-root {
+    background: var(--app-surface-sunken) !important;
+    color: var(--app-text) !important;
+    border: 1px solid var(--app-border-strong) !important;
+    box-shadow: none;
+}
+
+/* ================================================================ drawer */
+
+.ai-drawer.mantine-Drawer-content {
+    width: min(460px, 100vw) !important;
+    max-width: 100vw;
+    display: flex;
+    flex-direction: column;
+}
+
+.ai-drawer-body.mantine-Drawer-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+
+.ai-drawer-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.ai-drawer-titles {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+}
+
+.ai-drawer-name {
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+.ai-drawer-sub {
+    font-size: 12px;
+    color: var(--app-text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ai-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.ai-panel-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.ai-scope {
+    flex: 1;
+    min-width: 180px;
+}
+
+.ai-panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* Suggested questions: full-width, left-aligned rows with a small icon; hover tint, no pills. */
+.ai-starters {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    width: 100%;
+    margin-top: 4px;
+}
+
+.ai-starter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--mantine-radius-md);
+    background: transparent;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--app-text);
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+}
+
+.ai-starter:hover:not(:disabled) {
+    background: var(--app-hover);
+}
+
+.ai-starter:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.ai-starter-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--app-accent-soft);
+    color: var(--app-accent);
+}
+
+.ai-starter-text {
+    min-width: 0;
+}
+
+.ai-bubble-user {
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 14px 14px 4px 14px;
+    background: var(--app-active);
+    color: var(--app-text);
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ai-message {
+    align-self: stretch;
+    min-width: 0;
+}
+
+.ai-panel-composer {
+    border-top: 1px solid var(--app-border);
+    padding: 12px 16px 12px;
+    background: var(--app-surface-raised);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ai-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ai-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.ai-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.ai-composer-hint {
+    display: none;
+}
+
+@media (min-width: 640px) {
+    .ai-composer-hint {
+        display: block;
+    }
+}
+
+.ai-send.mantine-ActionIcon-root {
+    flex-shrink: 0;
+}
+
+/* ================================================================ answer */
+
+.ai-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--app-text);
+}
+
+.ai-answer.is-compact {
+    gap: 8px;
+    font-size: 13.5px;
+}
+
+.ai-answer-pending {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ai-answer-error.mantine-Alert-root {
+    font-size: 13px;
+}
+
+.ai-answer-actions {
+    margin-top: 2px;
+}
+
+.ai-footnote {
+    margin-top: -2px;
+}
+
+.ai-stopped {
+    font-style: italic;
+}
+
+/* Streaming caret: a thin accent bar that breathes gently instead of blinking. Reduced motion keeps it solid. */
+.ai-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    border-radius: 1px;
+    background: var(--app-accent);
+    animation: ai-caret-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes ai-caret-breathe {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.3;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ai-caret {
+        animation: none;
+    }
+}
+
+/* Sources row: chips with the page title and its space key. */
+.ai-sources {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--app-border);
+}
+
+.ai-sources-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-faint);
+    margin-right: 2px;
+}
+
+.ai-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 9px 3px 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-surface);
+    color: var(--app-text);
+    font-size: 12.5px;
+    text-decoration: none;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ai-source:hover {
+    border-color: var(--app-border-strong);
+    background: var(--app-hover);
+}
+
+.ai-source-n {
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.ai-source-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ai-source-space {
+    flex-shrink: 0;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 11px;
+}
+
+/* ================================================================ Markdown */
+
+.ai-md {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ai-md > :first-child {
+    margin-top: 0;
+}
+
+.ai-md > :last-child {
+    margin-bottom: 0;
+}
+
+.ai-md-p {
+    margin: 0 0 10px;
+}
+
+.ai-md-heading {
+    margin: 14px 0 6px;
+    font-weight: 650;
+    line-height: 1.35;
+    color: var(--app-text);
+}
+
+h3.ai-md-heading {
+    font-size: 15px;
+}
+
+h4.ai-md-heading {
+    font-size: 14px;
+}
+
+.ai-md-list {
+    margin: 0 0 10px;
+    padding-left: 22px;
+}
+
+.ai-md-list li {
+    margin: 3px 0;
+    padding-left: 2px;
+}
+
+.ai-md-list li > .ai-md-p {
+    margin: 0;
+}
+
+.ai-md-list li > .ai-md-list {
+    margin: 4px 0 0;
+}
+
+.ai-md-list.is-task {
+    padding-left: 0;
+    list-style: none;
+}
+
+.ai-md-task {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.ai-md-task > .ai-md-p {
+    flex: 1;
+    min-width: 0;
+}
+
+.ai-md-check {
+    width: 15px;
+    height: 15px;
+    margin: 4px 0 0;
+    flex-shrink: 0;
+    accent-color: var(--app-accent);
+}
+
+.ai-md-quote {
+    margin: 0 0 10px;
+    padding: 2px 0 2px 12px;
+    border-left: 2px solid var(--app-border-strong);
+    color: var(--app-text-muted);
+}
+
+.ai-md-rule {
+    border: 0;
+    border-top: 1px solid var(--app-border);
+    margin: 12px 0;
+}
+
+.ai-md-link {
+    color: var(--app-active-text);
+    text-decoration: underline;
+    text-decoration-color: var(--app-border-strong);
+    text-underline-offset: 2px;
+}
+
+.ai-md-link:hover {
+    text-decoration-color: currentColor;
+}
+
+.ai-md-inline-code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 0.9em;
+}
+
+.ai-md-code {
+    margin: 0 0 10px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+    overflow: hidden;
+}
+
+.ai-md-code-lang {
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--app-border);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 11px;
+    color: var(--app-text-faint);
+}
+
+.ai-md-code pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre;
+}
+
+/* Citation chip [n]: small, round, clickable. */
+.ai-cite {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    margin: 0 2px;
+    padding: 0 5px;
+    border: 1px solid var(--app-border-strong);
+    border-radius: 9px;
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1;
+    vertical-align: 1px;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+
+.ai-cite:hover:not(:disabled) {
+    background: var(--app-active);
+    border-color: var(--app-accent);
+}
+
+.ai-cite:disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+/* ================================================================ editor preview */
+
+.ai-write-result {
+    min-height: 60px;
+    max-height: min(52vh, 480px);
+    overflow-y: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    font-size: 14.5px;
+}
+
+.ai-write-original {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+    font-size: 13px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+/* ================================================================ command palette */
+
+.ai-palette-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--app-border);
+}
+
+.ai-palette-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ai-palette-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ proposal review */
+
+/* ================================================================ small screens */
+
+@media (max-width: 480px) {
+    .ai-panel-toolbar,
+    .ai-panel-composer,
+    .ai-panel-body {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    .ai-bubble-user {
+        max-width: 94%;
+    }
+
+    .ai-scope {
+        min-width: 0;
+        width: 100%;
+    }
+}

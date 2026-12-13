@@ -1,0 +1,61 @@
+/**
+ * Search on a real PostgreSQL server with 3000 pages: constant query counts whatever the number of matches, the window
+ * total, and the backfill of raw rows. Wall-clock budgets are in test/perf-search.pg.test.ts. Uses the embedded-postgres
+ * binaries; skip with SKIP_PG=1.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type SearchCorpus, queryCounts, startSearchCorpus } from "./helpers/search-pg.js";
+
+const skip = process.env.SKIP_PG === "1";
+const itLong = (name: string, fn: () => Promise<void>): void => it(name, fn, 300_000);
+
+describe.skipIf(skip)("search on PostgreSQL with 3000 pages", () => {
+    let corpus: SearchCorpus;
+
+    beforeAll(async () => {
+        corpus = await startSearchCorpus();
+        expect(corpus.backfilled).toBe(3000);
+    }, 600_000);
+
+    afterAll(async () => {
+        await corpus?.close();
+    }, 120_000);
+
+    itLong("the backfill filled every raw row and the typo dictionary holds the corpus words", async () => {
+        const left = await corpus.db.one<{ n: number }>("SELECT count(*)::int AS n FROM pages WHERE search_stems IS NULL");
+        expect(left?.n).toBe(0);
+        const terms = await corpus.db.one<{ n: number }>("SELECT count(*)::int AS n FROM search_terms");
+        expect(terms?.n).toBeGreaterThan(1000);
+    });
+
+    itLong("reader: a common word returns the limit, the total counts readable pages only", async () => {
+        const res = await corpus.svc.searchDetailed(corpus.reader, "навантаження", { limit: 20 });
+        expect(res.hits).toHaveLength(20);
+        expect(res.total).toBe(1000);
+        const admin3000 = await corpus.svc.searchDetailed(corpus.admin, "навантаження", { limit: 20 });
+        expect(admin3000.total).toBe(3000);
+    });
+
+    itLong("reader: 2000 hidden matches are never counted and cost a constant number of queries", async () => {
+        const counts = await queryCounts(() => corpus.svc.searchDetailed(corpus.reader, "прихованийтермін", { limit: 20 }), 5);
+        const res = await corpus.svc.searchDetailed(corpus.reader, "прихованийтермін", { limit: 20 });
+        expect(res.hits).toEqual([]);
+        expect(res.total).toBe(0);
+        expect(Math.max(...counts), `queries for 2000 hidden matches: ${counts}`).toBeLessThanOrEqual(12);
+    });
+
+    itLong("query count does not depend on the number of matches", async () => {
+        // Only the queries the search call itself issues are counted: indexer and term-flush queries are not.
+        // The admin has no access step: a rare word (3 matches) and a common word (3000 matches) cost the same queries.
+        const rareAdmin = await queryCounts(() => corpus.svc.search(corpus.admin, "зефірбурштин", { limit: 20 }), 10);
+        const commonAdmin = await queryCounts(() => corpus.svc.search(corpus.admin, "навантаження", { limit: 20 }), 10);
+        expect(new Set(commonAdmin).size, `admin queries ${commonAdmin}`).toBe(1);
+        expect(commonAdmin[0], `rare ${rareAdmin[0]} vs common ${commonAdmin[0]}`).toBe(rareAdmin[0]);
+        // The reader pays for each matched space once (its access map), never per match: the common word also matches
+        // the hidden space, so it costs one access map more than the rare word.
+        const rare = await queryCounts(() => corpus.svc.search(corpus.reader, "зефірбурштин", { limit: 20 }), 10);
+        const common = await queryCounts(() => corpus.svc.search(corpus.reader, "навантаження", { limit: 20 }), 10);
+        expect(new Set(common).size, `reader queries ${common}`).toBe(1);
+        expect(common[0] - rare[0], `reader rare ${rare[0]} vs common ${common[0]}`).toBeLessThanOrEqual(6);
+    });
+});

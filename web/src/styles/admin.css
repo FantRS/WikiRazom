@@ -1,0 +1,1282 @@
+/*
+ * Feature styles for the admin console, login screen, search palette and permissions drawer.
+ * Use only the tokens from ../styles.css (--app-*) and Mantine variables, so light and dark themes both work.
+ */
+
+/* ================================================================ admin: page tabs */
+
+.admin-tab-list.mantine-Tabs-list {
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.admin-tab-list.mantine-Tabs-list::-webkit-scrollbar {
+    display: none;
+}
+
+.admin-tabs .mantine-Tabs-tab {
+    flex-shrink: 0;
+    gap: 6px;
+    padding: 10px 12px 11px;
+    font-size: 14px;
+}
+
+.admin-tabs .mantine-Tabs-tab[data-active] {
+    font-weight: 600;
+}
+
+/* Phones: the tabs wrap onto a second line. A hidden-scrollbar strip left the last tabs out of sight. */
+@media (max-width: 640px) {
+    .admin-tab-list.mantine-Tabs-list {
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+}
+
+/* ================================================================ admin: toolbar */
+
+.admin-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.admin-toolbar-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.admin-toolbar-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.admin-search {
+    width: 300px;
+    max-width: 100%;
+}
+
+.admin-lead {
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* ================================================================ admin: tables */
+
+/* A flush table panel. The Table.ScrollContainer carries this class too, so it scrolls inside its border. */
+.admin-surface {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+}
+
+.surface.admin-surface {
+    overflow: hidden;
+}
+
+.admin-table .mantine-Table-thead {
+    background: var(--app-surface-sunken);
+}
+
+.admin-table .mantine-Table-th {
+    padding-block: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.admin-table .mantine-Table-td {
+    vertical-align: middle;
+    border-color: var(--app-border);
+}
+
+.admin-person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.admin-person-text {
+    min-width: 0;
+}
+
+.admin-person-name {
+    display: flex;
+    align-items: baseline;
+    max-width: 280px;
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.3;
+    color: var(--app-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-person-meta {
+    margin-top: 2px;
+    max-width: 280px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    color: var(--app-text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-row-actions {
+    justify-content: flex-end;
+}
+
+/* ================================================================ admin: audit */
+
+.admin-mono {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12px;
+}
+
+.admin-mono-faint {
+    color: var(--app-text-faint);
+}
+
+/* The audit filters share one width on desktop and fill the row on phones. */
+.audit-filter {
+    width: 210px;
+}
+
+@media (max-width: 640px) {
+    .audit-filter {
+        width: 100%;
+    }
+}
+
+.admin-mono-chip {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--app-text);
+    white-space: nowrap;
+}
+
+/* Event names are Ukrainian text, so the chip uses the UI font; the raw code stays in the title. */
+.admin-action-chip {
+    font-family: inherit;
+}
+
+.admin-detail {
+    margin: 0;
+    max-height: 240px;
+    overflow: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--app-text-muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ================================================================ admin: token form (stepper-like sections) */
+
+.token-step {
+    padding: 20px 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.token-step:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.token-step-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.token-step-index {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--app-border);
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.token-step-titles {
+    flex: 1;
+    min-width: 0;
+    padding-top: 2px;
+}
+
+.token-step-title {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+.token-step-desc {
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--app-text-faint);
+}
+
+.token-step-body {
+    padding-left: 36px;
+}
+
+.token-actions {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--app-border);
+}
+
+/* Tool checklist: a bordered list with hairline rows. */
+.tool-list {
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+}
+
+.tool-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--app-border);
+    transition: background 100ms ease;
+}
+
+.tool-row:first-child {
+    border-top: 0;
+}
+
+.tool-row:hover {
+    background: var(--app-hover);
+}
+
+.tool-row.is-disabled {
+    opacity: 0.6;
+}
+
+.tool-row .mantine-Checkbox-root {
+    padding-top: 2px;
+}
+
+.tool-row-text {
+    flex: 1;
+    min-width: 0;
+}
+
+/* One-time token and config snippets: sunken well with a copy button in the corner. */
+.token-code-well {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 12px 12px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+}
+
+.token-code-well.is-secret {
+    border-color: color-mix(in srgb, var(--mantine-color-orange-6) 50%, var(--app-border));
+}
+
+.token-code-text {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    max-height: 180px;
+    overflow: auto;
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--app-text);
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.token-code-well.is-secret .token-code-text {
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.token-code-copy {
+    flex-shrink: 0;
+}
+
+.token-result-studio {
+    padding-top: 16px;
+    border-top: 1px solid var(--app-border);
+}
+
+/* ================================================================ permissions drawer */
+
+.perm-explain {
+    padding: 14px 16px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+}
+
+.perm-explain-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--app-active-text);
+}
+
+.perm-explain-head h3 {
+    margin: 0;
+    color: var(--app-text);
+}
+
+.perm-rules {
+    display: grid;
+    gap: 6px;
+    margin: 10px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--app-text-muted);
+}
+
+.perm-rules li::marker {
+    color: var(--app-text-faint);
+}
+
+.perm-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.perm-inherit {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+}
+
+.perm-inherit svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.grant-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+}
+
+.grant-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--app-border);
+}
+
+.grant-row:first-child {
+    border-top: 0;
+}
+
+.grant-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--mantine-radius-md);
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+.grant-icon.is-user {
+    color: var(--mantine-color-brand-6);
+    background: var(--app-accent-soft);
+    border-color: transparent;
+}
+
+.grant-icon.is-agent {
+    color: var(--mantine-color-violet-6);
+    background: color-mix(in srgb, var(--mantine-color-violet-6) 12%, transparent);
+    border-color: transparent;
+}
+
+.grant-icon.is-group {
+    color: var(--mantine-color-teal-6);
+    background: color-mix(in srgb, var(--mantine-color-teal-6) 12%, transparent);
+    border-color: transparent;
+}
+
+.grant-who {
+    flex: 1;
+    min-width: 0;
+}
+
+.grant-name {
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--app-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.grant-meta {
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+.grant-level {
+    flex-shrink: 0;
+    width: 180px;
+}
+
+.grant-add {
+    padding: 14px 16px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+    background: var(--app-surface-sunken);
+}
+
+.grant-add-form {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.grant-add-principal {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.grant-add-level {
+    flex: 0 0 180px;
+}
+
+@media (max-width: 520px) {
+    .grant-row {
+        flex-wrap: wrap;
+    }
+
+    .grant-who {
+        flex: 1 1 0;
+    }
+
+    .grant-remove {
+        order: 3;
+    }
+
+    .grant-level {
+        order: 4;
+        flex: 1 0 100%;
+        width: 100%;
+    }
+
+    .grant-add-principal {
+        flex-basis: 100%;
+    }
+
+    .grant-add-level {
+        flex: 1 1 0;
+    }
+}
+
+/* ================================================================ login */
+
+/* The login layout lives in styles/brand.css. Only the autofill hook stays here: the autofill tests read this file. */
+
+/* Chrome runs the animation on autofilled inputs; LoginPage listens for animationstart to sync the value. */
+@keyframes wrz-autofill-start {}
+
+.login-card input:-webkit-autofill {
+    animation-name: wrz-autofill-start;
+    animation-duration: 0.001s;
+}
+
+/* ================================================================ search palette */
+
+.palette {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.palette-input {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.palette-input-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--app-text-faint);
+}
+
+.palette-input .mantine-TextInput-root {
+    flex: 1;
+    min-width: 0;
+}
+
+.palette-input .mantine-TextInput-input {
+    height: 56px;
+    padding: 0;
+    font-size: 16px;
+    color: var(--app-text);
+    background: transparent;
+}
+
+.palette-input .mantine-TextInput-input::placeholder {
+    color: var(--app-text-faint);
+}
+
+.palette-body {
+    padding: 6px 8px 8px;
+}
+
+.palette-hint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 12px;
+    color: var(--app-text-faint);
+}
+
+.palette .empty-state {
+    padding: 28px 16px;
+}
+
+.palette-group,
+.palette-section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+/* Space filter under the input: single choice, horizontal scroll on narrow screens. */
+.palette-chips {
+    display: flex;
+    gap: 6px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--app-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.palette-chips::-webkit-scrollbar {
+    display: none;
+}
+
+.palette-chip {
+    flex-shrink: 0;
+    max-width: 200px;
+    padding: 3px 10px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.palette-chip:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.palette-chip[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+    font-weight: 600;
+}
+
+.palette-group-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 10px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--app-text-faint);
+}
+
+.palette-group-count {
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-size: 11px;
+    line-height: 16px;
+    letter-spacing: 0;
+    color: var(--app-text-muted);
+}
+
+.palette-hit {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: var(--mantine-radius-md);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.palette-hit.is-active {
+    background: var(--app-active);
+}
+
+.palette-hit-tile {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+.palette-hit.is-active .palette-hit-tile {
+    color: var(--app-active-text);
+    border-color: var(--app-border-strong);
+    background: var(--app-surface);
+}
+
+.palette-hit-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.palette-hit-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.palette-hit-title {
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--app-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.palette-hit-space {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+}
+
+.palette-hit-snippet {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--app-text-muted);
+}
+
+.palette-mark {
+    /* No horizontal padding: a highlighted stem must not visually split the word ("Доступ|и"). */
+    padding: 0;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px var(--app-accent-soft);
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+    font-weight: 600;
+}
+
+.palette-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    border-bottom-left-radius: var(--mantine-radius-lg);
+    border-bottom-right-radius: var(--mantine-radius-lg);
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+.palette-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Total and time of the last search, pushed to the right edge of the footer. */
+.palette-meta {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.palette-key .kbd-hint {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    line-height: 1;
+}
+
+/* ---- AI inside the palette ---- */
+
+.palette-hit-tile.is-ai {
+    background: var(--app-gradient);
+    color: #fff;
+    border-color: transparent;
+}
+
+/* Starred pages in the empty palette: the gold of the star button, on the quiet tile. */
+.palette-hit-tile.is-star,
+.palette-hit.is-active .palette-hit-tile.is-star {
+    color: var(--mantine-color-yellow-6);
+}
+
+.palette-ai {
+    padding: 12px 16px 16px;
+}
+
+.palette-ai-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--mantine-radius-sm);
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--app-text-muted);
+    cursor: pointer;
+}
+
+.palette-ai-back:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+/* ================================================================ agent access (per-agent tree) */
+
+.aa-explain {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+}
+
+.aa-explain svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.aa-chips {
+    row-gap: 8px;
+}
+
+.aa-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.aa-tree {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+}
+
+.aa-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--app-border);
+    transition: background-color 120ms ease;
+}
+
+.aa-row:first-child {
+    border-top: 0;
+}
+
+.aa-row:hover {
+    background: var(--app-hover);
+}
+
+.aa-row.is-space {
+    background: var(--app-surface-sunken);
+}
+
+.aa-row.is-space:hover {
+    background: var(--app-hover);
+}
+
+.aa-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--mantine-radius-sm);
+    color: var(--app-text-muted);
+}
+
+.aa-row.is-inherited .aa-icon {
+    color: var(--app-text-faint);
+}
+
+.aa-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.aa-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.aa-row.is-space .aa-title {
+    font-weight: 650;
+}
+
+/* Inherited levels are faded: they are not decisions made on this node. */
+.aa-row.is-inherited .aa-title {
+    color: var(--app-text-muted);
+}
+
+.aa-inherited {
+    overflow-wrap: anywhere;
+}
+
+.aa-row.is-hidden {
+    box-shadow: inset 2px 0 0 var(--mantine-color-red-6);
+}
+
+.aa-level {
+    flex: 0 0 190px;
+    width: 190px;
+}
+
+.aa-empty {
+    padding: 16px 12px;
+    text-align: center;
+}
+
+@media (max-width: 520px) {
+    .aa-row {
+        flex-wrap: wrap;
+        gap: 8px 10px;
+    }
+
+    .aa-main {
+        flex: 1 1 calc(100% - 40px);
+    }
+
+    .aa-level {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+
+    .aa-actions .mantine-Button-root {
+        flex: 1 1 auto;
+    }
+}
+
+/* ================================================================ permissions drawer: AI agents */
+
+.perm-agents {
+    padding-top: 4px;
+    border-top: 1px solid var(--app-border);
+}
+
+.perm-agents-rule {
+    display: block;
+    margin: -2px 0 10px;
+    line-height: 1.5;
+}
+
+.agent-add-form {
+    margin-top: 10px;
+}
+
+/* ================================================================ token scope summary */
+
+.token-scope {
+    padding: 10px 12px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-sunken);
+    border: 1px solid var(--app-border);
+    line-height: 1.5;
+}
+
+/* ================================================================ tables: DataTable (admin lists) */
+
+/* Toolbar above a table: search and filters on the left, page action and table tools on the right. */
+.dt {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+
+.dt-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.dt-toolbar-main,
+.dt-toolbar-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.dt-toolbar-main {
+    flex: 1 1 auto;
+}
+
+.dt-toolbar-end {
+    margin-left: auto;
+    justify-content: flex-end;
+}
+
+.dt-search {
+    width: 300px;
+    max-width: 100%;
+}
+
+.dt-surface {
+    min-width: 0;
+}
+
+/* The scroll box owns both axes: the header sticks to its top, and wide tables scroll sideways inside the panel. */
+.dt-scroll {
+    position: relative;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.dt-table {
+    width: 100%;
+    font-size: 14px;
+    color: var(--app-text);
+}
+
+/* Every row is a grid; the column tracks come from the TanStack column sizes inline. */
+.dt-row {
+    display: grid;
+    align-items: center;
+    border-bottom: 1px solid var(--app-border);
+    transition: background 100ms ease;
+}
+
+.dt-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--app-surface-sunken);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.dt-row-head {
+    height: 38px;
+    border-bottom: 0;
+}
+
+.dt-th {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    padding: 0 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+.dt-th.is-actions {
+    justify-content: flex-end;
+}
+
+.dt-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.dt-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0 -4px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: var(--mantine-radius-sm);
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.dt-sort:hover {
+    color: var(--app-text);
+    background: var(--app-hover);
+}
+
+.dt-sort:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.dt-sort[data-sorted] {
+    color: var(--app-text);
+}
+
+.dt-th-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dt-sort-icon {
+    display: inline-grid;
+    flex-shrink: 0;
+    color: var(--app-text-faint);
+    opacity: 0.55;
+    transition: opacity 100ms ease;
+}
+
+.dt-sort:hover .dt-sort-icon {
+    opacity: 1;
+}
+
+.dt-sort[data-sorted] .dt-sort-icon {
+    color: var(--app-active-text);
+    opacity: 1;
+}
+
+.dt-body {
+    position: relative;
+}
+
+/* Virtualized rows are stacked absolutely; the body gets its total height inline. */
+.dt-body.is-virtual .dt-item {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+}
+
+.dt-row.is-expandable {
+    cursor: pointer;
+}
+
+.dt-row:hover,
+.dt-row[aria-expanded="true"] {
+    background: var(--app-hover);
+}
+
+.dt-row:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--app-accent);
+}
+
+.dt-row.is-muted {
+    opacity: 0.6;
+}
+
+.dt-cell {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    padding: 0 12px;
+    overflow: hidden;
+}
+
+.dt-cell.is-actions {
+    justify-content: flex-end;
+    padding-right: 8px;
+}
+
+.dt-expander {
+    justify-content: center;
+    padding: 0;
+    color: var(--app-text-faint);
+}
+
+.dt-truncate,
+.dt-cell .admin-mono-faint {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dt-detail {
+    padding: 12px 16px 14px;
+    background: var(--app-surface-sunken);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.dt-detail .admin-detail {
+    max-height: 280px;
+}
+
+.dt-state {
+    padding: 16px;
+}
+
+.dt-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border-top: 1px solid var(--app-border);
+}
+
+.dt-footer .mantine-Button-root {
+    margin-left: auto;
+}
+
+.dt-count {
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.dt[data-density="compact"] .dt-cell {
+    font-size: 13px;
+}
+
+.dt[data-density="compact"] .dt-th {
+    font-size: 12px;
+}
+
+@media (max-width: 640px) {
+    .dt-toolbar-main,
+    .dt-toolbar-end {
+        width: 100%;
+    }
+
+    .dt-search {
+        width: 100%;
+    }
+
+    .dt-toolbar-end {
+        margin-left: 0;
+        justify-content: flex-start;
+    }
+}
+
+.audit-resource-link:hover {
+    text-decoration: underline;
+}

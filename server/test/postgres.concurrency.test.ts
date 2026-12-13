@@ -1,0 +1,132 @@
+/**
+ * Concurrency on a real PostgreSQL server (PGlite serializes everything, so it cannot catch races).
+ * Uses the PostgreSQL binaries shipped by embedded-postgres: no Docker needed. Skip with SKIP_PG=1.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { hashPassword } from "../src/auth.js";
+import type { Services } from "../src/contract.js";
+import { type Db, newId, openDb } from "../src/db.js";
+import { createServices } from "../src/services.js";
+import type { Actor } from "../src/types.js";
+
+const skip = process.env.SKIP_PG === "1";
+
+
+describe.skipIf(skip)("PostgreSQL concurrency", () => {
+    let pgCtl: (() => void) | undefined;
+    let port = 0;
+    let dir: string;
+    let db: Db;
+    let svc: Services;
+    let admin: Actor;
+
+    /** A separate human with propose rights on the space: the author of a proposal that an admin reviews. */
+    async function proposerFor(spaceId: string, key: string): Promise<Actor> {
+        const u = await svc.createUser(admin, { email: `${key}@pg.local`, name: `Автор ${key}`, password: "password-123" });
+        await svc.setGrant(admin, { resourceType: "space", resourceId: spaceId, principalType: "user", principalId: u.id, level: "propose" });
+        return { type: "user", id: u.id, name: u.name, email: u.email, isAdmin: false };
+    }
+
+
+    beforeAll(async () => {
+        dir = mkdtempSync(join(tmpdir(), "wrz-pg-"));
+        port = 55000 + Math.floor(Math.random() * 5000);
+        const bin = join(dirname(createRequire(import.meta.url).resolve(`@embedded-postgres/${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`)), "..", "native", "bin");
+        const exe = (name: string) => join(bin, process.platform === "win32" ? `${name}.exe` : name);
+        const pwFile = join(dir, "pw.txt");
+        writeFileSync(pwFile, "wrz");
+        execFileSync(exe("initdb"), ["-D", join(dir, "data"), "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+        // pg_ctl drops administrator privileges on Windows, which the postgres binary itself refuses to run with.
+        pgCtl = () => execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-m", "fast", "stop"], { stdio: "ignore" });
+        execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-o", `-p ${port}`, "-l", join(dir, "log.txt"), "-w", "start"], { stdio: "ignore" });
+        const { default: pgLib } = await import("pg");
+        const c = new pgLib.Client({ connectionString: `postgres://wrz:wrz@127.0.0.1:${port}/postgres` });
+        await c.connect();
+        await c.query("CREATE DATABASE wrz");
+        await c.end();
+        db = await openDb({ url: `postgres://wrz:wrz@127.0.0.1:${port}/wrz` });
+        process.env.WRZ_TEST_PG_URL = `postgres://wrz:wrz@127.0.0.1:${port}/wrz`;
+        svc = createServices(db);
+        const id = newId();
+        await db.query("INSERT INTO users (id, email, name, password_hash, is_admin) VALUES ($1, $2, $3, $4, TRUE)", [
+            id,
+            "admin@pg.local",
+            "Адмін",
+            await hashPassword("admin-pass-123"),
+        ]);
+        admin = { type: "user", id, name: "Адмін", email: "admin@pg.local", isAdmin: true };
+    }, 180_000);
+
+    afterAll(async () => {
+        await db?.close();
+        pgCtl?.();
+        rmSync(dir, { recursive: true, force: true });
+    }, 60_000);
+
+    it("lets exactly one of N parallel saves on the same base version win", async () => {
+        const sp = await svc.createSpace(admin, { key: "race1", name: "Гонка" });
+        const page = await svc.createPage(admin, { spaceId: sp.id, title: "Спірна", contentMd: "v1" });
+        const results = await Promise.allSettled(
+            Array.from({ length: 8 }, (_, n) => svc.updatePage(admin, page.id, { baseVersion: page.version, contentMd: `правка ${n}` })),
+        );
+        const ok = results.filter((r) => r.status === "fulfilled");
+        const conflicts = results.filter((r) => r.status === "rejected" && (r.reason as any).status === 409);
+        expect(ok).toHaveLength(1);
+        expect(conflicts).toHaveLength(7);
+        const after = await svc.getPage(admin, page.id);
+        expect(after.version).toBe(2);
+        expect(await svc.listRevisions(admin, page.id)).toHaveLength(2);
+    });
+
+    it("accepts a proposal once even when accepted in parallel with force", async () => {
+        const sp = await svc.createSpace(admin, { key: "race2", name: "Гонка 2" });
+        const page = await svc.createPage(admin, { spaceId: sp.id, title: "Пропозиція", contentMd: "v1" });
+        // The author is a separate human: a reviewer may not accept their own proposal (self-approval is refused).
+        const proposer = await proposerFor(sp.id, "race2");
+        const p = await svc.createProposal(proposer, { kind: "edit", pageId: page.id, baseVersion: 1, contentMd: "v2" });
+        const results = await Promise.allSettled(Array.from({ length: 6 }, () => svc.acceptProposal(admin, p.id, { force: true })));
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const after = await svc.getPage(admin, page.id);
+        expect(after.version).toBe(2);
+        expect(after.contentMd).toBe("v2");
+    });
+
+    it("refuses to move a page under its own descendant, also when two moves race (F6)", async () => {
+        const sp = await svc.createSpace(admin, { key: "race6", name: "Дерево" });
+        const a = await svc.createPage(admin, { spaceId: sp.id, title: "A", contentMd: "a" });
+        const b = await svc.createPage(admin, { spaceId: sp.id, title: "B", contentMd: "b" });
+        const c = await svc.createPage(admin, { spaceId: sp.id, title: "C", contentMd: "c" });
+        await svc.movePage(admin, b.id, { parentId: a.id });
+        await svc.movePage(admin, c.id, { parentId: b.id });
+        // A under C would close the loop A -> C -> B -> A: must be refused regardless of concurrency.
+        await expect(svc.movePage(admin, a.id, { parentId: c.id })).rejects.toMatchObject({ status: 400 });
+        const results = await Promise.allSettled([
+            svc.movePage(admin, a.id, { parentId: c.id }),
+            svc.movePage(admin, c.id, { parentId: a.id }),
+        ]);
+        expect(results.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(1);
+        const rows = await db.query<{ id: string; parent_id: string | null }>("SELECT id, parent_id FROM pages WHERE id = ANY($1)", [[a.id, b.id, c.id]]);
+        const parentOf = new Map(rows.map((r) => [r.id, r.parent_id]));
+        for (const start of [a.id, b.id, c.id]) {
+            let cur: string | null | undefined = start;
+            let steps = 0;
+            while (cur && steps++ < 10) cur = parentOf.get(cur) ?? null;
+            expect(steps).toBeLessThan(10);
+        }
+    });
+
+    it("creates exactly one page from a create-proposal accepted in parallel", async () => {
+        const sp = await svc.createSpace(admin, { key: "race3", name: "Гонка 3" });
+        const proposer = await proposerFor(sp.id, "race3");
+        const p = await svc.createProposal(proposer, { kind: "create", spaceId: sp.id, title: "Нова", contentMd: "текст" });
+        const results = await Promise.allSettled(Array.from({ length: 6 }, () => svc.acceptProposal(admin, p.id)));
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const tree = await svc.getTree(admin, sp.id);
+        expect(tree.filter((n) => n.title === "Нова")).toHaveLength(1);
+    });
+});

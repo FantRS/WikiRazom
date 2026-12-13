@@ -1,0 +1,321 @@
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import type { Db } from "./db.js";
+import { newId } from "./db.js";
+import { settingsFor } from "./settings/store.js";
+import { type Actor, badRequest, isLevel, type Level, type TokenScope } from "./types.js";
+
+const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
+
+export async function hashPassword(password: string): Promise<string> {
+    const salt = randomBytes(16);
+    const key = await scrypt(password, salt, 64);
+    return `scrypt$${salt.toString("base64")}$${key.toString("base64")}`;
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+    const [kind, saltB64, keyB64] = stored.split("$");
+    if (kind !== "scrypt" || !saltB64 || !keyB64) return false;
+    const expected = Buffer.from(keyB64, "base64");
+    const key = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length);
+    return timingSafeEqual(key, expected);
+}
+
+export const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
+
+/**
+ * Session and agent-token lookups are kept in this process for AUTH_RECHECK_MS, so the common request makes no query
+ * for authentication. Revocations made by this process (logout, disabling or changing a user, disabling an agent,
+ * revoking a token) drop the affected entries at once. Another instance may serve a revoked session for at most
+ * AUTH_RECHECK_MS: that bound is the price of not checking on every request.
+ */
+export const AUTH_RECHECK_MS = 5_000;
+
+/** Entries that can no longer serve a hit are swept at most this often, on the write path (there is no timer). */
+export const AUTH_SWEEP_MS = 60_000;
+
+const DAY_MS = 86_400_000;
+
+interface AuthEntry {
+    actor: Actor;
+    /** Last moment this entry may serve a hit: AUTH_RECHECK_MS from its lookup, or the token's own expiry. */
+    until: number;
+    /** Index keys this entry is filed under, so a revocation finds it without scanning the whole map. */
+    keys: string[];
+}
+
+/** Index keys of an actor: a user, or an agent and the token it authenticated with. */
+function keysOf(actor: Actor): string[] {
+    if (actor.type === "user") return [`u:${actor.id}`];
+    return actor.token ? [`a:${actor.id}`, `t:${actor.token.id}`] : [`a:${actor.id}`];
+}
+
+/**
+ * Cache of authentication lookups, keyed by the hash of the presented credential. Each entry is also filed under its
+ * owner keys, so revoking a user, an agent or a token removes exactly those entries. Expired entries are dropped by a
+ * sweep on the write path, and a database miss removes the entry for the credential at once.
+ */
+class AuthCache {
+    private readonly entries = new Map<string, AuthEntry>();
+    private readonly index = new Map<string, Set<string>>();
+    private nextSweep = 0;
+
+    get size(): number {
+        return this.entries.size;
+    }
+
+    get(hash: string): AuthEntry | undefined {
+        return this.entries.get(hash);
+    }
+
+    set(hash: string, actor: Actor, until: number): void {
+        this.delete(hash);
+        const keys = keysOf(actor);
+        this.entries.set(hash, { actor, until, keys });
+        for (const key of keys) {
+            let filed = this.index.get(key);
+            if (!filed) this.index.set(key, (filed = new Set()));
+            filed.add(hash);
+        }
+        const now = Date.now();
+        if (now >= this.nextSweep) this.sweep(now);
+    }
+
+    delete(hash: string): void {
+        const entry = this.entries.get(hash);
+        if (!entry) return;
+        this.entries.delete(hash);
+        for (const key of entry.keys) {
+            const filed = this.index.get(key);
+            if (!filed) continue;
+            filed.delete(hash);
+            if (filed.size === 0) this.index.delete(key);
+        }
+    }
+
+    /** Drops every entry filed under this owner key. */
+    forget(key: string): void {
+        for (const hash of [...(this.index.get(key) ?? [])]) this.delete(hash);
+    }
+
+    /** Drops every entry whose `until` has passed: it can no longer serve a hit. */
+    sweep(now: number = Date.now()): void {
+        for (const [hash, entry] of this.entries) if (entry.until <= now) this.delete(hash);
+        this.nextSweep = now + AUTH_SWEEP_MS;
+    }
+}
+
+interface AuthCaches {
+    sessions: AuthCache;
+    tokens: AuthCache;
+}
+
+const authCaches = new WeakMap<Db, AuthCaches>();
+
+const cachesOf = (db: Db): AuthCaches => {
+    let caches = authCaches.get(db);
+    if (!caches) authCaches.set(db, (caches = { sessions: new AuthCache(), tokens: new AuthCache() }));
+    return caches;
+};
+
+/** Drops the cached sessions of one user (logout everywhere, disable, role or password change). */
+export function forgetUser(db: Db, userId: string): void {
+    cachesOf(db).sessions.forget(`u:${userId}`);
+}
+
+/** Drops the cached tokens of one agent (disable or rename). */
+export function forgetAgent(db: Db, agentId: string): void {
+    cachesOf(db).tokens.forget(`a:${agentId}`);
+}
+
+/** Drops one cached token (revocation). */
+export function forgetToken(db: Db, tokenId: string): void {
+    cachesOf(db).tokens.forget(`t:${tokenId}`);
+}
+
+/** Sweeps both caches of this database now. Entries past their `until` are removed. */
+export function sweepAuthCaches(db: Db, now: number = Date.now()): void {
+    const caches = cachesOf(db);
+    caches.sessions.sweep(now);
+    caches.tokens.sweep(now);
+}
+
+/** Entries currently held by each cache of this database. */
+export function authCacheSizes(db: Db): { sessions: number; tokens: number } {
+    const caches = cachesOf(db);
+    return { sessions: caches.sessions.size, tokens: caches.tokens.size };
+}
+
+/** Lifetime of a new session in days (security.sessionDays). */
+export const sessionDaysOf = (db: Db): number => settingsFor(db).get("security.sessionDays");
+
+/** Idle limit of a session in hours (security.sessionIdleHours); 0 turns the limit off. */
+export const sessionIdleHoursOf = (db: Db): number => settingsFor(db).get("security.sessionIdleHours");
+
+export async function createSession(db: Db, userId: string): Promise<string> {
+    const token = randomBytes(32).toString("base64url");
+    await db.query(
+        `INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at)
+         VALUES ($1, $2, now() + $3::int * interval '1 day', now())`,
+        [sha256(token), userId, sessionDaysOf(db)],
+    );
+    return token;
+}
+
+/** Whether the person has finished or skipped the first-login tour. */
+export async function tourSeen(db: Db, userId: string): Promise<boolean> {
+    const row = await db.one<{ seen: boolean }>("SELECT tour_seen_at IS NOT NULL AS seen FROM users WHERE id = $1", [userId]);
+    return row?.seen === true;
+}
+
+/** Marks the tour as seen. The first time is kept, so a repeated call changes nothing. */
+export async function markTourSeen(db: Db, userId: string): Promise<void> {
+    await db.query("UPDATE users SET tour_seen_at = COALESCE(tour_seen_at, now()) WHERE id = $1", [userId]);
+}
+
+export async function destroySession(db: Db, token: string): Promise<void> {
+    const hash = sha256(token);
+    cachesOf(db).sessions.delete(hash);
+    await db.query("DELETE FROM sessions WHERE token_hash = $1", [hash]);
+}
+
+/** Records activity for the idle limit. Written at most once a minute, and only while the limit is on. */
+async function touchSession(db: Db, hash: string): Promise<void> {
+    await db.query(
+        "UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1 AND last_seen_at < now() - interval '1 minute'",
+        [hash],
+    );
+}
+
+/**
+ * Resolves a session cookie to its user, or null when it is unknown, expired, idle beyond security.sessionIdleHours,
+ * or the user is disabled.
+ */
+export async function userFromSession(db: Db, token: string | undefined): Promise<Actor | null> {
+    if (!token) return null;
+    const hash = sha256(token);
+    const cache = db.inTx ? undefined : cachesOf(db).sessions;
+    const hit = cache?.get(hash);
+    if (hit && hit.until > Date.now()) return hit.actor;
+    const idleHours = sessionIdleHoursOf(db);
+    const row = await db.one<{ id: string; name: string; email: string; is_admin: boolean; expires_ms: number }>(
+        `SELECT u.id, u.name, u.email, u.is_admin, (EXTRACT(EPOCH FROM s.expires_at) * 1000)::float8 AS expires_ms
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled
+           AND ($2::int = 0 OR s.last_seen_at > now() - $2::int * interval '1 hour')`,
+        [hash, idleHours],
+    );
+    if (!row) {
+        cache?.delete(hash);
+        return null;
+    }
+    if (idleHours > 0) await touchSession(db, hash);
+    const actor: Actor = { type: "user", id: row.id, name: row.name, email: row.email, isAdmin: row.is_admin };
+    cache?.set(hash, actor, Math.min(Date.now() + AUTH_RECHECK_MS, Number(row.expires_ms)));
+    return actor;
+}
+
+export const TOKEN_PREFIX = "wrz_";
+
+export interface NewTokenInput {
+    agentId: string;
+    name: string;
+    spaceIds: string[] | null;
+    pageIds: string[] | null;
+    maxLevel: string;
+    tools: string[] | null;
+    expiresAt: string | null; // ISO date
+    createdBy: string;
+}
+
+/** Creates an agent token. The plaintext is returned once and never stored. */
+export async function createAgentToken(db: Db, input: NewTokenInput): Promise<{ id: string; token: string }> {
+    if (!isLevel(input.maxLevel) || input.maxLevel === "admin" || input.maxLevel === "none") {
+        throw badRequest("maxLevel має бути одним із: read, comment, propose, edit");
+    }
+    const id = newId();
+    const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
+    await db.query(
+        `INSERT INTO agent_tokens (id, agent_id, name, token_hash, prefix, space_ids, page_ids, max_level, tools, expires_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+            id,
+            input.agentId,
+            input.name,
+            sha256(token),
+            token.slice(0, 10),
+            input.spaceIds === null ? null : JSON.stringify(input.spaceIds),
+            input.pageIds === null ? null : JSON.stringify(input.pageIds),
+            input.maxLevel,
+            input.tools === null ? null : JSON.stringify(input.tools),
+            input.expiresAt,
+            input.createdBy,
+        ],
+    );
+    return { id, token };
+}
+
+const asList = (v: unknown): string[] | null => {
+    if (v === null || v === undefined) return null;
+    const arr = typeof v === "string" ? JSON.parse(v) : v;
+    return Array.isArray(arr) ? arr.map(String) : null;
+};
+
+/** Whether agent tokens are accepted at all (security.agentsEnabled). Off refuses every token, cached or not. */
+export const agentsEnabled = (db: Db): boolean => settingsFor(db).get("security.agentsEnabled");
+
+/**
+ * The ceiling a token really gets. With content.agentsMustPropose on, an edit ceiling is lowered to propose, so an
+ * agent's change waits for a person to approve it as a proposal.
+ */
+export function effectiveTokenLevel(db: Db, level: Level): Level {
+    return level === "edit" && settingsFor(db).get("content.agentsMustPropose") ? "propose" : level;
+}
+
+/**
+ * An agent actor with its ceiling under the workspace policy (see effectiveTokenLevel). Applied on every resolution,
+ * cached or not, so a change of the setting takes effect at once. Other actors pass through unchanged.
+ */
+export function agentPolicy(db: Db, actor: Actor): Actor {
+    if (actor.type !== "agent" || !actor.token) return actor;
+    const maxLevel = effectiveTokenLevel(db, actor.token.maxLevel);
+    return maxLevel === actor.token.maxLevel ? actor : { ...actor, token: { ...actor.token, maxLevel } };
+}
+
+/** Resolves a bearer token to an agent actor, or null if invalid, expired, revoked, its agent is disabled, or agents are off. */
+export async function agentFromToken(db: Db, raw: string | undefined): Promise<Actor | null> {
+    if (!raw || !raw.startsWith(TOKEN_PREFIX)) return null;
+    if (!agentsEnabled(db)) return null;
+    const hash = sha256(raw);
+    const cache = db.inTx ? undefined : cachesOf(db).tokens;
+    const hit = cache?.get(hash);
+    if (hit && hit.until > Date.now()) return agentPolicy(db, hit.actor);
+    const row = await db.one<any>(
+        `SELECT t.*, a.name AS agent_name, (EXTRACT(EPOCH FROM t.expires_at) * 1000)::float8 AS expires_ms FROM agent_tokens t JOIN agents a ON a.id = t.agent_id
+         WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND NOT a.disabled
+           AND (t.expires_at IS NULL OR t.expires_at > now())`,
+        [hash],
+    );
+    if (!row || !isLevel(row.max_level)) {
+        cache?.delete(hash);
+        return null;
+    }
+    // Throttle the write: record usage at most once per minute per token (hits from the cache skip it).
+    await db.query(
+        "UPDATE agent_tokens SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+        [row.id],
+    );
+    const token: TokenScope = {
+        id: row.id,
+        spaceIds: asList(row.space_ids),
+        pageIds: asList(row.page_ids),
+        maxLevel: row.max_level,
+        tools: asList(row.tools),
+    };
+    const actor: Actor = { type: "agent", id: row.agent_id, name: row.agent_name, token };
+    if (cache) {
+        const expiry = row.expires_ms === null || row.expires_ms === undefined ? Infinity : Number(row.expires_ms);
+        cache.set(hash, actor, Math.min(Date.now() + AUTH_RECHECK_MS, expiry));
+    }
+    return agentPolicy(db, actor);
+}

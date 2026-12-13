@@ -1,0 +1,115 @@
+/*
+ * Accessibility overrides (WCAG 2.2 AA). Loaded last in main.tsx, so these rules win over the feature stylesheets at the
+ * same specificity. Colours are Mantine variables or colour-mix() of them, never hex. Checked by web/scripts/a11y-audit.mjs.
+ */
+
+/* ---- skip link: the first Tab stop, visible only while it has focus (the focus ring is the global :focus-visible one) ---- */
+
+.skip-link {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 10000;
+    padding: 8px 16px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-raised);
+    color: var(--app-text);
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-200%);
+}
+
+.skip-link:focus {
+    transform: none;
+}
+
+/* The main region takes focus from the skip link; a ring around the whole page would be noise. */
+#main-content:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+/* ---- targets at least 24 by 24 px (WCAG 2.5.8). The visual size stays; the box grows around the icon. ---- */
+
+.mantine-ActionIcon-root {
+    min-width: 24px;
+    min-height: 24px;
+}
+
+.tree-grip {
+    width: 24px;
+    height: 24px;
+    right: 28px; /* keeps the centre where the 16px grip was */
+}
+
+.tree-row .mantine-ActionIcon-root {
+    width: 24px;
+    height: 24px;
+    margin: -2px; /* the row keeps its footprint */
+}
+
+.tree-row .tree-add.mantine-ActionIcon-root {
+    margin: -1px;
+}
+
+.dt-sort {
+    min-height: 24px;
+}
+
+/* Small anchors (Mantine size sm) are 19px tall; the taller line box centres the text in a 24px target. */
+.mantine-Anchor-root[data-size="sm"] {
+    min-width: 24px;
+    min-height: 24px;
+    line-height: 24px;
+}
+
+/* Block link in a list row: the taller line box centres the title in a 24px target; the ellipsis stays. */
+.list-row-title {
+    min-height: 24px;
+    line-height: 24px;
+}
+
+/* The switch's clickable body is the target; the input inside it covers the same box. */
+.mantine-Switch-body {
+    min-height: 24px;
+}
+
+/* Compact buttons (Mantine compact-xs is 22px tall). */
+.mantine-Button-root[data-size^="compact"] {
+    min-height: 24px;
+}
+
+/* ---- text contrast 4.5:1 (WCAG 1.4.3). Light theme: status text and callout labels darken. Filled red and dark-theme
+   primary take deeper shades, so white text reaches 4.5:1. Mantine writes its scheme variables at run time, after this
+   file, so these selectors are doubled (:root:root) to outrank its rules of the same kind. ---- */
+
+:root:root:not([data-mantine-color-scheme="dark"]) {
+    --mantine-color-yellow-light-color: color-mix(in srgb, var(--mantine-color-yellow-9), black 30%);
+    --mantine-color-green-light-color: color-mix(in srgb, var(--mantine-color-green-9), black 25%);
+    --mantine-color-orange-light-color: color-mix(in srgb, var(--mantine-color-orange-9), black 25%);
+    --mantine-color-red-light-color: color-mix(in srgb, var(--mantine-color-red-9), black 20%);
+    --mantine-color-red-filled: var(--mantine-color-red-9);
+    --mantine-color-red-filled-hover: var(--mantine-color-red-8);
+}
+
+:root:root[data-mantine-color-scheme="dark"] {
+    --mantine-color-red-filled: var(--mantine-color-red-9);
+    --mantine-color-red-filled-hover: var(--mantine-color-red-8);
+    /* Filled primary (brand) buttons use shade 6: white text reaches 5:1 on it. */
+    --mantine-primary-color-filled: var(--mantine-color-brand-6);
+    --mantine-primary-color-filled-hover: var(--mantine-color-brand-7);
+}
+
+:root:not([data-mantine-color-scheme="dark"]) .home-meta-warn {
+    color: color-mix(in srgb, var(--mantine-color-orange-6), black 35%);
+}
+
+:root:not([data-mantine-color-scheme="dark"]) .editor-callout-head {
+    color: color-mix(in srgb, var(--callout-color), black 35%);
+}
+
+/* Shiki token colours are set per token as --shiki-light; the light theme darkens them, the dark theme keeps them. */
+:root:not([data-mantine-color-scheme="dark"]) span.shiki[style*="--shiki-light"] {
+    color: color-mix(in srgb, var(--shiki-light), black 22%);
+}

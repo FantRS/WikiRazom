@@ -1,0 +1,44 @@
+/* ================================================================ tables: long tables in read mode, the expanded view */
+
+/* A long table (more than 12 rows) takes at most 70vh, or 640px, and scrolls inside its frame so its header stays in
+   view. Read mode only: the editor keeps the table at its natural height. */
+.page-body .editor-root.is-reading .bn-block-content[data-readmode-long] .tableWrapper {
+    max-height: min(70vh, 640px);
+    overflow: auto;
+}
+
+/* BlockNote gives the <table> itself overflow: hidden. A sticky cell sticks to the nearest such box, which here never
+   scrolls, so the table must let the frame do the scrolling. */
+.page-body .editor-root.is-reading .bn-block-content[data-readmode-long] table {
+    overflow: visible;
+}
+
+/* The header rows of a long table stick to the top of that scroll box. The scan sets the offset of each row. */
+.page-body .editor-root.is-reading .bn-block-content[data-readmode-long] tr[data-readmode-head] > th {
+    position: sticky;
+    top: var(--readmode-head-top, 0px);
+    z-index: 2;
+    background: var(--app-surface-sunken);
+}
+
+/* Print: a long table prints in full, with no scroll box and no sticky header. */
+@media print {
+    .page-body .editor-root.is-reading .bn-block-content[data-readmode-long] .tableWrapper {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .page-body .editor-root.is-reading .bn-block-content[data-readmode-long] tr[data-readmode-head] > th {
+        position: static;
+    }
+}
+
+/* Expanded view: the cells of a table from a page wrap their text, so a long value is read in full. */
+.dt-row.is-wrap .dt-cell {
+    height: auto;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}

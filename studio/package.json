@@ -1,0 +1,19 @@
+{
+  "name": "studio-schem",
+  "version": "2.3.0",
+  "description": "Студія схем: спільний редактор блок-схем",
+  "main": "server.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "test:json": "STORE=json node --test tests/*.test.js",
+    "token": "node scripts/gen-token.js",
+    "export": "node scripts/export.js"
+  },
+  "optionalDependencies": {
+    "@anthropic-ai/sdk": "^0.129.0"
+  }
+}

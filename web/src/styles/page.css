@@ -1,0 +1,1232 @@
+/*
+ * Feature styles for the page screen: top bar, two-column reading layout, title and meta, editor typography,
+ * tabs, comments, history, attachments and the diagram card. Use only the --app-* tokens from ../styles.css.
+ *
+ * BlockNote rules are scoped under .page-body on purpose: its stylesheet is loaded lazily, after this file,
+ * so an extra class in the selector keeps these rules on top without !important.
+ */
+
+/* ================================================================ top bar */
+
+.page-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    min-height: 32px;
+}
+
+.page-crumbs {
+    flex: 1 1 280px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--app-text-faint);
+}
+
+.page-crumbs > * {
+    min-width: 0;
+}
+
+a.page-crumb,
+span.page-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 240px;
+    padding: 2px 4px;
+    margin: 0 -4px;
+    border-radius: 4px;
+    color: var(--app-text-muted);
+    text-decoration: none;
+    transition: color 100ms ease, background 100ms ease;
+}
+
+a.page-crumb:hover {
+    color: var(--app-text);
+    background: var(--app-hover);
+    text-decoration: none;
+}
+
+span.page-crumb.is-current {
+    color: var(--app-text-faint);
+}
+
+.page-topbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* Action bar: primary action | star and AI | icon shortcuts | menu. Controls are 32px tall; 1px dividers between groups. */
+.page-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.page-actions-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Mantine writes these sizes inline, so the override needs !important; it only applies inside the action bar. */
+.page-actions .mantine-Button-root {
+    --button-height: 32px !important;
+}
+
+.page-actions .mantine-ActionIcon-root {
+    --ai-size: 32px !important;
+}
+
+.page-actions-divider {
+    flex-shrink: 0;
+    width: 1px;
+    height: 20px;
+    background: var(--app-border);
+}
+
+/* AI: a default button with a small gradient tile holding the sparkles. The gradient never fills the whole button. */
+.page-ai-tile {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: var(--app-gradient);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.page-action-icon {
+    position: relative;
+}
+
+.page-menu-count {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text-faint);
+}
+
+/* ================================================================ two-column layout */
+
+.page-layout {
+    display: grid;
+    grid-template-columns: minmax(0, var(--app-reading-width));
+    justify-content: center;
+    align-items: start;
+    column-gap: 48px;
+}
+
+.page-main {
+    min-width: 0;
+    width: 100%;
+}
+
+/* Right rail (wide screens only): table of contents on top, comments filling the rest of the viewport. No rail below 1200px. */
+.page-rail {
+    display: none;
+}
+
+@media (min-width: 1200px) {
+    .page-layout.has-rail {
+        column-gap: 40px;
+        grid-template-columns: minmax(0, var(--app-reading-width)) 300px;
+    }
+
+    .page-rail {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        position: sticky;
+        top: 24px;
+        align-self: start;
+        width: 300px;
+        /* Never taller than the viewport: the comments panel scrolls inside it. */
+        height: calc(100vh - 48px);
+        min-height: 0;
+        padding: 24px 0 12px;
+    }
+}
+
+/* 1200-1279px: the rail narrows to 272px so the reading column keeps as much room as possible. */
+@media (min-width: 1200px) and (max-width: 1279px) {
+    .page-layout.has-rail {
+        grid-template-columns: minmax(0, var(--app-reading-width)) 272px;
+    }
+
+    .page-rail {
+        width: 272px;
+    }
+}
+
+/* The comments card is only as tall as its thread: an empty thread no longer stretches to the bottom of the rail.
+   A long thread shrinks to the rail height and scrolls inside, while the composer and header keep their size. */
+.page-rail .page-rail-comments {
+    flex: 0 1 auto;
+}
+
+.page-rail .page-rail-comments > * {
+    flex-shrink: 0;
+}
+
+.page-rail .page-rail-comments > .comments-scroll {
+    flex: 0 1 auto;
+    flex-shrink: 1;
+}
+
+/* Table of contents: a compact header that collapses; the list scrolls within 35vh. */
+.page-toc {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.page-toc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 6px 4px 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--app-text-faint);
+    cursor: pointer;
+    transition: color 100ms ease;
+}
+
+.page-toc-head:hover {
+    color: var(--app-text-muted);
+}
+
+.page-toc-chevron {
+    flex-shrink: 0;
+    transition: transform 140ms ease;
+}
+
+.page-toc-chevron.is-open {
+    transform: rotate(180deg);
+}
+
+.page-toc .page-toc-list {
+    max-height: 35vh;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.page-toc-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-left: 1px solid var(--app-border);
+}
+
+.page-toc-item {
+    width: 100%;
+    margin-left: -1px;
+    padding: 5px 10px 5px 12px;
+    border: 0;
+    border-left: 2px solid transparent;
+    border-radius: 0 6px 6px 0;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: none;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    transition: color 100ms ease, background 100ms ease, border-color 100ms ease;
+}
+
+.page-toc-item[data-level="2"] {
+    padding-left: 24px;
+}
+
+.page-toc-item[data-level="3"] {
+    padding-left: 36px;
+    font-size: 12.5px;
+}
+
+.page-toc-item:hover {
+    color: var(--app-text);
+    background: var(--app-hover);
+}
+
+.page-toc-item[data-active="true"] {
+    color: var(--app-active-text);
+    font-weight: 600;
+    border-left-color: var(--app-accent);
+}
+
+/* "Нагору" closes the rail, under the comments panel. */
+.page-rail-top {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    margin-left: -6px;
+    padding: 4px 8px 4px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.page-rail-top:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+/* ================================================================ title and meta */
+
+.page-head {
+    padding-top: 32px;
+}
+
+.page-title {
+    margin: 0;
+    font-family: var(--mantine-font-family-headings);
+    font-size: 36px;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+
+.page-meta-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 0;
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.page-meta-author {
+    min-width: 0;
+}
+
+.page-meta-strong {
+    color: var(--app-text);
+    font-weight: 600;
+}
+
+.page-meta-line .meta-dot {
+    display: inline-flex;
+    align-items: center;
+}
+
+.page-meta-fresh:empty {
+    display: none;
+}
+
+/* Narrow screens: meta items are separated by a 12px gap, not by dots. */
+@media (max-width: 640px) {
+    .page-meta-line {
+        gap: 6px 12px;
+    }
+
+    .page-meta-line .meta-dot::before {
+        content: none;
+    }
+}
+
+/* ================================================================ editor typography */
+
+.page-body {
+    min-height: 120px;
+    margin-top: 28px;
+}
+
+/* ---- child pages ---- */
+
+.child-pages {
+    margin-top: 40px;
+}
+
+.child-pages-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: var(--app-text-muted);
+}
+
+.child-pages-count {
+    font-size: 11px;
+    font-weight: 650;
+    padding: 0 7px;
+    line-height: 18px;
+    border-radius: 9px;
+    background: var(--app-surface-sunken);
+    border: 1px solid var(--app-border);
+    color: var(--app-text-faint);
+}
+
+.child-pages-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.child-page-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--mantine-radius-md);
+    color: inherit;
+    text-decoration: none;
+}
+
+.child-page-icon {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    color: var(--app-accent);
+    background: var(--app-accent-soft);
+}
+
+.child-page-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.child-page-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--app-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.child-page-meta {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+.child-page-chevron {
+    color: var(--app-text-faint);
+    flex-shrink: 0;
+    transition: transform 140ms ease;
+}
+
+.child-page-card:hover .child-page-chevron {
+    transform: translateX(2px);
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ studio diagram card */
+
+.diagram-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    margin: 8px 0;
+    padding: 12px 14px 12px 12px;
+    border-radius: var(--mantine-radius-lg);
+}
+
+.diagram-card-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid var(--app-border);
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+}
+
+.diagram-card-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.diagram-card-title {
+    overflow: hidden;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagram-card-desc {
+    overflow: hidden;
+    font-size: 12.5px;
+    color: var(--app-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagram-card-action {
+    flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+    .diagram-card {
+        flex-wrap: wrap;
+    }
+
+    .diagram-card-text {
+        flex-basis: calc(100% - 54px);
+    }
+
+    .diagram-card-action {
+        margin-left: 54px;
+    }
+}
+
+/* ================================================================ tabs */
+
+/* Discussion block (tabs): a hairline and a 24px gap set it apart from the previous/next cards above. */
+.page-discussion {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--app-border);
+    scroll-margin-top: 80px;
+}
+
+.page-tabs {
+    --tab-border-color: var(--app-border);
+}
+
+.page-tabs .mantine-Tabs-list {
+    flex-wrap: nowrap;
+    gap: 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.page-tabs .mantine-Tabs-tab {
+    padding: 10px 0 11px;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+.page-tabs .mantine-Tabs-tab[data-active] {
+    --tab-border-bottom-color: var(--app-accent);
+    color: var(--app-text);
+}
+
+.tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 9px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.tab-count.is-accent {
+    border-color: transparent;
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+}
+
+/* ================================================================ comments panel (rail and drawer) */
+
+/* One panel: header with the filter, composer at the top, the list scrolls inside. In the rail a bordered card. */
+.comments-panel {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.comments-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 10px 10px 14px;
+}
+
+.comments-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--app-text-muted);
+}
+
+.comments-title-count {
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.comments-composer-wrap {
+    flex: 0 0 auto;
+    padding: 0 12px 12px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.comments-locked {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 14px 12px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.comments-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 10px 14px;
+}
+
+.comments-empty {
+    margin: 0;
+    padding: 8px 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+}
+
+.comment-composer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.comment-composer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.comment-composer-hint {
+    font-size: 11.5px;
+    color: var(--app-text-faint);
+}
+
+.comment-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* Compact card: avatar 24px, name and time on one line, the body below, actions on hover or focus. */
+.comment-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-surface);
+    transition: border-color 120ms ease;
+}
+
+.comment-card:hover {
+    border-color: var(--app-border-strong);
+}
+
+.comment-card.is-resolved {
+    background: transparent;
+}
+
+.comment-card-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.comment-card-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    min-width: 0;
+}
+
+.comment-card-author {
+    min-width: 0;
+}
+
+.comment-card-time {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+.comment-card-body {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--app-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.comment-card.is-resolved .comment-card-body {
+    color: var(--app-text-muted);
+}
+
+.comment-card-actions {
+    display: flex;
+    margin: 0 0 0 -6px;
+}
+
+/* Hover actions need a pointer; touch screens always show them. */
+@media (hover: hover) {
+    .comment-card-actions {
+        opacity: 0;
+        transition: opacity 120ms ease;
+    }
+
+    .comment-card:hover .comment-card-actions,
+    .comment-card:focus-within .comment-card-actions {
+        opacity: 1;
+    }
+}
+
+.comment-resolved {
+    margin-top: 10px;
+}
+
+.comment-resolved-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: -6px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    transition: color 100ms ease, background 100ms ease;
+}
+
+.comment-resolved-toggle:hover {
+    color: var(--app-text);
+    background: var(--app-hover);
+}
+
+.comment-resolved-chevron {
+    transition: transform 140ms ease;
+}
+
+.comment-resolved-chevron.is-open {
+    transform: rotate(180deg);
+}
+
+.comment-list.is-resolved {
+    margin-top: 6px;
+}
+
+/* Comments drawer (below 1200px): a right-hand sheet, full width on phones, borderless panel inside. The class sits on the
+   drawer root, so the content is styled by descendant selectors. The content is a column that fills the viewport height:
+   the body and the panel share that height, so the comment list gets room on phones. Turning the wrapper into a column
+   made the sheet a bottom sheet with zero-height body, which hid every comment. */
+.comments-drawer .mantine-Drawer-content {
+    display: flex;
+    flex-direction: column;
+    width: min(420px, 100vw);
+    max-width: 100vw;
+    min-height: 0;
+}
+
+.comments-drawer .mantine-Drawer-body {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+}
+
+.comments-drawer .comments-panel {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.comments-drawer .comments-panel-head {
+    padding: 4px 16px 10px;
+}
+
+.comments-drawer .comments-composer-wrap,
+.comments-drawer .comments-locked {
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+.comments-drawer .comments-scroll {
+    padding: 10px 16px 16px;
+}
+
+/* ================================================================ history timeline */
+
+.history-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.history-message {
+    margin-top: 2px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.history-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+.history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+/* ================================================================ attachments */
+
+.attachment-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+.attachment-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.attachment-name {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--app-text);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+a.attachment-name:hover {
+    color: var(--app-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.attachment-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+    min-width: 0;
+}
+
+.attachment-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+}
+
+/* ================================================================ proposals list */
+
+/* ================================================================ edit mode */
+
+.page-edit {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* Sticky toolbar at the top of the reading column: status on the left, Cancel and Save on the right. */
+.page-edit-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    margin: 0 0 24px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--app-border);
+    background: color-mix(in srgb, var(--app-bg) 92%, transparent);
+    backdrop-filter: saturate(160%) blur(10px);
+}
+
+.page-edit-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.page-edit-status::before {
+    content: "";
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--app-text-faint);
+}
+
+.page-edit-status.is-busy::before {
+    background: var(--app-accent);
+}
+
+.page-edit-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 8px;
+}
+
+.page-title-input input {
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    font-family: var(--mantine-font-family-headings);
+    font-size: 36px;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--app-text);
+    background: transparent;
+    border: 0;
+}
+
+.page-title-input input::placeholder {
+    color: var(--app-text-faint);
+    opacity: 1;
+}
+
+/* No :focus override here: the title is borderless, so the global :focus-visible halo (--app-focus) is its only focus cue. */
+
+/* ================================================================ page tree refinements */
+
+.page-tree .tree-row {
+    min-height: 28px;
+}
+
+.page-tree .tree-spacer {
+    width: 20px;
+}
+
+/* ================================================================ responsive */
+
+@media (max-width: 767px) {
+    .page-crumbs {
+        flex-basis: 100%;
+    }
+
+    .page-topbar-actions {
+        margin-left: 0;
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .page-actions {
+        justify-content: flex-start;
+    }
+
+    .page-head {
+        padding-top: 20px;
+    }
+
+    .page-title,
+    .page-title-input input {
+        font-size: 28px;
+    }
+
+    .page-edit-toolbar {
+        top: 52px;
+    }
+
+    .page-discussion {
+        margin-top: 40px;
+    }
+
+}
+
+/* Narrow screens: breadcrumbs on their own line, then one row: primary action and star, AI, and the "Ще" menu. */
+@media (max-width: 640px) {
+    .page-topbar-actions {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    .page-actions {
+        flex-wrap: nowrap;
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    /* The "Ще" menu is the last control: it moves to the right edge, the rest stays on the left. */
+    .page-actions > :last-child {
+        margin-left: auto;
+    }
+
+    .page-actions-divider {
+        display: none;
+    }
+}
+
+/* ================================================================ page info («Про сторінку» in the "Ще" menu) */
+
+.page-info-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.page-info-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+}
+
+.page-info-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.page-info-row:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.page-info-row dt {
+    font-size: 12.5px;
+    color: var(--app-text-faint);
+}
+
+.page-info-row dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.page-info-muted {
+    color: var(--app-text-faint);
+}
+
+.page-info-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* ================================================================ reading aids */
+
+/* A 2px accent line across the main area: right of the sidebar, under the mobile header (AppShell publishes both offsets). */
+.page-progress {
+    position: fixed;
+    top: var(--app-shell-header-offset, 0px);
+    left: var(--app-shell-navbar-offset, 0px);
+    right: var(--app-shell-aside-offset, 0px);
+    z-index: 20;
+    height: 2px;
+    background: var(--app-accent);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    pointer-events: none;
+}
+
+/* A section reached by a link or the table of contents keeps 24px above it, clear of the mobile header. */
+.page-layout .page-body :is(h1, h2, h3)[id] {
+    scroll-margin-top: calc(24px + var(--app-shell-header-offset, 0px));
+}
+
+/* The "#" button beside a hovered heading. Its position is set from JavaScript. */
+.heading-anchor {
+    position: fixed;
+    z-index: 15;
+    color: var(--app-text-faint);
+    transition: color 120ms ease, background 120ms ease;
+}
+
+.heading-anchor:hover {
+    color: var(--app-text);
+}
+
+/* ================================================================ previous and next */
+
+.page-neighbours {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 40px;
+}
+
+.page-neighbour {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px 16px;
+    border-radius: var(--mantine-radius-lg);
+    color: inherit;
+    text-decoration: none;
+}
+
+/* The next page always sits in the right column, so a lone "next" card still reads as "next". */
+.page-neighbour.is-next {
+    grid-column: 2;
+    align-items: flex-end;
+    text-align: right;
+}
+
+.page-neighbour-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--app-text-faint);
+}
+
+/* Hover: the card lifts 1px (card-interactive, styles.css) and its arrow nudges 2px in the direction it points. */
+.page-neighbour .page-neighbour-label svg {
+    transition: transform 160ms ease-out;
+}
+
+.page-neighbour.is-prev:hover .page-neighbour-label svg {
+    transform: translateX(-2px);
+}
+
+.page-neighbour.is-next:hover .page-neighbour-label svg {
+    transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page-neighbour .page-neighbour-label svg,
+    .child-page-chevron {
+        transition: none;
+    }
+
+    .page-neighbour.is-prev:hover .page-neighbour-label svg,
+    .page-neighbour.is-next:hover .page-neighbour-label svg,
+    .child-page-card:hover .child-page-chevron {
+        transform: none;
+    }
+}
+
+.page-neighbour-title {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .page-neighbours {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .page-neighbour.is-next {
+        grid-column: 1;
+        align-items: flex-start;
+        text-align: left;
+    }
+}

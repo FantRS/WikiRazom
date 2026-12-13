@@ -1,0 +1,223 @@
+/* ================================================================ print and "Save as PDF"
+ * Print is always on paper: black text on white whatever the theme, the article across the sheet, the chrome gone.
+ * Loaded after page.css, so these rules replace the older print block of page.css.
+ */
+
+@media print {
+    @page {
+        margin: 18mm 16mm;
+    }
+
+    /* Light tokens for every theme. The selectors match styles.css, and this file loads later, so these win. */
+    :root,
+    :root[data-mantine-color-scheme="light"],
+    :root[data-mantine-color-scheme="dark"] {
+        color-scheme: light;
+        --mantine-color-body: #ffffff;
+        --mantine-color-text: #000000;
+        --app-bg: #ffffff;
+        --app-surface: #ffffff;
+        --app-surface-raised: #ffffff;
+        --app-surface-sunken: #ffffff;
+        --app-border: #bbbbbb;
+        --app-border-strong: #999999;
+        --app-text: #000000;
+        --app-text-muted: #333333;
+        --app-text-faint: #333333;
+        --app-hover: transparent;
+        --app-active: transparent;
+        --app-accent: #000000;
+        --app-accent-soft: #ffffff;
+    }
+
+    html,
+    body {
+        background: #ffffff !important;
+        color: #000000 !important;
+    }
+
+    /* Chrome that has no place on paper. */
+    .app-navbar,
+    .app-mobile-header,
+    .mantine-AppShell-header,
+    .page-topbar-actions,
+    .page-rail,
+    .page-progress,
+    .page-neighbours,
+    .page-discussion,
+    .child-pages,
+    .heading-anchor,
+    .focus-mode-hint,
+    .page-ai-button,
+    .mantine-Notifications-root,
+    .mantine-Modal-root,
+    .mantine-Drawer-root,
+    .mantine-Popover-dropdown,
+    .mantine-Menu-dropdown,
+    .readmode-preview,
+    .page-body button,
+    .editor-block-tools,
+    .editor-chart-tools,
+    .editor-diagram-foot,
+    .readmode-table-tools,
+
+    /* The shell's own offsets (sidebar, paddings) would push the article aside. */
+    .app-shell-main,
+    .app-page,
+    .app-page.is-wide,
+    .app-page.is-narrow {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: none !important;
+        width: 100% !important;
+        --app-shell-navbar-offset: 0px !important;
+    }
+
+    /* The breadcrumbs stay: they name the space, which the page's own metadata line does not. */
+    .page-topbar {
+        display: block !important;
+        margin: 0 0 8px !important;
+        padding: 0 !important;
+    }
+
+    .page-crumbs {
+        font-size: 10pt;
+        color: #333333;
+    }
+
+    .page-layout,
+    .page-layout.has-rail {
+        display: block !important;
+        grid-template-columns: none !important;
+    }
+
+    .page-main {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .page-head {
+        padding-top: 0;
+    }
+
+    .page-title {
+        font-size: 24pt;
+        line-height: 1.2;
+        color: #000000;
+    }
+
+    .page-meta-line {
+        font-size: 10pt;
+        color: #333333;
+    }
+
+    .page-body {
+        margin-top: 16px;
+        min-height: 0;
+    }
+
+    /* Text: every surface of the article is white, its text black, its rules hairline grey. */
+    .page-main,
+    .page-main * {
+        color: #000000 !important;
+        background: transparent !important;
+        border-color: #bbbbbb !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+
+    /* Paper has no colour: a KPI change keeps its tone in words, shown beside the arrow ("краще" or "гірше"). */
+    .page-main .kpi-tone-word.sr-only {
+        position: static;
+        width: auto;
+        height: auto;
+        margin: 0;
+        overflow: visible;
+        clip: auto;
+    }
+
+    .page-main .kpi-tone-word.sr-only::before {
+        content: " · ";
+    }
+
+    .page-body .bn-editor {
+        font-size: 11pt;
+        line-height: 1.55;
+    }
+
+    .page-main a {
+        text-decoration: underline;
+    }
+
+    /* A link to another site keeps its address on paper. Links inside the wiki do not: they point at nothing printed. */
+    .page-body a[href^="http"]::after {
+        content: " (" attr(href) ")";
+        font-size: 0.85em;
+        word-break: break-all;
+    }
+
+    /* Headings stay with the text that follows them; short paragraphs are not split across pages. */
+    .page-body :is(h1, h2, h3, h4),
+    .page-body .bn-block-content[data-content-type="heading"] {
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+
+    .page-body p {
+        orphans: 3;
+        widows: 3;
+    }
+
+    /* Blocks that read as one unit stay whole on one sheet. Very large tables may still split; see the header rule below. */
+    .page-body pre,
+    .page-body blockquote,
+    .page-body figure,
+    .page-body img,
+    .page-body table,
+    .page-body [data-content-type="callout"],
+    .page-body [data-content-type="codeBlock"],
+    .page-body [data-content-type="chart"],
+    .page-body [data-content-type="mermaid"],
+    .page-body [data-content-type="math"],
+    .page-body .editor-callout,
+    .page-body .editor-chart,
+    .page-body .editor-diagram-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    /* A table taller than a sheet breaks between rows, and its header row comes back at the top of every sheet. */
+    .page-body thead {
+        display: table-header-group;
+    }
+
+    .page-body tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .page-body pre {
+        white-space: pre-wrap;
+        overflow: visible;
+    }
+
+    /* A diagram is drawn at its natural width on screen, and scrolls sideways there. On paper it shrinks to the sheet instead. */
+    .page-body .editor-diagram-stage,
+    .page-body .editor-diagram-svg {
+        overflow: visible !important;
+        max-height: none !important;
+        min-width: 0 !important;
+    }
+
+    .page-body .editor-diagram-svg svg {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+    }
+
+    /* Mermaid draws in the colours of the theme on screen: in the dark theme, light text on dark boxes. Inverting the
+       drawing and rotating its hues back gives the light version of the same colours on paper. */
+    :root[data-mantine-color-scheme="dark"] .page-body .editor-diagram-svg svg {
+        filter: invert(1) hue-rotate(180deg);
+    }
+}

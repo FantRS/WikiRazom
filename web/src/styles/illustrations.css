@@ -1,0 +1,169 @@
+/* Empty-state illustrations (components/illustrations): inline SVG painted with --app-* tokens only, so dark mode follows. */
+
+/* Outline colour of the line art. Light mode reuses the strong border; in dark mode that border is too faint for a drawing. */
+:root {
+    --ill-line: var(--app-border-strong);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --ill-line: rgba(255, 255, 255, 0.26);
+}
+
+.ill {
+    display: block;
+    flex: none;
+    max-width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+/* Shapes. Hairline outlines in --app-border-strong. Their 2 px width is kept in screen pixels (non-scaling), so the
+   small 88 px variants do not turn into faint scribbles. Accent strokes and handles scale with the art. */
+.ill-paper,
+.ill-well,
+.ill-ghost,
+.ill-stroke,
+.ill-shackle,
+.ill-accent-solid,
+.ill-lens {
+    vector-effect: non-scaling-stroke;
+}
+
+.ill-paper {
+    fill: var(--app-surface);
+    stroke: var(--ill-line);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.ill-well {
+    fill: var(--app-surface-sunken);
+    stroke: var(--ill-line);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.ill-ghost {
+    fill: var(--app-surface-sunken);
+    stroke: var(--ill-line);
+    stroke-width: 2;
+    stroke-dasharray: 4 4;
+    stroke-linejoin: round;
+}
+
+.ill-ground {
+    fill: var(--app-surface-sunken);
+}
+
+.ill-stroke {
+    fill: none;
+    stroke: var(--ill-line);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ill-stroke.is-dashed {
+    stroke-dasharray: 4 4;
+}
+
+.ill-handle {
+    fill: none;
+    stroke: var(--ill-line);
+    stroke-width: 6;
+    stroke-linecap: round;
+}
+
+.ill-shackle {
+    fill: none;
+    stroke: var(--ill-line);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ill-dot {
+    fill: var(--ill-line);
+}
+
+/* The one bright element of each illustration: accent fill, lens ring or stroke. */
+.ill-accent-solid {
+    fill: var(--app-accent);
+    stroke: var(--app-accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.ill-accent-stroke {
+    fill: none;
+    stroke: var(--app-accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ill-lens {
+    fill: var(--app-accent-soft);
+    stroke: var(--app-accent);
+    stroke-width: 2.5;
+}
+
+/* Glyphs drawn on top of an accent fill. */
+.ill-ink {
+    fill: var(--app-on-accent);
+}
+
+.ill-ink-stroke {
+    fill: none;
+    stroke: var(--app-on-accent);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Sparkles: the accent at half strength, so they stay small next to the bright element. */
+.ill-spark {
+    fill: var(--app-accent);
+    opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .ill-twinkle {
+        animation: ill-twinkle 4.8s ease-in-out infinite;
+    }
+}
+
+@keyframes ill-twinkle {
+    0%,
+    100% {
+        opacity: 0.5;
+    }
+    50% {
+        opacity: 0.15;
+    }
+}
+
+/* Empty state with an illustration: art, title, description and action read as one showcase. */
+.empty-state.has-illustration {
+    padding: 40px 24px 32px;
+}
+
+.empty-state-art {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 16px;
+}
+
+/* Compact spots (side blocks, the comments rail): smaller art and tighter padding. */
+.ill-compact .empty-state.has-illustration {
+    padding: 16px 12px 20px;
+}
+
+.ill-compact .empty-state-art {
+    margin-bottom: 8px;
+}
+
+/* The search palette is narrow and already has its own padding. */
+.palette .empty-state.has-illustration {
+    padding: 24px 16px 20px;
+}

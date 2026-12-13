@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="uk">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+        <meta name="description" content="WikiRazom: база знань для людей і AI-агентів" />
+        <meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#0f1116" media="(prefers-color-scheme: dark)" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="WikiRazom" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta property="og:site_name" content="WikiRazom" />
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <title>WikiRazom</title>
+        <style>
+            /*
+             * Start-up splash: shown inside #root until React mounts and replaces its content. It works before any
+             * stylesheet loads, so its colours repeat the --app-bg and --app-gradient tokens instead of using them.
+             */
+            .boot {
+                position: fixed;
+                inset: 0;
+                display: grid;
+                place-items: center;
+                background: #fbfbfc;
+            }
+            .boot-mark {
+                display: grid;
+                place-items: center;
+                width: 64px;
+                height: 64px;
+                border-radius: 15px;
+                background: linear-gradient(135deg, #6d68ea 0%, #8b5cf6 100%);
+                animation: boot-pulse 1.6s ease-in-out infinite;
+            }
+            .boot-mark svg {
+                display: block;
+                width: 100%;
+                height: 100%;
+            }
+            .boot-mark path {
+                fill: #ffffff;
+            }
+            .boot-mark circle {
+                fill: #ffd166;
+            }
+            @keyframes boot-pulse {
+                0%,
+                100% {
+                    opacity: 0.55;
+                    transform: scale(0.96);
+                }
+                50% {
+                    opacity: 1;
+                    transform: scale(1);
+                }
+            }
+            @media (prefers-color-scheme: dark) {
+                .boot {
+                    background: #0f1116;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .boot-mark {
+                    animation: none;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div id="root">
+            <div class="boot" aria-hidden="true">
+                <span class="boot-mark">
+                    <svg viewBox="9 9 494 494" focusable="false">
+                        <path d="M66 150Q111 131 157 160L194 293L235 190H277L318 293L355 160Q401 131 446 150L373 363Q342 358 307 387L256 281L205 387Q170 358 139 363Z" />
+                        <circle cx="256" cy="123" r="33" />
+                    </svg>
+                </span>
+            </div>
+        </div>
+        <script type="module" src="/src/main.tsx"></script>
+    </body>
+</html>

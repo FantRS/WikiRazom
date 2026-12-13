@@ -1,0 +1,125 @@
+"""Перевірка командної роботи в Chrome на окремій тимчасовій базі."""
+
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+
+SERVER = Path(__file__).resolve().parents[1]
+NODE = ["node", "--import", "tsx"]
+
+
+def check_team(browser, url):
+    owner = browser.new_context(viewport={"width": 1400, "height": 880}, locale="uk-UA")
+    page = owner.new_page()
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.goto(url)
+    page.get_by_label("Ваше ім’я").first.fill("Олена")
+    page.locator("[name=email]").fill("owner@example.org")
+    page.locator("[name=password]").fill(secrets.token_urlsafe(25))
+    page.get_by_role("button", name="Створити вікі").click()
+    page.wait_for_url("**/s/team")
+    assert not owner.request.get(url + "/api/auth/setup").json()["available"]
+    skip = page.get_by_text("Пропустити", exact=True).first
+    if skip.is_visible():
+        skip.click()
+    page.get_by_text("Створіть першу інструкцію", exact=True).first.click()
+    page.get_by_role("button", name="Редагувати", exact=True).first.click()
+    title = "Як передати зміну"
+    page.get_by_label("Назва сторінки", exact=True).fill(title)
+    page.locator(".page-edit [contenteditable=true]").first.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Enter")
+    step = "Наприкінці зміни звірте журнал з колегою."
+    page.keyboard.insert_text(step)
+    page.get_by_role("button", name="Зберегти", exact=True).click()
+    page.get_by_role("button", name="Редагувати", exact=True).first.wait_for()
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_text(step).first).to_be_visible()
+    space = owner.request.get(url + "/api/spaces/team").json()
+    doc = space["pinnedPageIds"][0]
+    api = url + "/api/pages/" + doc
+    assert owner.request.get(api).json()["version"] == 2
+    print("OK — власник, редактор, збереження та повторне читання")
+
+    def post(context, route, data):
+        result = context.request.post(url + "/api/" + route, headers={"Origin": url}, data=data)
+        assert result.ok, (route, result.status)
+        return result
+
+    reader = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+    account = {"email": "reader@example.org", "password": secrets.token_urlsafe(25)}
+    member = post(owner, "admin/users", dict(account, name="Олег")).json()
+    post(reader, "auth/login", account)
+    assert not reader.request.get(url + "/api/spaces").json()
+    assert reader.request.get(api).status in (403, 404)
+    post(owner, "grants", {
+        "principalId": member["id"], "principalType": "user", "resourceType": "space",
+        "resourceId": space["id"], "level": "propose",
+    })
+    mobile = reader.new_page()
+    mobile.on("pageerror", lambda exc: errors.append(str(exc)))
+    mobile.goto(url + "/p/" + doc, wait_until="networkidle")
+    expect(mobile.get_by_text(step).first).to_be_visible()
+    assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("OK — доступ до сторінки та читання на екрані 390 px")
+    addition = "Залиште підпис у журналі."
+    proposal = post(reader, "proposals", {
+        "kind": "edit", "pageId": doc, "baseVersion": 2,
+        "contentMd": reader.request.get(api).json()["contentMd"] + "\n\n" + addition,
+        "rationale": "Додано пропущений крок",
+    }).json()
+    assert owner.request.get(api).json()["version"] == 2
+    post(owner, "proposals/" + proposal["id"] + "/accept", {})
+    mobile.reload(wait_until="networkidle")
+    expect(mobile.get_by_text(addition).first).to_be_visible()
+    assert reader.request.get(api).json()["version"] == 3
+    assert not errors, errors
+    print("OK — погодження та публікація версії 3")
+
+
+def main():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    url = "http://127.0.0.1:" + port
+    with tempfile.TemporaryDirectory(prefix="wikirazom-check-") as temp:
+        env = dict(os.environ, HOST="127.0.0.1", PORT=port, PUBLIC_URL=url,
+                   WIKIRAZOM_LOCAL_SETUP="1", NODE_ENV="test", DATABASE_URL="",
+                   PGLITE_DIR=str(Path(temp) / "pglite"), STUDIO_DATA_DIR=str(Path(temp) / "studio"),
+                   ANTHROPIC_API_KEY="", OPENAI_API_KEY="")
+        proc = subprocess.Popen(NODE + ["src/index.ts"], cwd=SERVER, env=env,
+                                stdout=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline and proc.poll() is None:
+                try:
+                    with urlopen(url + "/api/auth/setup", timeout=2) as response:
+                        assert json.load(response)["available"]
+                    break
+                except OSError:
+                    time.sleep(0.3)
+            else:
+                raise RuntimeError("Тестовий сервер не запустився")
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel="chrome", headless=True)
+                check_team(browser, url)
+                browser.close()
+        finally:
+            if proc.poll() is None:
+                subprocess.run(NODE + ["scripts/stop.ts", "--data", temp],
+                               cwd=SERVER, env=env, check=True)
+            proc.wait(timeout=30)
+
+
+if __name__ == "__main__":
+    main()

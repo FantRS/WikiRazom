@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+    <!-- WikiRazom mark: an accent tile, a white W and a bright spark dot. Source for the PNG icons (scripts/make-icons.mjs). -->
+    <defs>
+        <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#6d68ea" />
+            <stop offset="1" stop-color="#8b5cf6" />
+        </linearGradient>
+    </defs>
+    <rect width="512" height="512" rx="118" fill="url(#tile)" />
+    <path d="M66 150Q111 131 157 160L194 293L235 190H277L318 293L355 160Q401 131 446 150L373 363Q342 358 307 387L256 281L205 387Q170 358 139 363Z" fill="#ffffff" />
+    <circle cx="256" cy="123" r="33" fill="#ffd166" />
+</svg>

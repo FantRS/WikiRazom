@@ -1,0 +1,104 @@
+/*
+ * Breadcrumbs of the page top bar (components/page/Breadcrumbs.tsx): the trail, the chevron menus and the phone collapse.
+ * The nav keeps the .page-crumbs wrapper from page.css (font size, flex basis). Use only the --app-* tokens from ../styles.css.
+ */
+
+.crumbs-list {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.crumbs-item {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* A separator is decorative: aria-hidden in the markup, muted so the path reads as one line. */
+.crumbs-sep {
+    flex: none;
+    padding: 0 4px;
+    color: var(--app-text-faint);
+    user-select: none;
+}
+
+.crumb-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 220px;
+    padding: 2px 6px;
+    margin: 0 -4px;
+    border-radius: 6px;
+    color: var(--app-text-muted);
+    text-decoration: none;
+    transition:
+        color 120ms ease,
+        background 120ms ease;
+}
+
+.crumb-link:hover {
+    color: var(--app-text);
+    background: var(--app-hover);
+    text-decoration: none;
+}
+
+.crumb-link:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.crumb-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The space's icon tile, centred with the crumb text. */
+.crumb-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    line-height: 0;
+}
+
+/* The current page: the last crumb takes the space that is left, and it is never a link. */
+.crumbs-current {
+    flex: 0 1 auto;
+}
+
+.crumbs-current .crumb-text {
+    padding: 2px 6px;
+    font-weight: 500;
+    color: var(--app-text-muted);
+}
+
+/* The chevron or "…" next to a crumb: small, subtle, aligned with the crumb's text. */
+.crumb-menu-trigger {
+    flex-shrink: 0;
+    margin-left: -2px;
+}
+
+.crumb-menu-loading {
+    padding: 8px 12px;
+}
+
+/* The current item in a sibling menu. */
+.mantine-Menu-item.is-current {
+    font-weight: 600;
+    color: var(--app-active-text);
+    background: var(--app-accent-soft);
+}
+
+/* Phones: long crumbs shrink sooner so the nearest parent and the page both fit on one line. */
+@media (max-width: 640px) {
+    .crumb-link {
+        max-width: 160px;
+    }
+}

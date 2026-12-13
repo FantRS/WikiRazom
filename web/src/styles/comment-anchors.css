@@ -1,0 +1,254 @@
+/* Inline comment anchors in the reading view: the floating button over a selection, the quote in the composer and on comment
+   cards, the highlight in the article, and the count bubbles in the margin. Tokens only, so the dark theme follows. */
+
+/* ================================================================ selection button */
+
+.selection-comment-button {
+    position: fixed;
+    z-index: 160;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-surface-raised);
+    box-shadow: var(--mantine-shadow-md);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1;
+    color: var(--app-text);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+
+.selection-comment-button:hover {
+    background: var(--app-hover);
+    border-color: var(--app-border-strong);
+}
+
+.selection-comment-button:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus), var(--mantine-shadow-md);
+}
+
+.selection-comment-keys {
+    margin-left: 4px;
+    padding: 2px 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 4px;
+    font: 500 11px/1 var(--mantine-font-family-monospace);
+    color: var(--app-text-faint);
+}
+
+/* Touch screens get a larger target and no keyboard hint (there is no keyboard to hint at). */
+@media (pointer: coarse) {
+    .selection-comment-button {
+        height: 40px;
+        padding: 0 16px;
+    }
+
+    .selection-comment-keys {
+        display: none;
+    }
+}
+
+/* ================================================================ highlight and flash */
+
+/* The quoted text, where the browser supports CSS Custom Highlights (see showQuote in commentAnchor.ts). */
+::highlight(comment-anchor) {
+    background-color: color-mix(in srgb, var(--app-accent) 26%, transparent);
+    color: inherit;
+}
+
+/* Fallback without the highlight API: the whole block flashes once. */
+.comment-anchor-flash {
+    border-radius: 8px;
+    animation: comment-anchor-flash 1500ms ease-out;
+}
+
+@keyframes comment-anchor-flash {
+    from {
+        background-color: var(--app-accent-soft);
+    }
+
+    to {
+        background-color: transparent;
+    }
+}
+
+/* A comment card a marker points at. */
+.comment-card.is-flash {
+    animation: comment-card-flash 1500ms ease-out;
+}
+
+@keyframes comment-card-flash {
+    from {
+        border-color: var(--app-accent);
+        box-shadow: 0 0 0 3px var(--app-accent-soft);
+    }
+
+    to {
+        border-color: var(--app-border);
+        box-shadow: 0 0 0 3px transparent;
+    }
+}
+
+/* ================================================================ quote on a comment card */
+
+.comment-anchor {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.comment-anchor-quote {
+    margin: 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--app-accent);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.comment-anchor-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-left: -6px;
+}
+
+.comment-anchor-missing {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ quote in the composer */
+
+.comment-composer-quote {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 6px 8px 10px;
+    border-left: 2px solid var(--app-accent);
+    border-radius: 8px;
+    background: var(--app-surface-sunken);
+}
+
+.comment-composer-quote-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ================================================================ count bubbles in the margin */
+
+/* The reading column is the positioning context for the bubbles; the container covers it and lets clicks through. */
+.page-layout > .page-main {
+    position: relative;
+}
+
+.comment-markers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* Below 1200px there is no margin beside the column: the article keeps a 32px lane on its right while it has open anchored
+   comments (the class is set by CommentMarkers), and the bubble sits in that lane, clear of the text. */
+@media (max-width: 1199px) {
+    .page-body.has-comment-anchors {
+        padding-right: 32px;
+    }
+}
+
+.comment-marker {
+    position: absolute;
+    left: calc(100% - 28px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--app-accent);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 650;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-on-accent);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: transform 120ms ease;
+}
+
+.comment-marker:hover {
+    transform: scale(1.08);
+}
+
+.comment-marker:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+/* Wide screens: the bubble sits in the gap between the column and the rail, clear of the text. */
+@media (min-width: 1200px) {
+    .comment-marker {
+        left: calc(100% + 12px);
+    }
+}
+
+/* ================================================================ motion and print */
+
+@media (prefers-reduced-motion: reduce) {
+    .selection-comment-button,
+    .comment-marker {
+        transition: none;
+    }
+
+    .comment-marker:hover {
+        transform: none;
+    }
+
+    .comment-anchor-flash,
+    .comment-card.is-flash {
+        animation: none;
+    }
+
+    .comment-anchor-flash {
+        background-color: var(--app-accent-soft);
+    }
+
+    .comment-card.is-flash {
+        border-color: var(--app-accent);
+    }
+}
+
+@media print {
+    .selection-comment-button,
+    .comment-markers {
+        display: none !important;
+    }
+}

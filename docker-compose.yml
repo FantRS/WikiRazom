@@ -1,0 +1,61 @@
+# Не перевірено на цій машині: Docker тут недоступний.
+# Перед запуском створіть .env з рядками POSTGRES_PASSWORD=... (лише латиниця й цифри: пароль іде в URL)
+# і PUBLIC_URL=https://ваш.домен (адреса, за якою користувачі відкривають вікі; та сама, що в HTTPS-проксі).
+# Без обох змінних compose не запуститься. APP_TZ необов'язковий (типово Europe/Kyiv): розклад дайджесту йде за часом сервера.
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wikirazom
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD у файлі .env}
+      POSTGRES_DB: wikirazom
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wikirazom -d wikirazom"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    # Docker sends SIGKILL after 10 s by default. The server's stop takes up to 15 s (the 10 s drain, then the hard stop at
+    # 15 s, see index.ts), so the grace period must be longer than that.
+    stop_grace_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://wikirazom:${POSTGRES_PASSWORD}@postgres:5432/wikirazom
+      PORT: "3000"
+      STUDIO_DATA_DIR: /app/data/studio
+      # Публічна адреса: посилання студії, вебхуки студії й документація для агентів беруть її звідси. Без неї були б localhost.
+      PUBLIC_URL: ${PUBLIC_URL:?Задайте PUBLIC_URL у файлі .env (https-адреса вікі)}
+      # Часовий пояс процесу: від нього залежить година дайджесту (Dockerfile без TZ, тож типово був би UTC). Змінна APP_TZ,
+      # а не TZ: TZ з оболонки хоста перебила б це типове значення.
+      TZ: ${APP_TZ:-Europe/Kyiv}
+      # Пароль адміністратора для `docker compose run ... seed.ts`. Без нього засів у продакшені адміністратора не створює.
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      # Ключ шифрування секретів налаштувань (необов'язково). Порожнє значення означає «ключ з settings.key у томі».
+      # Перенесіть наявний ключ у .env, щоб він не жив лише в томі (див. «Резервне копіювання» у README).
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
+    volumes:
+      - appdata:/app/data
+      # Увімкніть за HTTPS-проксі: cookie сесії тоді надсилається лише по https.
+      # COOKIE_SECURE: "1"
+    # Порт прив'язано до localhost: назовні його віддає HTTPS-проксі на цьому ж сервері.
+    ports:
+      - "127.0.0.1:3000:3000"
+    # Docker keeps container logs without a size limit by default: rotate them so the host disk cannot fill up.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  pgdata:
+  appdata:

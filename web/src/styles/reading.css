@@ -1,0 +1,117 @@
+/* ================================================================ link preview card: footer */
+
+/* The card itself is styled in editor.css; the footer (owner and time) is added here. */
+.readmode-preview-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 12px;
+    min-width: 0;
+}
+
+.readmode-preview-foot .readmode-preview-meta {
+    margin-top: 0;
+}
+
+/* ================================================================ focus mode
+ * A page in view mode on wide screens: the sidebar (collapsed by the shell), the top bar and the right rail go, and the
+ * article keeps the reading width with more air around it. The root element's attribute turns these rules on.
+ */
+
+html[data-focus-mode="on"] .page-topbar {
+    display: none;
+}
+
+html[data-focus-mode="on"] .app-page.is-wide {
+    padding-top: 48px;
+    padding-bottom: 48px;
+}
+
+html[data-focus-mode="on"] .page-body .bn-editor {
+    line-height: 1.8;
+}
+
+/* The rail's column closes to nothing, so the article moves to the centre smoothly and its width does not change. */
+@media (min-width: 1200px) {
+    .page-layout.has-rail {
+        transition:
+            grid-template-columns 180ms ease,
+            column-gap 180ms ease;
+    }
+
+    .page-rail {
+        transition:
+            opacity 160ms ease,
+            visibility 160ms ease;
+    }
+
+    html[data-focus-mode="on"] .page-layout.has-rail {
+        column-gap: 0;
+        grid-template-columns: minmax(0, var(--app-reading-width)) 0px;
+    }
+
+    html[data-focus-mode="on"] .page-rail {
+        width: 0;
+        min-width: 0;
+        padding: 0;
+        overflow: hidden;
+        opacity: 0;
+        visibility: hidden;
+    }
+}
+
+/* The way out for a reader who forgot the key: a pill in the top-right corner. At rest it is small and has a hairline border,
+   and its text keeps the muted level (no opacity: a faded text fails contrast); the mouse or the keyboard brings it up. */
+.focus-mode-hint {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 50;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+        color 160ms ease,
+        border-color 160ms ease,
+        background-color 160ms ease;
+}
+
+.focus-mode-hint.is-awake,
+.focus-mode-hint:hover,
+.focus-mode-hint:focus-visible {
+    border-color: var(--app-border-strong);
+    background: var(--app-surface-raised);
+    color: var(--app-text);
+}
+
+.focus-mode-hint:hover {
+    background: var(--app-hover);
+}
+
+.focus-mode-hint:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+@media (max-width: 767px) {
+    .focus-mode-hint {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page-layout.has-rail,
+    .page-rail,
+    .focus-mode-hint {
+        transition: none;
+    }
+}

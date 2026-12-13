@@ -1,0 +1,41 @@
+import { Badge } from "@mantine/core";
+import { IconCircleCheck } from "@tabler/icons-react";
+import type { PageDto } from "../../api";
+import { ActorAvatar } from "../ActorAvatar";
+import { isValidDate } from "../../format";
+import { FeedbackBar } from "./FeedbackBar";
+import { RelatedPages } from "./RelatedPages";
+
+const verifiedDate = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" });
+
+/**
+ * What follows an article in read mode: the reader's answer, the owner of the page and the pages related to it. PagePage
+ * renders it only while reading (not while editing), and print hides it.
+ */
+export function PageFooter({ page }: { page: PageDto }) {
+    const owner = page.owner;
+    const verified = page.verifiedAt && isValidDate(page.verifiedAt) ? verifiedDate.format(new Date(page.verifiedAt)) : null;
+
+    return (
+        <div className="page-footer">
+            <FeedbackBar pageId={page.id} />
+
+            {owner && (
+                <div className="page-owner">
+                    <ActorAvatar actor={owner} size="lg" tooltip={null} />
+                    <div className="page-owner-text">
+                        <span className="page-owner-name">{owner.name}</span>
+                        <span className="page-owner-role">Власник сторінки</span>
+                    </div>
+                    {verified && (
+                        <Badge className="page-owner-verified" color="green" variant="light" size="sm" leftSection={<IconCircleCheck size={14} stroke={1.8} />}>
+                            Перевірено {verified}
+                        </Badge>
+                    )}
+                </div>
+            )}
+
+            <RelatedPages pageId={page.id} />
+        </div>
+    );
+}

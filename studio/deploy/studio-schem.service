@@ -1,0 +1,20 @@
+# systemd-сервіс для запуску без Docker.
+# 1) скопіюйте проєкт у /opt/studio-schem  2) створіть /opt/studio-schem/.env
+# 3) sudo cp deploy/studio-schem.service /etc/systemd/system/ && sudo systemctl enable --now studio-schem
+[Unit]
+Description=Студія схем
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/studio-schem
+EnvironmentFile=/opt/studio-schem/.env
+ExecStart=/usr/bin/node server.js
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+User=www-data
+Group=www-data
+
+[Install]
+WantedBy=multi-user.target

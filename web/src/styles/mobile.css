@@ -1,0 +1,188 @@
+/*
+ * Phone layer: the bottom navigation (MobileNav), the article text size (FontSizeControl) and the bottom padding that keeps
+ * content clear of the bar. Loaded after the feature styles, so its rules win at equal specificity. Uses only the --app-*
+ * tokens from ../styles.css.
+ */
+
+/* ================================================================ bottom navigation */
+
+/* Four targets, 56px tall, below 640px only (MobileNav renders nothing wider). The bar sits on the bottom edge of the
+   layout viewport. env(safe-area-inset-bottom) is 0 unless the page opts into viewport-fit=cover, and clears the home
+   indicator when it does. */
+.app-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 150;
+    box-sizing: content-box;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: 56px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    /* No backdrop blur: it is recomputed on every frame of the page scroll. A solid background keeps the page text
+       from showing through the labels; a 92% mix let it ghost behind them. */
+    background: var(--app-bg);
+    border-top: 1px solid var(--app-border);
+    transition: transform 160ms ease, visibility 160ms ease;
+}
+
+.app-bottom-nav.is-hidden {
+    transform: translateY(100%);
+    visibility: hidden;
+}
+
+.app-bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--mantine-radius-md);
+    background: none;
+    color: var(--app-text-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 120ms ease;
+}
+
+.app-bottom-nav-item:hover {
+    color: var(--app-text);
+}
+
+/* The current page (or the open panel section) takes the accent and a soft pill behind the icon. */
+.app-bottom-nav-item[aria-current] {
+    color: var(--app-active-text);
+}
+
+.app-bottom-nav-pill {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 28px;
+    border-radius: 999px;
+    transition: background-color 160ms ease;
+}
+
+.app-bottom-nav-item[aria-current] .app-bottom-nav-pill {
+    background: var(--app-accent-soft);
+}
+
+.app-bottom-nav-label {
+    white-space: nowrap;
+}
+
+/* Edit mode, open modals and reader-mode focus have no bar. A drawer from the sidebar hides it in MobileNav. */
+body:has(.page-edit) .app-bottom-nav,
+body:has(.mantine-Modal-content) .app-bottom-nav,
+body:has(.mantine-Drawer-content) .app-bottom-nav,
+body.editor-focus-mode .app-bottom-nav {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-bottom-nav,
+    .app-bottom-nav-pill,
+    .app-bottom-nav-item {
+        transition: none;
+    }
+}
+
+/* ================================================================ content clears the bar */
+
+/* The shell pads the bottom edge by the bar's height, so the last block, the neighbours and the comments are never under it.
+   The editor keeps its own 40vh tail, so it drops this padding. */
+@media (max-width: 640px) {
+    .app-shell-main {
+        padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body:has(.page-edit) .app-shell-main,
+    body.editor-focus-mode .app-shell-main {
+        padding-bottom: 0;
+    }
+}
+
+/* ================================================================ article text size (FontSizeControl) */
+
+.font-size-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px 8px;
+}
+
+.font-size-step,
+.font-size-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    min-width: 44px;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    color: var(--app-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.font-size-step:hover:not(:disabled),
+.font-size-value:hover {
+    background: var(--app-hover);
+    border-color: var(--app-border-strong);
+}
+
+.font-size-step:disabled {
+    color: var(--app-text-faint);
+    cursor: default;
+}
+
+.font-size-value {
+    flex: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.font-size-glyph {
+    display: block;
+    line-height: 1;
+    font-weight: 600;
+}
+
+.font-size-glyph.is-small {
+    font-size: 13px;
+}
+
+.font-size-glyph.is-large {
+    font-size: 19px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .font-size-step,
+    .font-size-value {
+        transition: none;
+    }
+}
+
+/* ================================================================ print */
+
+@media print {
+    .app-bottom-nav {
+        display: none;
+    }
+}

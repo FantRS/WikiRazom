@@ -1,0 +1,298 @@
+/*
+ * Actors: people and agents are told apart at a glance. A person is a circle with initials in one of six soft tones;
+ * an agent is a rounded square with a robot icon in one of eight curated tones. The tone is picked from the actor's id
+ * (ActorAvatar.tsx), so one agent keeps its colour on every screen. Raw colours are defined only in the token blocks
+ * below (tones and the add/remove colours of proposal diffs); everything else refers to them or to --app-* tokens.
+ */
+
+:root {
+    --agent-1-bg: #e8e7fb;
+    --agent-1-fg: #4b46b0;
+    --agent-1-ring: #d2d0f5;
+    --agent-2-bg: #d6f2eb;
+    --agent-2-fg: #13685a;
+    --agent-2-ring: #b9e6da;
+    --agent-3-bg: #fcefd3;
+    --agent-3-fg: #7f4d00;
+    --agent-3-ring: #f3dfb1;
+    --agent-4-bg: #fbe4eb;
+    --agent-4-fg: #a3284f;
+    --agent-4-ring: #f4cad6;
+    --agent-5-bg: #dcebfa;
+    --agent-5-fg: #1c5a98;
+    --agent-5-ring: #c3dcf5;
+    --agent-6-bg: #e0f3d8;
+    --agent-6-fg: #2d6e1f;
+    --agent-6-ring: #c9e7bd;
+    --agent-7-bg: #fde6dc;
+    --agent-7-fg: #a0431c;
+    --agent-7-ring: #f8cdbb;
+    --agent-8-bg: #f0e4f7;
+    --agent-8-fg: #742f91;
+    --agent-8-ring: #dfc8ea;
+
+    --person-1-bg: #e6e9f0;
+    --person-1-fg: #3f4a60;
+    --person-2-bg: #f0e8dc;
+    --person-2-fg: #6b4f2a;
+    --person-3-bg: #e2eee6;
+    --person-3-fg: #2f6146;
+    --person-4-bg: #eee6f1;
+    --person-4-fg: #5e3f70;
+    --person-5-bg: #e1ecf1;
+    --person-5-fg: #2c5d72;
+    --person-6-bg: #f4e6e4;
+    --person-6-fg: #7a3f38;
+
+    --diff-stat-add: #237a36;
+    --diff-stat-del: #b42318;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --agent-1-bg: #2a2953;
+    --agent-1-fg: #c9c6fa;
+    --agent-1-ring: #3d3b74;
+    --agent-2-bg: #163a34;
+    --agent-2-fg: #94e3d0;
+    --agent-2-ring: #224f47;
+    --agent-3-bg: #3c2d12;
+    --agent-3-fg: #f5cf86;
+    --agent-3-ring: #584421;
+    --agent-4-bg: #3e1b27;
+    --agent-4-fg: #f7b0c6;
+    --agent-4-ring: #5b2c3d;
+    --agent-5-bg: #182f48;
+    --agent-5-fg: #a6d1f7;
+    --agent-5-ring: #274566;
+    --agent-6-bg: #1f3619;
+    --agent-6-fg: #bde8a6;
+    --agent-6-ring: #2f4f25;
+    --agent-7-bg: #432417;
+    --agent-7-fg: #f9bda4;
+    --agent-7-ring: #5e3724;
+    --agent-8-bg: #33203c;
+    --agent-8-fg: #e6bcf3;
+    --agent-8-ring: #4c2f58;
+
+    --person-1-bg: #252b38;
+    --person-1-fg: #c7cfe0;
+    --person-2-bg: #33291c;
+    --person-2-fg: #e6cfa6;
+    --person-3-bg: #1d3328;
+    --person-3-fg: #a8dcbf;
+    --person-4-bg: #2d2432;
+    --person-4-fg: #d5bde6;
+    --person-5-bg: #1b2e38;
+    --person-5-fg: #a6d0e0;
+    --person-6-bg: #3a2422;
+    --person-6-fg: #f0bcb5;
+
+    --diff-stat-add: #7ddb8a;
+    --diff-stat-del: #ff8f85;
+}
+
+/* ================================================================ avatars */
+
+.actor-avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    box-sizing: border-box;
+    vertical-align: middle;
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+    background: var(--actor-bg, var(--app-surface-sunken));
+    color: var(--actor-fg, var(--app-text-muted));
+}
+
+.actor-avatar svg {
+    display: block;
+}
+
+/* Initials stay at 10 px and up: smaller letters are unreadable in a 16-22 px disc. */
+.actor-avatar-xs {
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+}
+
+.actor-avatar-sm {
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+}
+
+.actor-avatar-md {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+}
+
+.actor-avatar-lg {
+    width: 36px;
+    height: 36px;
+    font-size: 13px;
+}
+
+/* Person: circle. */
+.actor-avatar-user {
+    border-radius: 50%;
+}
+
+/* Agent: rounded square with a hairline ring; the radius scales with the size (about a quarter of the side). */
+.actor-avatar-agent {
+    border-radius: 26%;
+    box-shadow: inset 0 0 0 1px var(--actor-ring);
+}
+
+.actor-avatar-empty {
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+    box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
+.agent-tone-1 {
+    --actor-bg: var(--agent-1-bg);
+    --actor-fg: var(--agent-1-fg);
+    --actor-ring: var(--agent-1-ring);
+}
+
+.agent-tone-2 {
+    --actor-bg: var(--agent-2-bg);
+    --actor-fg: var(--agent-2-fg);
+    --actor-ring: var(--agent-2-ring);
+}
+
+.agent-tone-3 {
+    --actor-bg: var(--agent-3-bg);
+    --actor-fg: var(--agent-3-fg);
+    --actor-ring: var(--agent-3-ring);
+}
+
+.agent-tone-4 {
+    --actor-bg: var(--agent-4-bg);
+    --actor-fg: var(--agent-4-fg);
+    --actor-ring: var(--agent-4-ring);
+}
+
+.agent-tone-5 {
+    --actor-bg: var(--agent-5-bg);
+    --actor-fg: var(--agent-5-fg);
+    --actor-ring: var(--agent-5-ring);
+}
+
+.agent-tone-6 {
+    --actor-bg: var(--agent-6-bg);
+    --actor-fg: var(--agent-6-fg);
+    --actor-ring: var(--agent-6-ring);
+}
+
+.agent-tone-7 {
+    --actor-bg: var(--agent-7-bg);
+    --actor-fg: var(--agent-7-fg);
+    --actor-ring: var(--agent-7-ring);
+}
+
+.agent-tone-8 {
+    --actor-bg: var(--agent-8-bg);
+    --actor-fg: var(--agent-8-fg);
+    --actor-ring: var(--agent-8-ring);
+}
+
+.person-tone-1 {
+    --actor-bg: var(--person-1-bg);
+    --actor-fg: var(--person-1-fg);
+}
+
+.person-tone-2 {
+    --actor-bg: var(--person-2-bg);
+    --actor-fg: var(--person-2-fg);
+}
+
+.person-tone-3 {
+    --actor-bg: var(--person-3-bg);
+    --actor-fg: var(--person-3-fg);
+}
+
+.person-tone-4 {
+    --actor-bg: var(--person-4-bg);
+    --actor-fg: var(--person-4-fg);
+}
+
+.person-tone-5 {
+    --actor-bg: var(--person-5-bg);
+    --actor-fg: var(--person-5-fg);
+}
+
+.person-tone-6 {
+    --actor-bg: var(--person-6-bg);
+    --actor-fg: var(--person-6-fg);
+}
+
+/* ================================================================ "who did it" lines */
+
+/* Last edit of a page by an agent: avatar, plain sentence, date. Sits in the page meta line. */
+.page-meta-agent {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* "Запропонував агент Ім'я" with the author's avatar; used in proposal lists and on the proposal screen. */
+.proposed-by {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.proposed-by-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.proposed-by-name {
+    font-weight: 600;
+    color: var(--app-text-muted);
+}
+
+/* Review buttons of a proposal: a wrapping row, so on phones they drop below the title instead of squeezing it. */
+.proposal-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* PageHeader gives the title group an inline flex: 1, so !important is needed to move the actions to their own row. */
+@media (max-width: 640px) {
+    .page-header:has(.proposal-review-actions) > :first-child {
+        flex: 1 1 100% !important;
+    }
+}
+
+/* Size of a proposal change, "+12 −3": monospace digits so the columns line up. */
+.diff-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.diff-stat-add {
+    color: var(--diff-stat-add);
+    font-weight: 600;
+}
+
+.diff-stat-del {
+    color: var(--diff-stat-del);
+    font-weight: 600;
+}

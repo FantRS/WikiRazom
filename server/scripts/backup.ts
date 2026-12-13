@@ -1,0 +1,39 @@
+/**
+ * Creates a backup of the configured database.
+ *   npm run backup -w server -- [--out <file>]
+ * Without DATABASE_URL: PGlite directory (PGLITE_DIR) to .tar.gz. Stop the server first.
+ * With DATABASE_URL: pg_dump --format=custom to .dump (pg_dump from PATH or PG_BIN=<bin dir>).
+ */
+import { parseArgs } from "node:util";
+import { backup, defaultBackupPath, describeTarget, formatBytes, resolveStudioDir, resolveTarget } from "./backup-lib.js";
+
+const USAGE = `Використання: npm run backup -w server -- [--out <файл>]
+  За замовчуванням: backups/wikirazom-YYYYMMDD-HHmmss.(tar.gz|dump) відносно поточного каталогу.
+  PGlite (без DATABASE_URL): зупиніть сервер перед бекапом.
+  PostgreSQL: потрібні pg_dump у PATH або PG_BIN=<каталог з bin>.`;
+
+async function main(): Promise<void> {
+    const { values } = parseArgs({
+        options: { out: { type: "string" }, help: { type: "boolean", short: "h" } },
+        strict: true,
+    });
+    if (values.help) {
+        console.log(USAGE);
+        return;
+    }
+    const target = resolveTarget();
+    const out = values.out ?? defaultBackupPath(target);
+    console.log(`Джерело: ${describeTarget(target)}`);
+    const studioDir = resolveStudioDir();
+    console.log(`Студія схем: ${studioDir}`);
+    const result = await backup({ target, out, pgBin: process.env.PG_BIN, studioDir });
+    console.log(`Бекап створено: ${result.path}`);
+    console.log(`Розмір: ${formatBytes(result.bytes)} (${result.format}, архів ${result.archive})`);
+    if (result.studio.included) console.log(`Студія схем: включено, вкладень: ${result.studio.files}`);
+    else console.log("Студія схем: даних немає, у бекап не включено");
+}
+
+main().catch((err) => {
+    console.error("Бекап не вдався:", err instanceof Error ? err.message : err);
+    process.exit(1);
+});

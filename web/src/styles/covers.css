@@ -1,0 +1,467 @@
+/*
+ * Page icons and covers: the banner above an article, the emoji icon that overlaps it, the space cover, and the pickers.
+ * Raw colours are defined only in the token blocks below (one pair per preset, light and dark); everything else refers to
+ * them or to --app-* tokens, so the dark theme is designed, not inverted.
+ */
+
+:root {
+    --cover-iris-a: color-mix(in srgb, var(--mantine-color-brand-3) 70%, var(--app-surface));
+    --cover-iris-b: color-mix(in srgb, var(--mantine-color-brand-1) 80%, var(--app-surface));
+    --cover-dusk-a: #b7c3e4;
+    --cover-dusk-b: #e9e5f4;
+    --cover-ocean-a: #a9d3e8;
+    --cover-ocean-b: #e1f1f7;
+    --cover-mint-a: #b3e2d2;
+    --cover-mint-b: #ebf8f2;
+    --cover-sunset-a: #f5c4a4;
+    --cover-sunset-b: #fcebe0;
+    --cover-rose-a: #f0c0cd;
+    --cover-rose-b: #fbeaef;
+    --cover-graphite-a: #c6c9d2;
+    --cover-graphite-b: #eceef2;
+    --cover-sand-a: #e5d4b5;
+    --cover-sand-b: #f7f0e3;
+    --cover-aurora-a: #b5c6f2;
+    --cover-aurora-b: #bfeadf;
+    --cover-aurora-c: #d6bff0;
+    --cover-grid-base: #eceef5;
+    --cover-grid-line: rgba(94, 90, 214, 0.1);
+    --cover-dots-base: #eef0f7;
+    --cover-dots-dot: rgba(94, 90, 214, 0.16);
+    --cover-waves-a: #cbdcec;
+    --cover-waves-b: #eef4f9;
+    --cover-waves-line: rgba(63, 110, 150, 0.14);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --cover-iris-a: color-mix(in srgb, var(--mantine-color-brand-9) 70%, var(--app-surface));
+    --cover-iris-b: color-mix(in srgb, var(--mantine-color-brand-8) 45%, var(--app-surface));
+    --cover-dusk-a: #232b44;
+    --cover-dusk-b: #1a1d28;
+    --cover-ocean-a: #1d3a4b;
+    --cover-ocean-b: #15191f;
+    --cover-mint-a: #1b3d35;
+    --cover-mint-b: #15191f;
+    --cover-sunset-a: #4a2f22;
+    --cover-sunset-b: #1a1c22;
+    --cover-rose-a: #4a2a36;
+    --cover-rose-b: #1a1c22;
+    --cover-graphite-a: #2e323c;
+    --cover-graphite-b: #171a20;
+    --cover-sand-a: #3d3324;
+    --cover-sand-b: #17191e;
+    --cover-aurora-a: #2a3560;
+    --cover-aurora-b: #1f4a45;
+    --cover-aurora-c: #3f2f5e;
+    --cover-grid-base: #181b23;
+    --cover-grid-line: rgba(132, 128, 234, 0.12);
+    --cover-dots-base: #171a22;
+    --cover-dots-dot: rgba(132, 128, 234, 0.18);
+    --cover-waves-a: #1d2a3a;
+    --cover-waves-b: #15191f;
+    --cover-waves-line: rgba(140, 180, 210, 0.12);
+}
+
+/* Presets: a soft gradient, and for three of them a faint texture on top. */
+.cover-iris {
+    background: linear-gradient(120deg, var(--cover-iris-a), var(--cover-iris-b));
+}
+
+.cover-dusk {
+    background: linear-gradient(160deg, var(--cover-dusk-a), var(--cover-dusk-b));
+}
+
+.cover-ocean {
+    background: linear-gradient(135deg, var(--cover-ocean-a), var(--cover-ocean-b));
+}
+
+.cover-mint {
+    background: linear-gradient(135deg, var(--cover-mint-a), var(--cover-mint-b));
+}
+
+.cover-sunset {
+    background: linear-gradient(135deg, var(--cover-sunset-a), var(--cover-sunset-b));
+}
+
+.cover-rose {
+    background: linear-gradient(135deg, var(--cover-rose-a), var(--cover-rose-b));
+}
+
+.cover-graphite {
+    background: linear-gradient(135deg, var(--cover-graphite-a), var(--cover-graphite-b));
+}
+
+.cover-sand {
+    background: linear-gradient(135deg, var(--cover-sand-a), var(--cover-sand-b));
+}
+
+.cover-aurora {
+    background: linear-gradient(115deg, var(--cover-aurora-a) 0%, var(--cover-aurora-c) 50%, var(--cover-aurora-b) 100%);
+}
+
+.cover-grid {
+    background-color: var(--cover-grid-base);
+    background-image: repeating-linear-gradient(0deg, var(--cover-grid-line) 0 1px, transparent 1px 24px),
+        repeating-linear-gradient(90deg, var(--cover-grid-line) 0 1px, transparent 1px 24px);
+}
+
+.cover-dots {
+    background-color: var(--cover-dots-base);
+    background-image: radial-gradient(circle, var(--cover-dots-dot) 1.2px, transparent 1.6px);
+    background-size: 18px 18px;
+}
+
+.cover-waves {
+    background: linear-gradient(180deg, var(--cover-waves-a), var(--cover-waves-b));
+}
+
+.cover-waves::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-radial-gradient(ellipse 120% 70% at 50% 130%, transparent 0 22px, var(--cover-waves-line) 22px 23px);
+    pointer-events: none;
+}
+
+/* Page cover: a banner at the top of the article column, with the icon overlapping its lower edge. */
+.page-icon-cover {
+    position: relative;
+    margin-bottom: 8px;
+}
+
+.page-cover-frame {
+    position: relative;
+}
+
+.page-cover {
+    position: relative;
+    height: 160px;
+    border-radius: 14px;
+    border: 1px solid var(--app-border);
+    overflow: hidden;
+}
+
+.page-icon-cover.has-cover .page-cover-frame {
+    margin-bottom: 16px;
+}
+
+.page-icon-cover.has-cover.has-icon .page-cover-frame {
+    /* 28px of the 56px icon hangs below the banner, then 8px of air before the title. */
+    margin-bottom: 36px;
+}
+
+.page-icon-slot {
+    display: inline-flex;
+}
+
+.page-icon-cover.has-cover .page-icon-slot {
+    position: absolute;
+    left: 16px;
+    bottom: -28px;
+}
+
+.page-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    font-size: 26px;
+    line-height: 1;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: default;
+}
+
+.page-icon-cover.has-cover .page-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    font-size: 32px;
+    background: var(--app-surface);
+    box-shadow: 0 0 0 4px var(--app-bg), inset 0 0 0 1px var(--app-border);
+}
+
+button.page-icon {
+    cursor: pointer;
+    transition: background-color 120ms ease;
+}
+
+button.page-icon:hover {
+    background: var(--app-hover);
+}
+
+.page-icon-cover.has-cover button.page-icon:hover {
+    background: var(--app-surface-sunken);
+}
+
+button.page-icon:focus-visible,
+.cover-action:focus-visible,
+.cover-option:focus-visible,
+.emoji-cell:focus-visible,
+.emoji-cat:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.page-cover-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.page-icon-cover.has-cover .page-cover-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    margin: 0;
+    padding: 4px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--app-surface-raised) 88%, transparent);
+    border: 1px solid var(--app-border);
+}
+
+.page-icon-cover:hover .page-cover-actions,
+.page-icon-cover:focus-within .page-cover-actions,
+.page-cover-actions.is-open {
+    opacity: 1;
+}
+
+/* Touch screens have no hover, and on a phone-width screen the actions are the only way to edit: they stay visible there. */
+@media (hover: none), (max-width: 480px) {
+    .page-cover-actions {
+        opacity: 1;
+    }
+}
+
+.cover-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--app-text-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cover-action:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.page-icon-cover.has-cover .cover-action {
+    color: var(--app-text);
+}
+
+/* Pickers */
+.emoji-picker,
+.cover-picker {
+    width: 300px;
+    max-width: calc(100vw - 32px);
+}
+
+.emoji-picker-cats {
+    display: flex;
+    gap: 2px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--app-border);
+    overflow-x: auto;
+}
+
+.emoji-cat {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+}
+
+.emoji-cat:hover {
+    background: var(--app-hover);
+}
+
+.emoji-cat[aria-selected="true"] {
+    background: var(--app-active);
+}
+
+.emoji-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 2px;
+    margin-top: 8px;
+    max-height: 232px;
+    overflow-y: auto;
+}
+
+.emoji-cell {
+    display: grid;
+    place-items: center;
+    /* Browser button padding made the eight columns wider than the 300 px panel on phones. */
+    min-width: 0;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+}
+
+.emoji-cell:hover {
+    background: var(--app-hover);
+}
+
+.emoji-cell[aria-pressed="true"] {
+    background: var(--app-active);
+    box-shadow: inset 0 0 0 1px var(--app-accent);
+}
+
+.emoji-picker-empty {
+    grid-column: 1 / -1;
+    padding: 16px 0;
+    text-align: center;
+    color: var(--app-text-muted);
+    font-size: 13px;
+}
+
+.emoji-picker-foot,
+.cover-picker-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.cover-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+}
+
+.cover-option {
+    position: relative;
+    height: 56px;
+    padding: 0;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 120ms ease;
+}
+
+.cover-option:hover {
+    border-color: var(--app-border-strong);
+}
+
+.cover-option[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--app-accent);
+}
+
+/* Space cover (banner on the space page is placed by the space page; here the component and the card strip). */
+.space-cover {
+    position: relative;
+    height: 128px;
+    border-radius: 14px;
+    border: 1px solid var(--app-border);
+    overflow: hidden;
+}
+
+@media (max-width: 480px) {
+    .space-cover {
+        height: 120px;
+    }
+
+    .page-cover {
+        height: 112px;
+    }
+}
+
+.tree-link.has-icon {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tree-link.has-icon > * {
+    min-width: 0;
+}
+
+.cover-swatch {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border);
+}
+
+/* Emoji of a page in a list: a fixed 16px slot, so titles stay aligned with the icons next to them. */
+.page-emoji {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    font-size: 13px;
+    line-height: 1;
+}
+
+.home-feed-title .page-emoji,
+.home-row-title .page-emoji,
+.home-continue-title .page-emoji,
+.palette-hit-title .page-emoji {
+    margin-right: 6px;
+    vertical-align: -2px;
+}
+
+/* Print: the banner and its actions are not printed, the icon is. */
+@media print {
+    .page-cover,
+    .page-cover-actions,
+    .space-cover {
+        display: none;
+    }
+
+    .page-icon-cover.has-cover .page-cover-frame,
+    .page-icon-cover.has-cover.has-icon .page-cover-frame {
+        margin-bottom: 0;
+    }
+
+    .page-icon-cover.has-cover .page-icon-slot {
+        position: static;
+    }
+
+    .page-icon-cover .page-icon {
+        box-shadow: none;
+        background: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page-cover-actions,
+    .cover-action,
+    .emoji-cat,
+    .emoji-cell,
+    .cover-option {
+        transition: none;
+    }
+}

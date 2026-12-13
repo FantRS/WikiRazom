@@ -1,0 +1,19 @@
+node_modules/
+dist/
+data/
+backups/
+*.log
+.env
+web/dist/
+.local-credentials.txt
+.env.*
+!.env.example
+*.dump
+*.pid
+*.key
+*.pem
+*.tar.gz
+*.bak
+
+# Stray compiled output next to TypeScript sources (the server runs .ts via tsx).
+server/src/**/*.js

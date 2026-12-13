@@ -1,0 +1,66 @@
+<div id="app" lang="uk">
+  <section class="view" id="home" hidden>
+    <header class="top">
+      <button class="brand" id="hBrand"><span class="logo" id="logo1"></span>Студія схем</button>
+      <a class="wiki-back" id="hWiki" href="/">← WikiRazom</a>
+      <div class="tb-r"><span class="status" id="hStatus"></span><span class="vsep"></span><button class="ib settingsBtn" id="hSettings" data-tip="Налаштування" data-tip-pos="left"></button><button class="ib themeBtn" id="hTheme" data-tip-pos="left"></button></div>
+    </header>
+    <main class="home-main"><div class="home-wrap">
+      <div id="hBanner"></div>
+      <div class="home-head">
+        <div><h1>Проєкти</h1><p id="hCount">Завантажую…</p></div>
+        <div class="home-tools">
+          <label class="search"><span id="hSearchIc"></span><input class="fld" id="hSearch" type="search" placeholder="Пошук проєктів" aria-label="Пошук проєктів"></label>
+          <div class="seg" id="hSort" role="group" aria-label="Сортування"><button data-sort="recent" aria-pressed="true">Нещодавні</button><button data-sort="name" aria-pressed="false">А–Я</button></div>
+          <button class="btn primary edit-only" id="hNew"></button>
+        </div>
+      </div>
+      <div class="chips" id="hTabs"></div>
+      <div class="grid" id="hGrid"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+    </div></main>
+  </section>
+
+  <section class="view" id="editor" hidden>
+    <header class="top">
+      <button class="brand" id="eHome" data-tip="Усі проєкти"><span class="logo" id="logo2"></span></button>
+      <a class="wiki-back hide-sm" id="eWiki" href="/">← WikiRazom</a>
+      <div class="crumbs" id="eCrumbs"></div>
+      <div class="tb-r">
+        <span class="status hide-sm" id="eStatus"></span>
+        <div class="avatars" id="eAvatars" role="group" aria-label="Зараз у проєкті"></div>
+        <button class="ib edit-only" id="eAI" data-tip="Помічник Claude"></button>
+        <button class="ib" id="eSearch" data-tip="Пошук на схемі · Ctrl+F"></button>
+        <button class="ib phone-hide" id="eVersions" data-tip="Версії"></button>
+        <button class="ib phone-hide" id="eProtocol" data-tip="Протокол зустрічі" aria-label="Протокол зустрічі"></button>
+        <button class="ib phone-hide" id="eExport" aria-haspopup="menu" aria-expanded="false" data-tip="Експорт та імпорт"></button>
+        <button class="ib settingsBtn phone-hide" id="eSettings" data-tip="Налаштування"></button>
+        <button class="ib themeBtn phone-hide" id="eTheme"></button>
+        <button class="ib hide-sm" id="eHelp" data-tip-pos="left" data-tip="Гарячі клавіші · ?"></button>
+        <button class="ib phone-only" id="eMore" aria-haspopup="menu" aria-expanded="false" data-tip-pos="left" data-tip="Ще" aria-label="Ще дії"></button>
+        <span class="vsep"></span>
+        <button class="ib" id="eInsp" data-tip-pos="left" data-tip="Панель властивостей" aria-pressed="true"></button>
+      </div>
+    </header>
+    <main class="ed-body" aria-label="Редактор">
+      <div class="stage" id="stage">
+        <svg id="svg" tabindex="0" aria-label="Полотно схеми" aria-roledescription="полотно" aria-describedby="svgHelp">
+          <defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.15" fill="var(--dot)"/></pattern></defs>
+          <rect class="hitbg" x="0" y="0" width="100%" height="100%"/>
+          <g id="vp"><g id="gZ"></g><g id="gE"></g><g id="gN"></g><g id="gL"></g><g id="gO"></g></g>
+        </svg>
+        <p class="sr-only" id="svgHelp">Клавіші 1–9 додають фігури, Enter — редагувати текст виділеного, стрілки — посунути, Alt+стрілки — до сусіднього блока, Tab — новий крок під виділеним (Esc знімає виділення, і Tab знову виводить з полотна), Delete — видалити, Ctrl+K — команди, ? — усі гарячі клавіші.</p>
+        <div class="pal edit-only" id="pal" role="group" aria-label="Фігури"></div>
+        <div class="dock" id="dock" role="group" aria-label="Інструменти й масштаб"></div>
+        <div class="ftb" id="ftb" hidden role="toolbar" aria-label="Дії з виділеним"></div>
+        <div class="mini" id="mini" hidden role="img" aria-label="Мінікарта"><canvas id="miniC" width="392" height="264"></canvas></div>
+        <div class="sheets" id="sheets"></div>
+        <div class="cv-empty" id="cvEmpty" hidden><div></div></div>
+      </div>
+      <aside class="insp" id="insp" aria-label="Властивості"></aside>
+    </main>
+  </section>
+</div>
+<div class="menu" id="menu" hidden></div>
+<div class="modal" id="modal" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<div id="sr" class="sr-only" aria-live="polite" aria-atomic="true"></div><div id="srA" class="sr-only" role="alert" aria-atomic="true"></div>

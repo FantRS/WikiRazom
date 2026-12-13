@@ -1,0 +1,193 @@
+/* ================================================================ Google Drive: link cards, import dialogs and the Picker.
+   Colours come from the design tokens only, so light and dark themes both hold. */
+
+/* ---- link cards in read mode (editor/readmode/googleLinks.tsx) */
+
+/* The link that a card replaces stays in the document and is hidden from readers. */
+.editor-root.is-reading .bn-block-content a.google-link-hidden {
+    display: none;
+}
+
+.google-card-host {
+    width: 100%;
+}
+
+.google-card {
+    width: 100%;
+    margin: 8px 0;
+    padding: 12px 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+    box-sizing: border-box;
+}
+
+.google-card-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.google-card-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--app-surface-sunken);
+}
+
+.google-card-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.google-card-kind {
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+.google-card-title {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--app-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.google-card-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.google-embed {
+    position: relative;
+    width: 100%;
+    min-height: 220px;
+    aspect-ratio: 16 / 10;
+    margin-top: 12px;
+    overflow: hidden;
+    resize: vertical;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-surface-sunken);
+}
+
+.google-embed-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+@media (max-width: 560px) {
+    .google-card-head {
+        flex-wrap: wrap;
+    }
+
+    .google-card-actions {
+        width: 100%;
+        justify-content: flex-start;
+        padding-left: 52px;
+    }
+}
+
+/* ---- import dialogs */
+
+.google-preview {
+    max-height: 46vh;
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.google-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    border-radius: 12px;
+}
+
+.google-tree {
+    max-height: 42vh;
+    overflow: auto;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.google-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 12px 8px 8px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.google-tree-row:last-child {
+    border-bottom: 0;
+}
+
+.google-tree-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--app-text-muted);
+}
+
+.google-tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    color: var(--app-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.google-tree-status {
+    display: inline-flex;
+    flex-shrink: 0;
+    max-width: 48%;
+    min-width: 0;
+}
+
+.google-tree-link {
+    flex-shrink: 0;
+}
+
+.google-summary-links {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 24vh;
+    overflow: auto;
+}
+
+@media (max-width: 560px) {
+    .google-tree-row {
+        flex-wrap: wrap;
+    }
+
+    .google-tree-status {
+        max-width: 100%;
+        padding-left: 24px;
+    }
+}
+
+/* ---- Google's Picker is a window of its own on top of the page: above the modals and toasts of the app. */
+.picker-dialog-bg,
+.picker-dialog {
+    z-index: 1100 !important;
+}

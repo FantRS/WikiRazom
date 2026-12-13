@@ -1,0 +1,45 @@
+/* Chart card tools (full screen, PNG, CSV). The chart drawing itself is styled in editor.css (chart section). */
+
+.editor-chart {
+    position: relative;
+}
+
+/* A floating group in the top-right corner: a hairline box on the raised surface, shown on hover or focus. */
+.editor-chart-tools {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-surface-raised);
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.editor-chart:hover .editor-chart-tools,
+.editor-chart:focus-within .editor-chart-tools {
+    opacity: 1;
+}
+
+/* Touch screens have no hover, so the tools stay visible there. */
+@media (hover: none) {
+    .editor-chart-tools {
+        opacity: 1;
+    }
+}
+
+/* The title row keeps clear of the tools: 3 buttons of 28px with their gaps and the box padding. */
+.editor-chart.has-tools > .editor-chart-head {
+    padding-right: 104px;
+}
+
+@media print {
+    .editor-chart-tools {
+        display: none;
+    }
+}

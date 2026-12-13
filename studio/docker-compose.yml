@@ -1,0 +1,18 @@
+services:
+  studio:
+    build: .
+    image: studio-schem:2.0.0
+    container_name: studio-schem
+    restart: unless-stopped
+    # лише локально: назовні сервер відкривається через nginx/Caddy з HTTPS (див. README, «Домен і HTTPS»).
+    # Щоб відкрити порт напряму в мережу, замініть на "8080:8080" і НЕ задавайте TRUST_PROXY
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - studio-data:/data
+volumes:
+  studio-data:

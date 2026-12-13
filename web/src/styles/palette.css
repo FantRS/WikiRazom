@@ -1,0 +1,26 @@
+/*
+ * Command rows of the command palette (Ctrl K): the accent tile and the shortcut keys. Page rows keep their styles in
+ * admin.css. Use only the --app-* tokens from ../styles.css.
+ */
+
+/* A command's tile takes the accent, so a command reads apart from a page row at a glance. */
+.palette-hit-tile.is-command {
+    color: var(--app-accent);
+    background: var(--app-accent-soft);
+    border-color: transparent;
+}
+
+.palette-hit.is-active .palette-hit-tile.is-command {
+    color: var(--app-active-text);
+    background: var(--app-accent-soft);
+    border-color: var(--app-border-strong);
+}
+
+/* Shortcut keys on the right of a command, with the same kbd look as the help overlay. */
+.palette-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: auto;
+}

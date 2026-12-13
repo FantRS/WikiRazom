@@ -1,0 +1,1802 @@
+/*
+ * Page editor and the blocks of the wiki (chart, diagram, formula, callout), in both read and edit mode.
+ * Uses only the --app-* tokens from ../styles.css and Mantine's palette variables for the accents, so light and dark
+ * themes stay consistent. Loaded after page.css, so the rules here win over the BlockNote and page rules they adjust.
+ */
+
+/* ================================================================ layout of the page editor */
+
+/* Edit mode uses a wider column and no rail: the editor is the page. */
+.page-layout:has(.page-edit) {
+    grid-template-columns: minmax(0, 1040px);
+}
+
+.page-layout:has(.page-edit) .page-rail {
+    display: none;
+}
+
+.page-edit .page-body {
+    margin-top: 8px;
+}
+
+/* Edit mode: the editable area is not a form field. No frame and no focus ring (the global :focus-visible ring is off
+   here; the caret shows where you are). 8px above the first block and 40vh below the last, so a click under the text
+   carries on the document. */
+.editor-root.is-editing .bn-editor,
+.editor-root.is-editing .bn-editor:focus,
+.editor-root.is-editing .bn-editor:focus-visible {
+    outline: none;
+    box-shadow: none;
+    border: 0;
+    border-radius: 0;
+}
+
+.page-edit .page-body .bn-editor {
+    padding-top: 8px;
+    padding-bottom: 40vh;
+    cursor: text;
+}
+
+/* Side menu gutter: the "+" and the drag handle sit in the 60px left of the text. The form is padded by that gutter, so the
+   title, the toolbars and the text all keep one left edge. The sticky header keeps its hairline across the full width. */
+.page-edit {
+    padding-inline-start: 60px;
+}
+
+.page-edit .page-edit-toolbar {
+    margin-inline-start: -60px;
+    padding-inline-start: 60px;
+}
+
+.bn-side-menu {
+    --bn-colors-side-menu: var(--app-text-faint);
+}
+
+/* Narrow screens: no gutter and no side menu. Slash menu and toolbar stay. */
+@media (max-width: 639px) {
+    .page-edit {
+        padding-inline-start: 0;
+    }
+
+    .page-edit .page-edit-toolbar {
+        margin-inline-start: 0;
+        padding-inline-start: 0;
+    }
+
+    .bn-side-menu {
+        display: none !important;
+    }
+}
+
+.editor-root {
+    position: relative;
+    min-width: 0;
+}
+
+/* Focus mode: sidebar and rail hidden by a class on <body>, a 900px centred column. */
+body.editor-focus-mode .app-navbar,
+body.editor-focus-mode .app-mobile-header,
+body.editor-focus-mode .page-rail {
+    display: none !important;
+}
+
+body.editor-focus-mode .app-shell-main {
+    grid-column: 1 / -1;
+    padding-inline-start: 0 !important;
+}
+
+body.editor-focus-mode .page-layout,
+body.editor-focus-mode .page-layout.has-rail {
+    grid-template-columns: minmax(0, 900px) !important;
+}
+
+/* Full-screen: the editor root is the scroll container, its toolbar stays on top. */
+.editor-root.is-fullscreen {
+    height: 100vh;
+    overflow-y: auto;
+    padding: 16px 24px;
+    background: var(--app-bg);
+}
+
+.editor-root.is-fullscreen .editor-toolbar-sticky {
+    top: 0;
+}
+
+/* ================================================================ sticky formatting toolbar */
+
+.editor-toolbar-sticky {
+    position: sticky;
+    top: 56px;
+    z-index: 4;
+    margin: 0 -4px 12px;
+    padding: 0 4px;
+    background: color-mix(in srgb, var(--app-bg) 94%, transparent);
+    backdrop-filter: saturate(160%) blur(8px);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.editor-toolbar {
+    min-width: 0;
+}
+
+/* One row that scrolls sideways when the screen is narrow (375px and below). */
+.editor-toolbar-scroll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: none;
+}
+
+.editor-toolbar-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.editor-toolbar-select {
+    flex-shrink: 0;
+}
+
+.editor-toolbar-divider {
+    flex-shrink: 0;
+    align-self: center;
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--app-border);
+}
+
+.editor-toolbar-ai {
+    flex-shrink: 0;
+}
+
+.editor-toolbar-end {
+    display: flex;
+    flex-shrink: 0;
+    gap: 2px;
+    margin-left: auto;
+    padding-left: 8px;
+}
+
+.editor-toolbar [aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--app-border-strong);
+}
+
+/* ================================================================ status line */
+
+.editor-statusbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-top: 24px;
+    padding-top: 12px;
+    border-top: 1px solid var(--app-border);
+    font-size: 12px;
+    color: var(--app-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-statusbar-stats {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+}
+
+.editor-statusbar-draft {
+    color: var(--app-text-muted);
+}
+
+/* The browser refused the draft: the warning is stated plainly, not in the muted colour of a normal save time. */
+.editor-statusbar-draft.is-failed {
+    color: var(--mantine-color-red-6);
+}
+
+/* ================================================================ BlockNote text inside the editor */
+
+/* Article text: 16px on a 1.7 line, every block on the same left edge, nothing shrink-wrapped (design audit, global rules).
+   The reader's size step (mobile.css, FontSizeControl) multiplies the base size; the default step is 1. */
+.page-body .bn-editor {
+    font-size: calc(var(--app-article-font-size, 16px) * var(--app-article-font-scale, 1));
+    line-height: 1.7;
+    color: var(--app-text);
+}
+
+.page-body .bn-editor p {
+    margin: 0;
+}
+
+.page-body .bn-editor .bn-block-outer {
+    padding-inline: 0;
+}
+
+/* Vertical rhythm: paragraphs 12px apart (6px each side), headings 32px above h2, 24px above h3 and 12px below. */
+.page-body .bn-block-content[data-content-type="paragraph"] {
+    padding: 6px 0;
+}
+
+.page-body .bn-editor h1,
+.page-body .bn-editor h2,
+.page-body .bn-editor h3 {
+    margin: 0;
+    font-family: var(--mantine-font-family-headings);
+    color: var(--app-text);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    scroll-margin-top: 88px;
+}
+
+.page-body .bn-editor h1 {
+    font-size: 1.75rem;
+    line-height: 1.25;
+    font-weight: 700;
+}
+
+.page-body .bn-editor h2 {
+    font-size: 1.375rem;
+    line-height: 1.3;
+    font-weight: 650;
+}
+
+.page-body .bn-editor h3 {
+    font-size: 1.125rem;
+    line-height: 1.35;
+    font-weight: 650;
+}
+
+.page-body .bn-block-content[data-content-type="heading"] {
+    padding-top: 26px;
+    padding-bottom: 6px;
+}
+
+.page-body .bn-block-content[data-content-type="heading"][data-level="1"] {
+    padding-top: 34px;
+}
+
+.page-body .bn-block-content[data-content-type="heading"][data-level="3"] {
+    padding-top: 18px;
+    padding-bottom: 6px;
+}
+
+/* Blocks (table, code, image, chart, diagram, formula, callout, quote): 10px above and below, 20px between two of them. */
+.page-body .bn-block-content[data-content-type="table"],
+.page-body .bn-block-content[data-content-type="codeBlock"],
+.page-body .bn-block-content[data-content-type="image"],
+.page-body .bn-block-content[data-content-type="chart"],
+.page-body .bn-block-content[data-content-type="mermaid"],
+.page-body .bn-block-content[data-content-type="math"],
+.page-body .bn-block-content[data-content-type="callout"],
+.page-body .bn-block-content[data-content-type="quote"] {
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+.page-body .bn-editor a {
+    color: var(--app-accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, var(--app-accent) 45%, transparent);
+    transition: text-decoration-color 120ms ease;
+}
+
+.page-body .bn-editor a:hover {
+    text-decoration-color: currentColor;
+}
+
+.page-body .bn-editor code {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 0.86em;
+    padding: 0.12em 0.4em;
+    border-radius: 6px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+    /* A wrapped span keeps its frame on both lines, not only on the first and the last fragment. */
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+/* Read mode: inline code is one unit. Short code moves to the next line whole, frame and all, instead of splitting
+   across two lines. Long code scrolls sideways inside its own frame and never widens the column. Edit mode keeps the
+   plain wrap above, because inline-block would disturb the caret and the selection. Code blocks are excluded. */
+.editor-root.is-reading .bn-editor code:not(pre code) {
+    display: inline-block;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    overflow-x: auto;
+    vertical-align: bottom;
+    scrollbar-width: thin;
+}
+
+/* Table cells: the table already scrolls sideways in its own wrapper, so a short code takes its natural width there
+   and widens the table instead of being squeezed into a narrow cell. */
+.editor-root.is-reading .bn-editor :is(td, th) code:not(pre code) {
+    max-width: none;
+}
+
+.page-body .bn-editor blockquote {
+    margin: 0;
+    padding: 4px 0 4px 16px;
+    border-left: 3px solid var(--app-accent);
+    color: var(--app-text-muted);
+}
+
+.page-body .bn-editor hr {
+    margin: 24px 0;
+    border: 0;
+    border-top: 1px solid var(--app-border);
+}
+
+/* Images: 10px corners, a click opens the lightbox in read mode (see BlockEditor). */
+.page-body .bn-editor img.bn-visual-media {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 10px;
+}
+
+.page-body .bn-editor [data-content-type="image"] .bn-visual-media {
+    cursor: zoom-in;
+}
+
+.page-body .editor-root.is-editing .bn-editor [data-content-type="image"] .bn-visual-media {
+    cursor: default;
+}
+
+.page-body .bn-editor [data-content-type="image"] figcaption,
+.page-body .bn-editor .bn-file-caption {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--app-text-faint);
+    text-align: center;
+}
+
+/* Lists: markers in the faint text colour, nested items 24px in, and no vertical guide line beside them. */
+.page-body .bn-block-content[data-content-type="bulletListItem"]::before,
+.page-body .bn-block-content[data-content-type="numberedListItem"]::before {
+    color: var(--app-text-faint);
+}
+
+.page-body .bn-block-group .bn-block-group {
+    margin-left: 24px;
+}
+
+/* Nested list items: BlockNote draws a vertical guide line (its own ::before with a border) beside each nested item.
+   It is removed entirely; the !important is needed because BlockNote's rule is more specific. */
+.page-body .bn-editor .bn-block-group .bn-block-outer::before {
+    content: none !important;
+    display: none !important;
+    border: 0 !important;
+}
+
+/* Checklists: an 18px rounded checkbox on the first line, 10px from the text. Read mode leaves it disabled. */
+.page-body .bn-block-content[data-content-type="checkListItem"] > div:has(> input) {
+    display: flex;
+    align-items: center;
+    height: 1.7em;
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    margin: 0 10px 0 0;
+    padding: 0;
+    border: 1px solid var(--app-border-strong);
+    border-radius: 5px;
+    background-color: var(--app-surface);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:hover:not(:disabled) {
+    border-color: var(--app-accent);
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked {
+    border-color: var(--app-accent);
+    background-color: var(--app-accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.4 6.3l2.3 2.3 4.9-5.1' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:disabled {
+    cursor: default;
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.page-body .bn-block-content[data-content-type="checkListItem"][data-checked="true"] .bn-inline-content {
+    color: var(--app-text-muted);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, var(--app-text-muted) 70%, transparent);
+}
+
+/* Tables: aligned to the text edge at full column width, a 1px frame with 12px corners, a sunken header row.
+   The wrapper scrolls sideways on narrow screens instead of pushing the page. */
+.page-body .bn-editor [data-content-type="table"] .tableWrapper {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.page-body .bn-editor [data-content-type="table"] table {
+    width: 100% !important;
+    margin: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: calc(14px * var(--app-article-font-scale, 1));
+    line-height: 1.5;
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Edit mode: one frame, drawn by the table, the same as in read mode. The wrapper keeps its padding for the drag and add
+   handles, but draws no border or background of its own, so the table is not framed twice. */
+.page-body .editor-root.is-editing .bn-editor [data-content-type="table"] .tableWrapper {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.page-body .editor-root.is-editing .bn-editor [data-content-type="table"] table {
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+.page-body .editor-root.is-editing .bn-editor [data-content-type="table"] tr:first-child > :first-child {
+    border-top-left-radius: 11px;
+}
+
+.page-body .editor-root.is-editing .bn-editor [data-content-type="table"] tr:first-child > :last-child {
+    border-top-right-radius: 11px;
+}
+
+.page-body .bn-editor [data-content-type="table"] td,
+.page-body .bn-editor [data-content-type="table"] th {
+    padding: 10px 14px;
+    border: 0;
+    border-right: 1px solid var(--app-border);
+    border-bottom: 1px solid var(--app-border);
+    text-align: left;
+    vertical-align: top;
+    color: var(--app-text);
+}
+
+.page-body .bn-editor [data-content-type="table"] tr > :last-child {
+    border-right: 0;
+}
+
+.page-body .bn-editor [data-content-type="table"] tr:last-child > * {
+    border-bottom: 0;
+}
+
+.page-body .bn-editor [data-content-type="table"] th {
+    background: var(--app-surface-sunken);
+    font-size: calc(12.5px * var(--app-article-font-scale, 1));
+    font-weight: 600;
+    color: var(--app-text-muted);
+}
+
+.page-body .bn-editor [data-content-type="table"] td > p,
+.page-body .bn-editor [data-content-type="table"] th > p {
+    min-height: 1.5em;
+}
+
+/* Read mode: the frame sits exactly on the text edge; edit mode keeps BlockNote's padding for its drag handles. */
+.page-body .editor-root.is-reading .bn-editor [data-content-type="table"] .tableWrapper {
+    padding: 0 !important;
+}
+
+/* Read mode: a hovered row lifts one step; the table is not editable there. */
+.page-body .editor-root.is-reading .bn-editor [data-content-type="table"] tbody tr:hover > * {
+    background: var(--app-hover);
+}
+
+@media (max-width: 640px) {
+    .page-body .bn-editor {
+        font-size: calc(var(--app-article-font-size, 16px) * var(--app-article-font-scale, 1));
+    }
+
+    .page-body .bn-editor h1 {
+        font-size: 1.5rem;
+    }
+
+    .page-body .bn-editor h2 {
+        font-size: 1.25rem;
+    }
+
+    .page-body .bn-editor [data-content-type="table"] td,
+    .page-body .bn-editor [data-content-type="table"] th {
+        padding: 9px 12px;
+    }
+}
+
+/* ================================================================ shared block frame (chart, diagram, formula, code) */
+
+/* The card every wiki block sits in: 12px corners, a hairline border, the surface colour, 20px padding. Code blocks use
+   the same corners and border, with their own header and no padding around the code. */
+.editor-block {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 20px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+    overflow: hidden;
+}
+
+.editor-block-tools {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.editor-block:hover .editor-block-tools,
+.editor-block:focus-within .editor-block-tools {
+    opacity: 1;
+}
+
+/* Touch screens have no hover: the tools stay visible there. */
+@media (hover: none) {
+    .editor-block-tools {
+        opacity: 1;
+    }
+}
+
+/* Read mode has no editing actions. */
+.editor-root.is-reading .editor-block-edit {
+    display: none;
+}
+
+.editor-visually-hidden,
+.editor-chart-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ================================================================ code block */
+
+/* A sunken card: a header strip (language, copy button) over the code, 1px border, 12px corners, no black frame. */
+.page-body .bn-editor .editor-code {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface-sunken);
+    overflow: hidden;
+}
+
+/* BlockNote paints the block itself dark with an 8px corner: the card above is the only surface and corner. */
+.page-body .bn-editor .bn-block-content[data-content-type="codeBlock"] {
+    background-color: transparent;
+    color: var(--app-text);
+    border-radius: 12px;
+}
+
+.page-body .bn-editor .editor-code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 6px 0 10px;
+    border-bottom: 1px solid var(--app-border);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+    user-select: none;
+}
+
+.page-body .bn-editor .editor-code-lang {
+    padding-left: 2px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-body .bn-editor .editor-code-select {
+    appearance: none;
+    -webkit-appearance: none;
+    max-width: 220px;
+    height: 28px;
+    padding: 0 26px 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238b92a1' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: right 7px center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text);
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.page-body .bn-editor .editor-code-select:hover {
+    border-color: var(--app-border);
+    background-color: var(--app-hover);
+}
+
+.page-body .bn-editor .editor-code-select:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.page-body .bn-editor .editor-code-copy {
+    position: relative;
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--app-text-muted);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.page-body .bn-editor .editor-code-copy:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.page-body .bn-editor .editor-code-copy:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.page-body .bn-editor .editor-code-copy[data-copied="true"] {
+    color: var(--mantine-color-green-6);
+}
+
+/* Tooltip: the label of the button, shown below it on hover and on keyboard focus. */
+.page-body .bn-editor .editor-code-copy::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 2;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--app-text);
+    color: var(--app-surface);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateY(-2px);
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.page-body .bn-editor .editor-code-copy:hover::after,
+.page-body .bn-editor .editor-code-copy:focus-visible::after {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* The code itself: 13.5px mono on a 1.6 line, no wrapping, sideways scroll for long lines. */
+.page-body .bn-editor .editor-code-pre {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 14px 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--app-text);
+    font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: calc(13.5px * var(--app-article-font-scale, 1));
+    line-height: 1.6;
+    white-space: pre;
+    word-break: normal;
+    tab-size: 2;
+}
+
+.page-body .bn-editor .editor-code-pre code {
+    display: inline-block;
+    min-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    white-space: pre;
+}
+
+/* Shiki writes both colour schemes into custom properties; the scheme picks one. */
+.page-body .bn-editor .editor-code-pre span {
+    color: var(--shiki-light, inherit);
+}
+
+:root[data-mantine-color-scheme="dark"] .page-body .bn-editor .editor-code-pre span {
+    color: var(--shiki-dark, inherit);
+}
+
+/* ================================================================ lightbox */
+
+/* Full-size image of a read-mode page: fits the window, keeps 10px corners, and shows the caption under it. */
+.editor-lightbox .mantine-Modal-content {
+    max-width: calc(100vw - 32px);
+}
+
+.editor-lightbox-figure {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+}
+
+.editor-lightbox-image {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(100%, 1400px);
+    max-height: calc(100vh - 150px);
+    object-fit: contain;
+    border-radius: 10px;
+}
+
+.editor-lightbox-caption {
+    max-width: 720px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+    text-align: center;
+}
+
+/* ================================================================ callout */
+
+/* Full-width alert: a hairline frame, a 4px accent on the left, the icon and label on top, body text 15px. */
+.editor-callout {
+    --callout-color: var(--mantine-color-blue-6);
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--callout-color) 20%, var(--app-border));
+    border-left: 4px solid var(--callout-color);
+    background: color-mix(in srgb, var(--callout-color) 6%, var(--app-surface));
+}
+
+.editor-callout.is-note {
+    --callout-color: var(--mantine-color-blue-6);
+}
+
+.editor-callout.is-tip {
+    --callout-color: var(--mantine-color-teal-6);
+}
+
+.editor-callout.is-important {
+    --callout-color: var(--mantine-color-grape-6);
+}
+
+.editor-callout.is-warning {
+    --callout-color: var(--mantine-color-orange-6);
+}
+
+.editor-callout.is-caution {
+    --callout-color: var(--mantine-color-red-6);
+}
+
+/* Dark: the same hues one step lighter, on a stronger tint so the text keeps its contrast on the dark surface. */
+:root[data-mantine-color-scheme="dark"] .editor-callout.is-note {
+    --callout-color: var(--mantine-color-blue-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-callout.is-tip {
+    --callout-color: var(--mantine-color-teal-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-callout.is-important {
+    --callout-color: var(--mantine-color-grape-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-callout.is-warning {
+    --callout-color: var(--mantine-color-orange-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-callout.is-caution {
+    --callout-color: var(--mantine-color-red-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-callout {
+    border-color: color-mix(in srgb, var(--callout-color) 28%, transparent);
+    background: color-mix(in srgb, var(--callout-color) 11%, var(--app-surface));
+}
+
+.editor-callout-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.4;
+    color: var(--callout-color);
+    user-select: none;
+}
+
+.editor-callout-icon {
+    flex-shrink: 0;
+}
+
+.editor-callout-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px;
+    margin-left: -4px;
+    border-radius: 6px;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.editor-callout-type:hover {
+    background: var(--app-hover);
+}
+
+.editor-callout-type.is-static {
+    cursor: default;
+}
+
+.editor-callout-type.is-static:hover {
+    background: none;
+}
+
+.editor-callout-body {
+    min-height: 1.6em;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+/* ================================================================ chart (Mantine charts) */
+
+/* The chart block: a figure with a caption, the chart drawn by @mantine/charts (its own lazy chunk) or as SVG for the
+   funnel, one legend for every type, and a visually hidden table with the same numbers. Colours are Mantine palette
+   variables and theme tokens, so light and dark both work. Typography is the same for every chart type:
+   ticks 11.5px faint, legend 12.5px muted, tooltip 12.5px, title 14px/650 with the unit as a faint suffix. */
+
+:root {
+    --chart-heat-1: #eef0fd;
+    --chart-heat-2: #c7cbf7;
+    --chart-heat-3: #9ca2ee;
+    --chart-heat-4: #6d72e0;
+    --chart-heat-5: #4a4fc4;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --chart-heat-1: #262a4a;
+    --chart-heat-2: #363b68;
+    --chart-heat-3: #4b51a0;
+    --chart-heat-4: #6a70d6;
+    --chart-heat-5: #9ca2ee;
+}
+
+.editor-chart {
+    margin: 0;
+    min-width: 0;
+    color: var(--app-text-muted);
+}
+
+.editor-chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin: 0 0 10px;
+    padding: 0;
+}
+
+.editor-chart-title {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+.editor-chart-unit {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--app-text-faint);
+}
+
+.editor-chart-last {
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--app-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-plot {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.editor-chart-canvas {
+    width: 100%;
+    min-width: 0;
+}
+
+.editor-chart-loading {
+    width: 100%;
+    border-radius: 8px;
+    background: var(--app-surface-sunken);
+}
+
+/* Axis ticks, radar labels and point labels: one size and colour for every chart. */
+.editor-chart-mantine .recharts-cartesian-axis-tick-value,
+.editor-chart-mantine .recharts-polar-angle-axis-tick-value,
+.editor-chart-mantine .recharts-polar-radius-axis-tick-value {
+    font-size: 12px;
+    fill: var(--app-text-faint);
+}
+
+/* Axis lines are hairlines in the border colour, the same as the grid. */
+.editor-chart-mantine .recharts-cartesian-axis-line {
+    stroke: var(--app-border);
+}
+
+.editor-chart-mantine .recharts-label {
+    font-size: 11.5px;
+    fill: var(--app-text-muted);
+}
+
+.editor-chart-round {
+    display: flex;
+    justify-content: center;
+}
+
+/* The donut total sits in the hole of the ring, so the wrapper is the same square as the chart. */
+.editor-chart-donut {
+    position: relative;
+    flex: none;
+}
+
+.editor-chart-donut-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 12px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.editor-chart-donut-total {
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.2;
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-donut-unit {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.editor-chart-donut-caption {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+/* Funnel: SVG trapezoids, with the stage names and values beside them in 12.5px text. */
+.editor-chart-funnel {
+    position: relative;
+    max-width: 100%;
+}
+
+.editor-chart-funnel-svg {
+    display: block;
+    overflow: visible;
+}
+
+.editor-chart-funnel-label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 6px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    color: var(--app-text);
+    pointer-events: none;
+}
+
+.editor-chart-funnel-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-funnel-conversion {
+    color: var(--app-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-matrix-wrap {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+.editor-chart-matrix {
+    display: block;
+}
+
+/* Mantine draws the tooltip in its own box; this turns it into the raised card of the app. */
+.editor-chart .editor-chart-tip {
+    min-width: 150px;
+    max-width: 260px;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-surface-raised);
+    box-shadow: var(--mantine-shadow-md);
+    color: var(--app-text);
+}
+
+.editor-chart .editor-chart-tip,
+.editor-chart .editor-chart-tip * {
+    font-size: 12.5px;
+}
+
+:root[data-mantine-color-scheme="dark"] .editor-chart .editor-chart-tip {
+    box-shadow: var(--mantine-shadow-lg);
+}
+
+/* The one legend of every chart: bottom-left, 8px dots, 16px between entries, wrapping on narrow screens. */
+.editor-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px 16px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+    color: var(--app-text-muted);
+}
+
+.editor-chart-legend-item {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.editor-chart-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+}
+
+.editor-chart-legend-name {
+    overflow-wrap: anywhere;
+}
+
+.editor-chart-legend-value {
+    margin-left: 6px;
+    color: var(--app-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-scale {
+    display: inline-flex;
+    gap: 2px;
+    margin: 0 8px;
+}
+
+.editor-chart-scale-cell {
+    width: 14px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.editor-chart-block .editor-chart-plot {
+    min-height: 160px;
+}
+
+/* chart editor */
+
+.editor-chart-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.editor-chart-form-main,
+.editor-chart-options {
+    min-width: 0;
+}
+
+.editor-chart-form-main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.editor-chart-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.editor-chart-types {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.editor-chart-type {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.editor-chart-type:hover {
+    background: var(--app-hover);
+}
+
+.editor-chart-type[data-active="true"] {
+    border-color: var(--app-accent);
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+}
+
+.editor-chart-grid-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+}
+
+table.editor-chart-grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+table.editor-chart-grid th,
+table.editor-chart-grid td {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--app-border);
+    vertical-align: middle;
+}
+
+table.editor-chart-grid thead th {
+    background: var(--app-surface-sunken);
+    text-align: left;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    min-width: 128px;
+}
+
+table.editor-chart-grid tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.editor-chart-grid-label {
+    min-width: 120px;
+}
+
+.editor-chart-grid-actions {
+    width: 36px;
+    text-align: center;
+}
+
+.editor-chart-series-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.editor-chart-series-head .editor-chart-cell {
+    font-weight: 600;
+}
+
+.editor-chart-cell {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--app-text);
+    font: inherit;
+}
+
+.editor-chart-cell:hover {
+    border-color: var(--app-border);
+}
+
+.editor-chart-cell:focus {
+    outline: none;
+    border-color: var(--app-accent);
+    background: var(--app-surface);
+    box-shadow: var(--app-focus);
+}
+
+.editor-chart-cell.is-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-chart-color {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
+
+.editor-chart-unit-input {
+    width: 84px;
+    min-width: 0;
+    font-size: 12.5px;
+}
+
+.editor-chart-kind {
+    flex-shrink: 0;
+    max-width: 96px;
+    padding: 2px 4px;
+    border: 1px solid var(--app-border);
+    border-radius: 6px;
+    background: var(--app-surface);
+    color: var(--app-text-muted);
+    font: inherit;
+    font-size: 11px;
+}
+
+.editor-chart-auto {
+    flex-shrink: 0;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    font-size: 11px;
+    color: var(--app-text-faint);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.editor-chart-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--app-text-faint);
+    cursor: pointer;
+}
+
+.editor-chart-remove:hover:not(:disabled) {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.editor-chart-remove:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.editor-chart-preview-frame {
+    padding: 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+/* ================================================================ diagram (mermaid) */
+
+/* In the document: centred, at most 520px high. The drawing scales down to the column width. */
+.editor-diagram-block .editor-diagram-stage {
+    max-height: 520px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+/* The render box is the column width. A minimum width here pushed the nodes past the card edge on 1280 px. The drawing
+   sits in the middle of the box; Mermaid's inline max-width is overridden here. */
+.editor-diagram-svg {
+    width: 100%;
+}
+
+.editor-diagram-svg svg {
+    display: block;
+    width: var(--diagram-width, 100%) !important;
+    max-width: 100% !important;
+    height: auto;
+    margin: 0 auto;
+}
+
+.editor-diagram-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.editor-diagram-error {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--mantine-color-orange-6) 40%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--mantine-color-orange-6) 8%, var(--app-surface));
+}
+
+.editor-diagram-error-icon {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--mantine-color-orange-6);
+}
+
+.editor-diagram-error-message {
+    overflow-wrap: anywhere;
+}
+
+.editor-diagram-source {
+    max-height: 260px;
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--app-surface-sunken);
+    border: 1px solid var(--app-border);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: var(--app-text-muted);
+}
+
+/* Full screen: a toolbar above a pan and zoom surface that fills the rest of the window. */
+.editor-diagram-viewer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: calc(100vh - 150px);
+    min-height: 320px;
+}
+
+.editor-diagram-toolbar {
+    flex-shrink: 0;
+}
+
+.editor-diagram-percent {
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-diagram-hint {
+    margin-left: 12px;
+}
+
+.editor-diagram-viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.editor-diagram-viewport:active {
+    cursor: grabbing;
+}
+
+.editor-diagram-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 24px;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+/* Full screen: the drawing fills the width, so zooming starts from a readable size. */
+.editor-diagram-content .editor-diagram-svg svg {
+    width: 100% !important;
+    margin: 0;
+}
+
+.editor-mermaid-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.editor-mermaid-preview-frame {
+    min-height: 240px;
+    max-height: 60vh;
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.editor-code-input {
+    font-family: var(--mantine-font-family-monospace);
+}
+
+.editor-template {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.editor-template:hover {
+    border-color: var(--app-border-strong);
+    background: var(--app-hover);
+}
+
+/* ================================================================ formula (math) */
+
+.editor-math-block {
+    padding: 16px;
+}
+
+.editor-math-stage {
+    overflow-x: auto;
+    text-align: center;
+}
+
+.editor-math-render {
+    min-height: 1.5em;
+}
+
+.editor-math-render .katex-display {
+    margin: 0.3em 0;
+}
+
+.editor-math-source {
+    margin-top: 10px;
+}
+
+.editor-math-caption {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-faint);
+}
+
+.editor-math-label {
+    display: block;
+}
+
+.editor-math-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-surface-sunken);
+    color: var(--app-text);
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 13px;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.editor-math-input:focus {
+    outline: none;
+    border-color: var(--app-accent);
+    box-shadow: var(--app-focus);
+}
+
+/* ================================================================ shortcuts modal */
+
+.editor-shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.editor-shortcut-keys {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 4px;
+}
+
+/* ================================================================ small screens */
+
+@media (max-width: 900px) {
+    .editor-chart-form,
+    .editor-mermaid-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .editor-chart-types {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .editor-chart-options {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .editor-chart-types {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .editor-block {
+        padding: 16px;
+    }
+
+}
+
+@media (max-width: 767px) {
+    .editor-toolbar-sticky {
+        top: 108px;
+    }
+
+    .editor-root.is-fullscreen {
+        padding: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .editor-block-tools,
+    .page-body .bn-editor .editor-code-copy,
+    .page-body .bn-editor .editor-code-copy::after,
+    .page-body .bn-editor .editor-code-select,
+    .page-body .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
+        transition: none;
+    }
+}
+
+/* ================================================================ read mode: links and tables (editor/readmode) */
+
+/* External links: a small outline icon after the text, drawn with a mask in the current colour. Internal links keep their look. */
+.editor-root.is-reading .bn-editor a.readmode-external::after {
+    content: "";
+    display: inline-block;
+    width: 0.78em;
+    height: 0.78em;
+    margin-left: 0.2em;
+    vertical-align: -0.04em;
+    background: currentColor;
+    opacity: 0.7;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6h-6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6'/%3E%3Cpath d='M11 13l9-9'/%3E%3Cpath d='M15 4h5v5'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6h-6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6'/%3E%3Cpath d='M11 13l9-9'/%3E%3Cpath d='M15 4h5v5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Tables: the block is the positioning context of its tools. */
+.editor-root.is-reading .bn-block-content[data-content-type="table"] {
+    position: relative;
+}
+
+/* Table tools: a pill on the top border, at the right, shown while the table is hovered (or focused inside). */
+.readmode-table-tools {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 3;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+.editor-root.is-reading .bn-block-content[data-content-type="table"]:hover .readmode-table-tools,
+.editor-root.is-reading .bn-block-content[data-content-type="table"]:focus-within .readmode-table-tools {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.readmode-table-tools-group {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    background: var(--app-surface-raised);
+    box-shadow: var(--mantine-shadow-xs);
+}
+
+/* Header cells of a sortable table reserve room for the sort control on their right. */
+.editor-root.is-reading .bn-block-content[data-content-type="table"] th[data-readmode-sort] {
+    position: relative;
+    padding-right: 34px;
+}
+
+.editor-root.is-reading .bn-block-content[data-content-type="table"] th[aria-sort="ascending"],
+.editor-root.is-reading .bn-block-content[data-content-type="table"] th[aria-sort="descending"] {
+    color: var(--app-text);
+}
+
+.readmode-sort-host {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    line-height: 0;
+}
+
+/* The sort control shows when its header cell is hovered or focused, and stays while the column is sorted. */
+.readmode-sort {
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.editor-root.is-reading .bn-block-content[data-content-type="table"] th:hover .readmode-sort,
+.editor-root.is-reading .bn-block-content[data-content-type="table"] th:focus-within .readmode-sort,
+.readmode-sort[data-sorted] {
+    opacity: 1;
+}
+
+/* Touch screens have no hover: the tools and the sort controls stay visible there. */
+@media (hover: none) {
+    .editor-root.is-reading .readmode-table-tools {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .readmode-sort {
+        opacity: 1;
+    }
+}
+
+/* Hover preview of a page link: a card 360 px wide, the surface of the raised layers, a hairline border. */
+.mantine-Popover-dropdown.readmode-preview {
+    box-sizing: border-box;
+    padding: 12px 16px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-raised);
+    color: var(--app-text);
+}
+
+.readmode-preview-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.readmode-preview-space {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--app-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.readmode-preview-title {
+    margin-top: 12px;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.35;
+    color: var(--app-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.readmode-preview-excerpt {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.readmode-preview-meta {
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .readmode-table-tools,
+    .readmode-sort {
+        transition: none;
+    }
+}
+
+/* Table paste prompt (TablePasteChartPrompt): above modals (200), below Mantine popovers (300). See the layer list in styles.css. */
+.table-paste-prompt {
+    z-index: 250;
+}

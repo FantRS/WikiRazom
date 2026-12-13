@@ -1,0 +1,411 @@
+/*
+ * Space showcase: the header with its cover, the "Почніть тут" cards, the pin picker and the metadata of the structure
+ * view. Tokens only (--app-*, Mantine variables), so light and dark themes both stay consistent.
+ */
+
+/* ================================================================ header */
+
+.space-hero {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 24px;
+}
+
+.space-hero-cover {
+    position: relative;
+    margin-bottom: 16px;
+}
+
+/* The icon sits on the lower left edge of the banner, framed in the surface colour so it reads on every cover. */
+.space-hero-icon {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    line-height: 0;
+    border-radius: 16px;
+    box-shadow: 0 0 0 4px var(--app-surface);
+}
+
+.space-hero-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.space-hero-id {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+
+.space-hero-text {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.space-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.space-hero-description {
+    margin-top: 6px;
+    max-width: 640px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--app-text-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.space-hero-description:not(.is-open) {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.space-hero-more {
+    margin-top: 2px;
+    margin-left: -8px;
+}
+
+/* Who leads the space: a label and a row of overlapping avatars. */
+.space-owners {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 12px;
+}
+
+.space-owners-label {
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.space-owners-stack {
+    display: inline-flex;
+    align-items: center;
+}
+
+/* Overlap with the first owner on top, so its initials stay whole; the rest tuck under it. */
+.space-owner {
+    position: relative;
+}
+
+.space-owner + .space-owner {
+    margin-left: -6px;
+}
+
+.space-owner:nth-child(1) {
+    z-index: 5;
+}
+
+.space-owner:nth-child(2) {
+    z-index: 4;
+}
+
+.space-owner:nth-child(3) {
+    z-index: 3;
+}
+
+.space-owner:nth-child(4) {
+    z-index: 2;
+}
+
+.space-owner:nth-child(5) {
+    z-index: 1;
+}
+
+/* The ring takes the page colour, so each avatar reads apart from the one it overlaps. */
+.space-owner .actor-avatar {
+    box-shadow: 0 0 0 2px var(--app-bg);
+}
+
+@media (max-width: 640px) {
+    .space-hero .space-cover {
+        height: 112px;
+    }
+
+    .space-hero-icon {
+        left: 12px;
+        bottom: 12px;
+    }
+
+    .space-hero-actions {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+    }
+
+    /* A single action (a reader's export) sits at the top right, beside the space name, instead of alone on a row.
+       :has() cannot nest, so the single-child test is :only-child. */
+    .space-hero-main:has(> .space-hero-actions > :only-child) > .space-hero-id {
+        flex: 1 1 0;
+    }
+
+    .space-hero-actions:has(> :only-child) {
+        width: auto;
+        flex: 0 0 auto;
+    }
+}
+
+/* ================================================================ "Почніть тут" */
+
+.start-here {
+    margin-bottom: 24px;
+}
+
+.start-here-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.start-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Four pinned pages form a 2 x 2 block; three columns left the fourth card alone on its own row. */
+.start-grid:has(> li:nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.start-grid > li {
+    min-width: 0;
+}
+
+.start-card,
+.start-card-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    min-height: 120px;
+    box-sizing: border-box;
+    padding: 16px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+}
+
+.start-card {
+    color: var(--app-text);
+    text-decoration: none;
+}
+
+.start-card:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.start-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.start-card-glyph {
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--app-text-muted);
+}
+
+.start-card-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.start-card-excerpt {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--app-text-muted);
+}
+
+.start-card-meta {
+    margin-top: auto;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+@media (max-width: 899px) {
+    .start-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Phones: the cards form one row that scrolls sideways and snaps to each card. The padding keeps a focus ring inside. */
+@media (max-width: 640px) {
+    .start-grid {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: 16px;
+        margin: 0 -16px;
+        padding: 2px 16px 4px;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .start-grid > li {
+        flex: 0 0 78%;
+        scroll-snap-align: start;
+    }
+}
+
+/* An editor with nothing pinned yet: one quiet row with the button, not a dashed box. */
+.start-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+    padding: 12px 16px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+}
+
+.start-hint-text {
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ structure metadata */
+
+/* The slot is always there, so a row keeps its width while the data loads and when the server has none. */
+.space-tree-meta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex: none;
+    min-width: 72px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--app-text-faint);
+}
+
+.space-tree-author {
+    display: inline-flex;
+}
+
+@media (max-width: 640px) {
+    .space-tree-meta {
+        min-width: 0;
+    }
+
+    .space-tree-author {
+        display: none;
+    }
+}
+
+/* ================================================================ pin picker */
+
+.pin-picker-list {
+    max-height: 180px;
+    overflow-y: auto;
+    padding: 4px 0;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+.pin-picker-pad {
+    padding: 12px 16px;
+}
+
+.pin-picker-row {
+    padding: 6px 12px;
+}
+
+.pin-picker-row:hover {
+    background: var(--app-hover);
+}
+
+.pin-picker-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 14px;
+}
+
+.pin-picker-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pin-picker-order {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pin-picker-order-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px 6px 4px 10px;
+    background: var(--app-surface-sunken);
+    border-radius: 10px;
+    font-size: 14px;
+}
+
+.pin-picker-order-index {
+    flex: none;
+    width: 18px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text-faint);
+}
+
+.pin-picker-order-title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.pin-picker-order-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

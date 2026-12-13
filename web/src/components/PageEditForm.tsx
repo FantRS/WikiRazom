@@ -1,0 +1,169 @@
+import { useCallback, useRef, useState, type FormEvent } from "react";
+import { Alert, Box, Button, Group, Stack, TextInput } from "@mantine/core";
+import { IconGitPullRequest } from "@tabler/icons-react";
+import type { PageDto } from "../api";
+import { clearDraft, readDraft, writeDraft } from "../editor/drafts";
+import { canUploadFiles, offeredDraft, submittedText, type OfferedDraft } from "../editor/pageEditRules";
+import { useMe } from "./AuthContext";
+import { RichEditor, type RichEditorHandle } from "./RichEditor";
+
+export interface PageEditValues {
+    title: string;
+    contentMd: string;
+    message: string;
+}
+
+interface PageEditFormProps {
+    page: PageDto;
+    /** "edit" saves a new version; "propose" submits a proposal for review. */
+    mode: "edit" | "propose";
+    busy: boolean;
+    onCancel: () => void;
+    /** Resolves to true when the server saved the change. The local draft is removed only then. */
+    onSubmit: (values: PageEditValues) => Promise<boolean>;
+}
+
+function formatDraftTime(savedAt: string): string {
+    return new Date(savedAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditFormProps) {
+    // Drafts belong to the signed-in account (see editor/drafts.ts), so every draft call is keyed by it.
+    const userId = useMe().id;
+    const [title, setTitle] = useState(page.title);
+    const [contentMd, setContentMd] = useState(page.contentMd);
+    const [message, setMessage] = useState("");
+    const [draft, setDraft] = useState<OfferedDraft | null>(() => offeredDraft(readDraft(userId, page.id), page));
+    // Version the text in the form was written against. It is the page's version, unless a draft from an older version was restored.
+    const [textVersion, setTextVersion] = useState(page.version);
+    const [editorReady, setEditorReady] = useState(false);
+    const markEditorReady = useCallback(() => setEditorReady(true), []);
+    const editorRef = useRef<RichEditorHandle>(null);
+    const isProposal = mode === "propose";
+    // A found draft must be restored or discarded first: saving over it would remove it without the user seeing it.
+    const pending = draft !== null;
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        if (busy || pending) return;
+        // Nothing is sent before the editor has loaded; the stored body is never used in its place.
+        const values = submittedText(title, message, editorRef.current?.getMarkdown());
+        if (!values) return;
+        // The text is kept on this device while the request is in flight, so a failed or interrupted save loses nothing.
+        writeDraft(userId, page.id, {
+            title: values.title,
+            markdown: values.contentMd,
+            savedAt: new Date().toISOString(),
+            baseVersion: textVersion,
+        });
+        void onSubmit(values).then((saved) => {
+            if (saved) clearDraft(userId, page.id);
+        });
+    };
+
+    const restore = () => {
+        if (!draft) return;
+        setTitle(draft.draft.title);
+        setContentMd(draft.draft.markdown);
+        setTextVersion(draft.draft.baseVersion);
+        setDraft(null);
+    };
+
+    const discard = () => {
+        clearDraft(userId, page.id);
+        setDraft(null);
+    };
+
+    const textIsOld = textVersion < page.version;
+
+    return (
+        <form onSubmit={submit} className="page-edit">
+            <div className="page-edit-toolbar">
+                <span className={`page-edit-status${busy ? " is-busy" : ""}`} role="status" aria-live="polite">
+                    {busy ? (mode === "propose" ? "Надсилаємо…" : "Зберігаємо…") : mode === "propose" ? "Пропозиція змін" : "Редагування"}
+                </span>
+                <div className="page-edit-actions">
+                    <Button variant="default" size="sm" onClick={onCancel} disabled={busy}>
+                        Скасувати
+                    </Button>
+                    <Button type="submit" size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending}>
+                        {isProposal ? "Надіслати пропозицію" : "Зберегти"}
+                    </Button>
+                </div>
+            </div>
+
+            <Stack gap="lg">
+                {isProposal && (
+                    <Alert variant="light" color="brand" icon={<IconGitPullRequest size={18} />}>
+                        Ви пропонуєте зміну. Сторінку буде оновлено лише після розгляду пропозиції.
+                    </Alert>
+                )}
+
+                {draft && (
+                    <Alert variant="light" color="brand" title="Знайдено незбережену чернетку">
+                        <Stack gap={8}>
+                            <span>
+                                {draft.stale
+                                    ? `Чернетку збережено ${formatDraftTime(draft.draft.savedAt)} на цьому пристрої, але її написано для версії ${draft.draft.baseVersion}, а сторінка вже має версію ${page.version}. Відновити її?`
+                                    : `Чернетку збережено ${formatDraftTime(draft.draft.savedAt)} на цьому пристрої. Відновити її?`}
+                            </span>
+                            <Group gap={8}>
+                                <Button size="xs" onClick={restore}>
+                                    Відновити
+                                </Button>
+                                <Button size="xs" variant="default" onClick={discard}>
+                                    Відхилити
+                                </Button>
+                            </Group>
+                            <span>Зберегти сторінку можна після того, як ви відновите або відхилите чернетку.</span>
+                        </Stack>
+                    </Alert>
+                )}
+
+                {textIsOld && (
+                    <Alert variant="light" color="orange" title="Текст із застарілої версії">
+                        Текст відновлено з чернетки для версії {textVersion}, а сторінка вже має версію {page.version}. Збереження замінить поточну версію
+                        сторінки. Попередню версію можна переглянути в історії.
+                    </Alert>
+                )}
+
+                <TextInput
+                    className="page-title-input"
+                    value={title}
+                    onChange={(event) => setTitle(event.currentTarget.value)}
+                    placeholder="Назва сторінки"
+                    aria-label="Назва сторінки"
+                    required
+                    maxLength={300}
+                    size="lg"
+                    data-autofocus
+                />
+
+                <Box className="page-body">
+                    <RichEditor
+                        ref={editorRef}
+                        markdown={contentMd}
+                        editable
+                        pageId={page.id}
+                        allowUploads={canUploadFiles(mode)}
+                        onReady={markEditorReady}
+                        spaceId={page.spaceId}
+                        // No autosave while a draft waits for a decision: typing must not overwrite it.
+                        baseVersion={pending ? undefined : textVersion}
+                        pageTitle={title}
+                        /* The title field shows the saved title, so a leading heading with that text is not repeated in the body. */
+                        omitLeadingTitle={page.title}
+                    />
+                </Box>
+
+                <TextInput
+                    label={isProposal ? "Обґрунтування" : "Коментар до зміни"}
+                    placeholder={isProposal ? "Чому варто внести цю зміну" : "Що саме змінено"}
+                    value={message}
+                    onChange={(event) => setMessage(event.currentTarget.value)}
+                    maxLength={500}
+                />
+            </Stack>
+        </form>
+    );
+}

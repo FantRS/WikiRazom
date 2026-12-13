@@ -1,0 +1,678 @@
+/**
+ * Backup and restore for both database modes, plus the diagram studio's data, in one archive.
+ * The CLIs live in backup.ts and restore.ts; the test suite (test/backup.test.ts) imports this module directly.
+ *
+ * Archive format v2 (wikirazom-backup): gzip of a ustar tar with these entries:
+ *   manifest.json                 format, version, time, database kind, studio contents
+ *   db/pglite.tar.gz              PGlite dumpDataDir() (PGlite mode), or
+ *   db/wikirazom.dump             pg_dump --format=custom (PostgreSQL mode)
+ *   studio/studio.db              consistent snapshot of the studio database (VACUUM INTO)
+ *   studio/webhooks.json          studio webhook settings, when present
+ *   studio/settings.json          studio digest settings (schedule, channels), when present
+ *   studio/files/...              studio attachments: every regular file under files/ (names ending in .tmp skipped)
+ * Studio files are read from the studio data dir only under these names. Deliberately NOT included:
+ * auth.json (studio accounts are managed by the wiki now) and its .bak / .corrupt-* copies, backups/
+ * (the studio's own copies), any *.tmp file, audit.ndjson, the legacy db.json / journal.ndjson, and
+ * studio.db-wal / studio.db-shm (their committed content is already inside the studio.db snapshot).
+ * Older archives (a bare PGlite gzip tar, or a bare pg_dump file) are still accepted by restore.
+ *
+ * Restore order and guarantees:
+ *   1. Read and verify the whole archive: gzip, tar (checksums, no truncation, no duplicate names, no links or
+ *      devices), manifest, database section, and every studio entry name. Nothing is written yet.
+ *   2. Preflight both targets: PGlite directory or PostgreSQL emptiness; studio directory is a directory (or can be
+ *      created inside a writable parent), is writable, and is empty or --force is given.
+ *   3. Write the studio files to a staging directory next to the studio directory. A failure here leaves the
+ *      database untouched.
+ *   4. Replace the database. PGlite: loaded into a sibling staging directory, the live directory is renamed to
+ *      <dir>.previous, the staged copy is renamed into place, and <dir>.previous is removed. PostgreSQL:
+ *      pg_restore --clean --if-exists.
+ *   5. Move the staged studio files into place.
+ * Guarantees and limits: steps 1 to 3 fail without changing the database. A PGlite replace whose final rename fails is
+ * undone: the old directory is moved back. A leftover <dir>.previous (a crash mid-swap, or a failed cleanup) blocks the
+ * next restore until someone removes it. Once step 4 succeeds it cannot be undone: pg_restore cannot be rolled back, and
+ * the old PGlite directory is gone. If step 5 fails, restore reports that the database
+ * was already replaced, keeps the prepared studio files in the reported staging directory, and says that part of the
+ * studio may already have been replaced. The studio move is a sequence of renames, not one atomic step.
+ *
+ * PGlite: stop the server before backup or restore (two processes on one PGlite directory corrupt it). Backup and restore
+ * refuse while server.pid in the parent directory names a live process (see assertNoRunningServer).
+ * Studio snapshot: taken with SQLite's VACUUM INTO, so it is consistent even while the server is running.
+ * PostgreSQL: pg_dump / pg_restore must be available (PATH or PG_BIN).
+ */
+import { spawn } from "node:child_process";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { readTar, type TarEntry, writeTar } from "./tar.js";
+import { PID_FILE, isProcessAlive, readPidFile } from "../src/stop-channel.js";
+
+export type Target = { kind: "pglite"; dir: string } | { kind: "postgres"; url: string };
+export type DbFormat = "pglite-tar.gz" | "pg-custom";
+
+export const ARCHIVE_FORMAT = "wikirazom-backup";
+export const ARCHIVE_VERSION = 2;
+const MANIFEST = "manifest.json";
+const PG_DUMP_MAGIC = "PGDMP";
+/** Studio files restored by name, directly inside the studio directory (attachments live under files/). */
+const STUDIO_FILES = ["studio.db", "webhooks.json", "settings.json"];
+/** Everything the studio's own files can leave behind that restore replaces, in addition to STUDIO_FILES. */
+const STUDIO_REPLACED = ["studio.db", "studio.db-wal", "studio.db-shm", "webhooks.json", "settings.json", "files"];
+
+export interface BackupResult {
+    path: string;
+    bytes: number;
+    /** Database part of the archive. */
+    format: DbFormat;
+    archive: "wikirazom-v2";
+    studio: { included: boolean; files: number };
+}
+
+export interface RestoreResult {
+    target: string;
+    format: DbFormat;
+    archive: "wikirazom-v2" | "legacy";
+    studio: { restored: boolean; files: number };
+}
+
+/** Same resolution as openDb(): DATABASE_URL wins, otherwise the PGlite directory. */
+export function resolveTarget(env: NodeJS.ProcessEnv = process.env): Target {
+    if (env.DATABASE_URL) return { kind: "postgres", url: env.DATABASE_URL };
+    const dir = env.PGLITE_DIR || "./data/pglite";
+    if (dir === "memory") throw new Error("PGLITE_DIR=memory не можна бекапити: дані лише в пам’яті.");
+    return { kind: "pglite", dir };
+}
+
+/** Where the diagram studio keeps its data (same default as the server). */
+export function resolveStudioDir(env: NodeJS.ProcessEnv = process.env): string {
+    return env.STUDIO_DATA_DIR || "./data/studio";
+}
+
+/** backups/wikirazom-YYYYMMDD-HHmmss.(tar.gz|dump), relative to the current directory. */
+export function defaultBackupPath(target: Target, now: Date = new Date()): string {
+    const p = (n: number): string => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+    return join("backups", `wikirazom-${stamp}.${target.kind === "pglite" ? "tar.gz" : "dump"}`);
+}
+
+export function formatBytes(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+    return `${(bytes / 1024 / 1024).toFixed(2)} МБ`;
+}
+
+export function describeTarget(target: Target): string {
+    return target.kind === "pglite" ? `PGlite, каталог ${resolve(target.dir)}` : "PostgreSQL (DATABASE_URL)";
+}
+
+/** Finds a PostgreSQL client tool. With dir (or PG_BIN) only that directory is checked; otherwise PATH. */
+export function findPgBin(name: string, dir: string | undefined = process.env.PG_BIN): string {
+    const exe = process.platform === "win32" ? `${name}.exe` : name;
+    const dirs = dir ? [dir] : (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+    for (const d of dirs) {
+        const candidate = join(d, exe);
+        if (existsSync(candidate)) return candidate;
+    }
+    throw new Error(
+        dir
+            ? `Не знайдено ${exe} у каталозі ${dir} (PG_BIN).`
+            : `Не знайдено ${exe}. Встановіть клієнтські утиліти PostgreSQL, додайте їх до PATH або вкажіть PG_BIN=<каталог з bin>.`,
+    );
+}
+
+function errText(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
+}
+
+/** The archive is damaged: nothing was restored and nothing was written. */
+function damaged(detail: string): Error {
+    return new Error(`Архів пошкоджено (${detail}). Нічого не відновлено.`);
+}
+
+/* ---------- backup ---------- */
+
+export async function backup(opts: { target: Target; out: string; pgBin?: string; studioDir?: string | null }): Promise<BackupResult> {
+    const out = resolve(opts.out);
+    mkdirSync(dirname(out), { recursive: true });
+    // The new archive is written beside the final path and renamed only after success, so a failed run
+    // never touches an existing backup at `out` (it may be the only good copy).
+    const tmp = `${out}.${process.pid}.${Date.now()}.partial`;
+    try {
+        const entries: TarEntry[] = [];
+        let dbFormat: DbFormat;
+        if (opts.target.kind === "pglite") {
+            const dir = resolve(opts.target.dir);
+            if (existsSync(dir) && !statSync(dir).isDirectory()) {
+                throw new Error(`Каталог PGlite ${dir} є звичайним файлом, а не каталогом. Перевірте PGLITE_DIR.`);
+            }
+            if (!existsSync(join(dir, "PG_VERSION"))) throw new Error(`У каталозі ${dir} немає бази PGlite. Перевірте PGLITE_DIR.`);
+            assertNoRunningServer(dir);
+            const blob = await dumpPglite(dir);
+            entries.push({ name: "db/pglite.tar.gz", data: Buffer.from(await blob.arrayBuffer()) });
+            dbFormat = "pglite-tar.gz";
+        } else {
+            const bin = findPgBin("pg_dump", opts.pgBin);
+            const dumpFile = `${tmp}.dump`;
+            try {
+                await run(bin, ["--format=custom", "--no-owner", "--no-acl", "--file", dumpFile, "--dbname", opts.target.url]);
+                entries.push({ name: "db/wikirazom.dump", data: readFileSync(dumpFile) });
+            } finally {
+                rmSync(dumpFile, { force: true });
+            }
+            dbFormat = "pg-custom";
+        }
+
+        const studio = opts.studioDir ? await collectStudio(resolve(opts.studioDir)) : { entries: [], files: 0 };
+        entries.push(...studio.entries);
+        const manifest = {
+            format: ARCHIVE_FORMAT,
+            version: ARCHIVE_VERSION,
+            createdAt: new Date().toISOString(),
+            database: { kind: opts.target.kind === "pglite" ? "pglite" : "postgres", format: dbFormat },
+            studio: { included: studio.entries.length > 0, files: studio.files },
+        };
+        entries.unshift({ name: MANIFEST, data: Buffer.from(JSON.stringify(manifest, null, 2), "utf8") });
+
+        const archive = gzipSync(writeTar(entries), { level: 9 });
+        writeFileSync(tmp, archive);
+        renameSync(tmp, out);
+        return {
+            path: out,
+            bytes: statSync(out).size,
+            format: dbFormat,
+            archive: "wikirazom-v2",
+            studio: { included: manifest.studio.included, files: studio.files },
+        };
+    } catch (err) {
+        if (existsSync(tmp)) unlinkSync(tmp);
+        throw err;
+    }
+}
+
+function isRegularFile(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/** Studio part of a backup: see the list in the file header. */
+async function collectStudio(dir: string): Promise<{ entries: TarEntry[]; files: number }> {
+    const entries: TarEntry[] = [];
+    let files = 0;
+    const db = join(dir, "studio.db");
+    if (existsSync(db)) entries.push({ name: "studio/studio.db", data: await snapshotSqlite(db) });
+    for (const name of ["webhooks.json", "settings.json"]) {
+        const path = join(dir, name);
+        if (isRegularFile(path)) entries.push({ name: `studio/${name}`, data: readFileSync(path) });
+    }
+    const attachments = join(dir, "files");
+    if (existsSync(attachments)) {
+        for (const rel of walkFiles(attachments)) {
+            entries.push({ name: "studio/files/" + rel.split(sep).join("/"), data: readFileSync(join(attachments, rel)) });
+            files++;
+        }
+    }
+    return { entries, files };
+}
+
+/** Recursive list of regular files under dir, relative to it. Temporary (*.tmp) files are skipped. */
+function walkFiles(dir: string, prefix = ""): string[] {
+    const out: string[] = [];
+    for (const d of readdirSync(join(dir, prefix), { withFileTypes: true })) {
+        const rel = join(prefix, d.name);
+        if (d.isDirectory()) out.push(...walkFiles(dir, rel));
+        else if (d.isFile() && !d.name.endsWith(".tmp")) out.push(rel);
+    }
+    return out;
+}
+
+/** VACUUM INTO writes a fully consistent copy, including changes still in the WAL. Source is not modified. */
+async function snapshotSqlite(file: string): Promise<Buffer> {
+    // node:sqlite is still marked experimental on current Node; its warning is noise for this use.
+    const originalEmit = process.emitWarning;
+    process.emitWarning = (() => undefined) as typeof process.emitWarning;
+    let sqlite: typeof import("node:sqlite");
+    try {
+        sqlite = await import("node:sqlite");
+    } finally {
+        process.emitWarning = originalEmit;
+    }
+    const tmpFile = join(tmpdir(), `wrz-studio-${process.pid}-${Date.now()}.db`);
+    const db = new sqlite.DatabaseSync(file);
+    try {
+        db.exec(`VACUUM INTO '${tmpFile.split(sep).join("/").replace(/'/g, "''")}'`);
+    } finally {
+        db.close();
+    }
+    try {
+        return readFileSync(tmpFile);
+    } finally {
+        rmSync(tmpFile, { force: true });
+    }
+}
+
+/* ---------- restore ---------- */
+
+interface RestoreOpts {
+    target: Target;
+    in: string;
+    force?: boolean;
+    pgBin?: string;
+    studioDir?: string | null;
+}
+
+export async function restore(opts: RestoreOpts): Promise<RestoreResult> {
+    const input = resolve(opts.in);
+    if (!existsSync(input)) throw new Error(`Файл бекапу не знайдено: ${input}`);
+    const raw = readFileSync(input);
+    const isPgCustom = raw.subarray(0, 5).toString("latin1") === PG_DUMP_MAGIC;
+    if (isPgCustom) return restoreLegacyPostgres(opts, raw);
+    const isGzip = raw[0] === 0x1f && raw[1] === 0x8b;
+    if (!isGzip) throw new Error("Невідомий формат бекапу: очікується .tar.gz або pg_dump --format=custom (.dump).");
+
+    // The outer archive is verified completely before deciding between v2 and legacy, so a damaged v2 archive
+    // is reported as damaged and never mistaken for a legacy PGlite archive.
+    const entries = readArchiveEntries(gunzipOrDamaged(raw, "зовнішній gzip"));
+    if (entries.has(MANIFEST)) return restoreArchive(entries, opts);
+    return restoreLegacyPglite(opts, raw);
+}
+
+function gunzipOrDamaged(data: Buffer, what: string): Buffer {
+    try {
+        return gunzipSync(data);
+    } catch (err) {
+        throw damaged(`${what}: не вдалося розпакувати gzip, ${errText(err)}`);
+    }
+}
+
+function readArchiveEntries(inner: Buffer): Map<string, Buffer> {
+    try {
+        return readTar(inner);
+    } catch (err) {
+        throw damaged(errText(err));
+    }
+}
+
+/** Archive v2: database and studio, checked as a whole before anything is written. */
+async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): Promise<RestoreResult> {
+    const manifest = parseManifest(entries.get(MANIFEST)!);
+    const kind = manifest.database.kind;
+    if (kind !== opts.target.kind) {
+        throw new Error(
+            `Бекап зроблено для ${kind === "pglite" ? "PGlite" : "PostgreSQL"}, а налаштовано інше сховище: відновлення між різними базами не підтримується.`,
+        );
+    }
+    const studio = studioPlan(entries, manifest);
+    const dbEntry = kind === "pglite" ? "db/pglite.tar.gz" : "db/wikirazom.dump";
+    const dbData = entries.get(dbEntry);
+    if (!dbData) throw damaged(`у бекапі немає ${dbEntry}`);
+    if (kind === "pglite") {
+        readArchiveEntries(gunzipOrDamaged(dbData, dbEntry));
+    } else if (dbData.subarray(0, 5).toString("latin1") !== PG_DUMP_MAGIC) {
+        throw damaged(`${dbEntry} не є дампом pg_dump`);
+    }
+
+    if (studio && !opts.studioDir) {
+        throw new Error("Бекап містить дані студії схем, але каталог студії не задано (STUDIO_DATA_DIR).");
+    }
+
+    // Preflight: every target is checked before the first byte is written.
+    if (opts.target.kind === "pglite") {
+        assertPgliteFree(resolve(opts.target.dir), opts.force);
+    } else if (!(await pgIsEmpty(opts.target.url)) && !opts.force) {
+        throw new Error("База PostgreSQL не порожня. Щоб перезаписати її, додайте --force (pg_restore --clean --if-exists; об'єкти, яких немає в бекапі, лишаються).");
+    }
+    const studioDir = studio ? resolve(opts.studioDir!) : null;
+    if (studio && studioDir) assertStudioFree(studioDir, opts.force);
+
+    // The studio is prepared first: if that fails, the database has not been touched.
+    const staging = studio && studioDir ? await stageStudio(studioDir, studio.files) : null;
+    try {
+        if (opts.target.kind === "pglite") {
+            await restorePgliteData(resolve(opts.target.dir), dbData);
+        } else {
+            await restorePostgresDump(opts.target.url, dbData, opts.pgBin);
+        }
+    } catch (err) {
+        if (staging) rmSync(staging, { recursive: true, force: true });
+        throw err;
+    }
+    if (staging && studioDir) commitStudio(studioDir, staging);
+    return {
+        target: describeTarget(opts.target),
+        format: manifest.database.format,
+        archive: "wikirazom-v2",
+        studio: { restored: studio !== null, files: studio?.attachments ?? 0 },
+    };
+}
+
+function parseManifest(data: Buffer): {
+    database: { kind: "pglite" | "postgres"; format: DbFormat };
+    studio: { included: boolean; files: number };
+} {
+    let m: any;
+    try {
+        m = JSON.parse(data.toString("utf8"));
+    } catch {
+        throw new Error("Пошкоджений manifest.json у бекапі.");
+    }
+    if (m?.format !== ARCHIVE_FORMAT || typeof m.version !== "number" || m.version > ARCHIVE_VERSION) {
+        throw new Error(`Непідтримувана версія бекапу (${m?.format ?? "?"} v${m?.version ?? "?"}). Оновіть WikiRazom.`);
+    }
+    if (m.database?.kind !== "pglite" && m.database?.kind !== "postgres") throw new Error("У бекапі не вказано тип бази.");
+    if (typeof m.studio?.included !== "boolean" || typeof m.studio?.files !== "number") {
+        throw new Error("Пошкоджений manifest.json у бекапі: немає опису студії схем.");
+    }
+    return m;
+}
+
+/**
+ * Studio entries of an archive, checked against the manifest. Returns null when the archive has no studio data.
+ * The manifest and the entries must agree: a manifest that claims studio data without any entries is refused
+ * (restoring only the database would be a silent partial restore).
+ */
+function studioPlan(
+    entries: Map<string, Buffer>,
+    manifest: { studio: { included: boolean; files: number } },
+): { files: { rel: string; data: Buffer }[]; attachments: number } | null {
+    const studioEntries = [...entries].filter(([name]) => name.startsWith("studio/"));
+    if (manifest.studio.included && studioEntries.length === 0) {
+        throw new Error("Архів несумісний: маніфест каже, що дані студії схем включено, але записів studio/ в архіві немає. Нічого не відновлено.");
+    }
+    if (!manifest.studio.included && studioEntries.length > 0) {
+        throw new Error("Архів несумісний: в архіві є записи студії схем, а маніфест каже, що їх немає. Нічого не відновлено.");
+    }
+    if (!manifest.studio.included) return null;
+    const files = studioEntries.map(([name, data]) => {
+        const rel = studioRelPath(name);
+        const known = STUDIO_FILES.includes(rel) || (rel.startsWith("files/") && rel.length > "files/".length);
+        if (!known) throw new Error(`Невідомий запис студії у бекапі: ${name}. Нічого не відновлено.`);
+        return { rel, data };
+    });
+    const attachments = files.filter((f) => f.rel.startsWith("files/")).length;
+    if (attachments !== manifest.studio.files) {
+        throw new Error(`Архів несумісний: маніфест називає вкладень студії ${manifest.studio.files}, а в архіві ${attachments}. Нічого не відновлено.`);
+    }
+    return { files, attachments };
+}
+
+/**
+ * Filesystem checks on a target directory that may not exist yet. It must be a directory (or be creatable
+ * inside an existing directory) and writable. Runs in the preflight, before anything is written.
+ */
+function assertDirUsable(dir: string, label: string): void {
+    let probe = dir;
+    while (!existsSync(probe) && dirname(probe) !== probe) probe = dirname(probe);
+    let st;
+    try {
+        st = statSync(probe);
+    } catch (err) {
+        throw new Error(`${label} ${dir} недоступний (${errText(err)}). Нічого не змінено.`);
+    }
+    if (!st.isDirectory()) {
+        throw new Error(
+            probe === dir
+                ? `${label} ${dir} є звичайним файлом, а не каталогом. Вкажіть інший шлях; файл не змінено.`
+                : `${label} ${dir} неможливо створити: ${probe} є файлом, а не каталогом. Нічого не змінено.`,
+        );
+    }
+    try {
+        accessSync(probe, constants.W_OK);
+    } catch {
+        throw new Error(`${label} ${dir} неможливо використати: немає права запису до ${probe}. Нічого не змінено.`);
+    }
+}
+
+/**
+ * PGlite does not stop a second process from opening a directory that a live server holds, and that can corrupt it
+ * (a second open followed by an unclean stop left the directory unopenable in the verifier's experiment). The server writes
+ * server.pid into the parent of its PGlite directory at startup and removes it after a clean shutdown (index.ts,
+ * stop-channel.ts). A live process named there blocks. A pid file whose process is gone is left by a crash and does
+ * not block. A pid file that cannot be read blocks, because the server may be writing it. Both backup and restore
+ * call this before they write or open the directory.
+ */
+function assertNoRunningServer(dir: string): void {
+    const dataDir = dirname(resolve(dir));
+    let info: ReturnType<typeof readPidFile>;
+    try {
+        info = readPidFile(dataDir);
+    } catch (err) {
+        throw new Error(
+            `Не вдалося перевірити, чи працює сервер (${errText(err)}). Якщо сервер не запущено, видаліть ${join(dataDir, PID_FILE)}. Нічого не змінено.`,
+        );
+    }
+    if (info && isProcessAlive(info.pid)) {
+        throw new Error(
+            `Сервер WikiRazom працює (pid ${info.pid}, ${join(dataDir, PID_FILE)}). Спершу зупиніть його (npm run stop) і повторіть: ` +
+                "PGlite не можна бекапити або відновлювати, поки сервер використовує каталог. Нічого не змінено.",
+        );
+    }
+}
+
+/** Where the live PGlite directory is parked while a restore swaps the new one in. */
+function pglitePreviousDir(dir: string): string {
+    return `${dir}.previous`;
+}
+
+function assertPgliteFree(dir: string, force?: boolean): void {
+    assertDirUsable(dir, "Каталог PGlite");
+    assertNoRunningServer(dir);
+    // Left by an interrupted swap (the old data may be only there) or by a failed cleanup. Refused until someone checks it.
+    if (existsSync(pglitePreviousDir(dir))) {
+        throw new Error(
+            `Залишився каталог ${pglitePreviousDir(dir)} від попереднього відновлення. Перевірте його, перенесіть або видаліть вручну і повторіть. Нічого не змінено.`,
+        );
+    }
+    const hasData = existsSync(dir) && readdirSync(dir).length > 0;
+    if (hasData && !force) throw new Error(`Каталог ${dir} не порожній. Щоб перезаписати його, додайте --force (і спершу зупиніть сервер).`);
+}
+
+function assertStudioFree(dir: string, force?: boolean): void {
+    assertDirUsable(dir, "Каталог студії");
+    const occupied = [...STUDIO_FILES, "files"].some((name) => existsSync(join(dir, name)));
+    if (occupied && !force) {
+        throw new Error(`Каталог студії ${dir} уже містить дані. Щоб перезаписати їх, додайте --force (і спершу зупиніть сервер).`);
+    }
+}
+
+/**
+ * Writes the PGlite data from the archive. Loads into a sibling staging directory first, so a broken archive never touches
+ * the live database. The live directory is then parked as <dir>.previous (renamed, not deleted), the staged copy is renamed
+ * into place, and only after that is the parked copy removed. If the move into place fails, the parked copy is moved back
+ * and the staged copy is kept, because the error names it.
+ */
+async function restorePgliteData(dir: string, data: Buffer): Promise<void> {
+    const staging = `${dir}.restoring-${process.pid}`;
+    const previous = pglitePreviousDir(dir);
+    rmSync(staging, { recursive: true, force: true });
+    mkdirSync(dirname(dir), { recursive: true }); // before the load: PGlite creates its staging directory only inside an existing parent
+    let parked = false;
+    try {
+        await loadPglite(staging, new Blob([Uint8Array.from(data)]));
+        // Checked again right before the swap: a server may have started since the preflight.
+        assertNoRunningServer(dir);
+        if (existsSync(dir)) { // an empty directory, or --force was given
+            try {
+                renameSync(dir, previous);
+            } catch (err) {
+                throw new Error(`Не вдалося відкласти поточну базу ${dir} (${errText(err)}). Нічого не змінено.`);
+            }
+            parked = true;
+        }
+    } catch (err) {
+        // Nothing was moved into place, so the staged copy is only a temporary.
+        rmSync(staging, { recursive: true, force: true });
+        throw err;
+    }
+    try {
+        renameSync(staging, dir);
+    } catch (err) {
+        // The staged copy is kept: it holds the restored data, and the error names it.
+        if (!parked) {
+            throw new Error(`Не вдалося встановити відновлену базу у ${dir} (${errText(err)}). Відновлені дані лишилися в ${staging}.`);
+        }
+        try {
+            renameSync(previous, dir);
+        } catch (backErr) {
+            throw new Error(
+                `Не вдалося встановити відновлену базу у ${dir} (${errText(err)}), і стару базу не вдалося повернути з ${previous} (${errText(backErr)}). ` +
+                    `Перенесіть ${previous} назад у ${dir} вручну. Відновлені дані лишилися в ${staging}.`,
+            );
+        }
+        throw new Error(
+            `Не вдалося встановити відновлену базу у ${dir} (${errText(err)}). Стару базу повернуто на місце, вона не змінена. Відновлені дані лишилися в ${staging}.`,
+        );
+    }
+    if (parked) {
+        // The new database is in place already. A failed cleanup must not fail the restore: the studio part follows it.
+        // The leftover blocks the next restore (assertPgliteFree) until it is removed.
+        try {
+            rmSync(previous, { recursive: true, force: true });
+        } catch (err) {
+            console.warn(
+                `Відновлено, але старий каталог ${previous} не вдалося видалити (${errText(err)}). Видаліть його вручну: наступне відновлення відмовиться, поки він існує.`,
+            );
+        }
+    }
+}
+
+async function restorePostgresDump(url: string, dump: Buffer, pgBin?: string): Promise<void> {
+    const bin = findPgBin("pg_restore", pgBin);
+    const file = join(tmpdir(), `wrz-restore-${process.pid}-${Date.now()}.dump`);
+    writeFileSync(file, dump);
+    try {
+        await run(bin, ["--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--dbname", url, file]);
+    } finally {
+        rmSync(file, { force: true });
+    }
+}
+
+/** Relative path inside the studio directory for an archive entry; rejects anything that could leave it. */
+function studioRelPath(name: string): string {
+    const rel = name.slice("studio/".length);
+    const parts = rel.split("/");
+    if (!name.startsWith("studio/") || !rel || parts.some((p) => p === "" || p === "." || p === "..") || isAbsolute(rel) || rel.includes("\\")) {
+        throw new Error(`Небезпечний шлях у бекапі: ${name}`);
+    }
+    return rel;
+}
+
+/** Writes the studio files into a staging directory next to the studio directory. Nothing in the studio dir changes. */
+async function stageStudio(dir: string, files: { rel: string; data: Buffer }[]): Promise<string> {
+    const staging = `${dir}.restoring-${process.pid}`;
+    rmSync(staging, { recursive: true, force: true });
+    try {
+        mkdirSync(staging, { recursive: true });
+        for (const { rel, data } of files) {
+            const dest = join(staging, ...rel.split("/"));
+            mkdirSync(dirname(dest), { recursive: true });
+            writeFileSync(dest, data);
+        }
+        return staging;
+    } catch (err) {
+        rmSync(staging, { recursive: true, force: true });
+        throw err;
+    }
+}
+
+/**
+ * Moves the staged studio files into the studio directory, replacing the old ones. Runs after the database was
+ * replaced, so a failure here cannot be rolled back: the error says so and keeps the staging directory.
+ */
+function commitStudio(dir: string, staging: string): void {
+    try {
+        mkdirSync(dir, { recursive: true });
+        for (const name of STUDIO_REPLACED) rmSync(join(dir, name), { recursive: true, force: true });
+        for (const name of ["studio.db", "webhooks.json", "settings.json", "files"]) {
+            const src = join(staging, name);
+            if (existsSync(src)) renameSync(src, join(dir, name));
+        }
+    } catch (err) {
+        throw new Error(
+            `База даних уже відновлена, але встановити файли студії у ${dir} не вдалося: ${errText(err)}. ` +
+                `Частину файлів студії могло бути вже замінено. Підготовлені файли лишилися в ${staging}: перенесіть їх вручну або повторіть відновлення після усунення причини.`,
+        );
+    }
+    rmSync(staging, { recursive: true, force: true });
+}
+
+/* ---------- legacy archives (before format v2) ---------- */
+
+async function restoreLegacyPglite(opts: { target: Target; force?: boolean }, raw: Buffer): Promise<RestoreResult> {
+    if (opts.target.kind !== "pglite") {
+        throw new Error("Це бекап PGlite (старий формат), а налаштовано PostgreSQL: відновлення між різними базами не підтримується.");
+    }
+    const dir = resolve(opts.target.dir);
+    assertPgliteFree(dir, opts.force);
+    await restorePgliteData(dir, raw);
+    return { target: dir, format: "pglite-tar.gz", archive: "legacy", studio: { restored: false, files: 0 } };
+}
+
+async function restoreLegacyPostgres(opts: { target: Target; force?: boolean; pgBin?: string }, raw: Buffer): Promise<RestoreResult> {
+    if (opts.target.kind !== "postgres") {
+        throw new Error("Це бекап PostgreSQL (старий формат), а налаштовано PGlite: відновлення між різними базами не підтримується.");
+    }
+    if (!(await pgIsEmpty(opts.target.url)) && !opts.force) {
+        throw new Error("База PostgreSQL не порожня. Щоб перезаписати її, додайте --force (pg_restore --clean --if-exists; об'єкти, яких немає в бекапі, лишаються).");
+    }
+    await restorePostgresDump(opts.target.url, raw, opts.pgBin);
+    return { target: "PostgreSQL (DATABASE_URL)", format: "pg-custom", archive: "legacy", studio: { restored: false, files: 0 } };
+}
+
+/* ---------- shared helpers ---------- */
+
+async function dumpPglite(dir: string): Promise<Blob | File> {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
+    const pg = new PGlite(dir, { extensions: { pg_trgm } });
+    try {
+        await pg.waitReady;
+        await pg.exec("CHECKPOINT");
+        return await pg.dumpDataDir("gzip");
+    } finally {
+        await pg.close();
+    }
+}
+
+async function loadPglite(dir: string, blob: Blob): Promise<void> {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
+    // PGlite refuses to load over an existing database (PG_VERSION present); the staging dir is always new.
+    const pg = new PGlite(dir, { loadDataDir: blob, extensions: { pg_trgm } });
+    try {
+        await pg.waitReady;
+    } finally {
+        await pg.close();
+    }
+}
+
+async function pgIsEmpty(url: string): Promise<boolean> {
+    const { default: pg } = await import("pg");
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+        const { rows } = await client.query<{ n: number }>(
+            "SELECT COUNT(*)::int AS n FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')",
+        );
+        return Number(rows[0]?.n ?? 0) === 0;
+    } finally {
+        await client.end();
+    }
+}
+
+/** Runs a PostgreSQL tool without a shell. stderr is kept for the error message; the URL is never printed. */
+function run(cmd: string, args: string[]): Promise<void> {
+    return new Promise((resolvePromise, reject) => {
+        const child = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+        let stderr = "";
+        child.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString();
+        });
+        child.on("error", reject);
+        child.on("close", (code) => {
+            if (code === 0) resolvePromise();
+            else reject(new Error(`${basename(cmd)} завершився з кодом ${code}: ${stderr.trim()}`));
+        });
+    });
+}

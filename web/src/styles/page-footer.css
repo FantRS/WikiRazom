@@ -1,0 +1,164 @@
+/* Footer under an article in read mode: the reader's answer, the page owner and related pages. One column, the reading width. */
+
+.page-footer {
+    display: grid;
+    gap: 24px;
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--app-border);
+}
+
+/* Nothing to show (no answer endpoint, no owner, no related pages): no rule and no space under the article. */
+.page-footer:empty {
+    display: none;
+}
+
+/* ---- Feedback ---- */
+
+.feedback-bar {
+    display: grid;
+    gap: 12px;
+}
+
+.feedback-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+}
+
+.feedback-question {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+.feedback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.feedback-echo {
+    margin: 0;
+    font-size: 13px;
+    color: var(--app-text-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.feedback-note {
+    display: grid;
+    gap: 12px;
+}
+
+.feedback-note-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* Totals are for editors: a small read-only tally next to the question. */
+.feedback-totals {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.feedback-totals-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* ---- Owner ---- */
+
+.page-owner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.page-owner-text {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+
+.page-owner-name {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.page-owner-role {
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.page-owner .page-owner-verified {
+    margin-left: auto;
+}
+
+/* ---- Related pages ---- */
+
+.related-row-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+}
+
+.related-row-text {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+}
+
+.related-row-title {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--app-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.related-row-meta {
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .page-footer {
+        margin-top: 32px;
+    }
+
+    .page-owner .page-owner-verified {
+        margin-left: 0;
+    }
+}
+
+@media print {
+    .page-footer {
+        display: none;
+    }
+}

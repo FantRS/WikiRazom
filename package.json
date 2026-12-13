@@ -1,0 +1,20 @@
+{
+  "name": "wikirazom",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "setup": "npm run setup -w server",
+    "stop": "npm run stop -w server",
+    "local": "npm run local -w server",
+    "dev": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "seed": "npm run seed -w server",
+    "backup": "npm run backup -w server --",
+    "restore": "npm run restore -w server --",
+    "test": "npm test -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+  }
+}

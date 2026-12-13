@@ -1,0 +1,980 @@
+/*
+ * Design system foundation. Colours come from Mantine CSS variables plus the tokens below, so light and dark
+ * themes both stay consistent. Feature styles live in styles/*.css and must only use these tokens.
+ *
+ * Stacking order of the layers above the page, lowest first:
+ *   150    bottom navigation on phones (styles/mobile.css)
+ *   160    floating selection comment button (styles/comment-anchors.css), above the bottom bar
+ *   200    Mantine modals and drawers; 300 popovers and 400 overlays keep Mantine's defaults
+ *   250    table paste prompt (styles/editor.css)
+ *   1100   Google Picker window (styles/google.css, !important)
+ *   9999   navigation progress bar (Mantine's max layer)
+ *   10000  skip link (styles/a11y.css)
+ * Content inside a page uses small values (1 to 20) within its own blocks.
+ */
+
+:root {
+    --app-bg: #fbfbfc;
+    --app-sidebar-bg: #f5f6f8;
+    --app-surface: #ffffff;
+    --app-surface-raised: #ffffff;
+    --app-surface-sunken: #f3f4f7;
+    --app-border: #e6e8ee;
+    --app-border-strong: #d5d9e1;
+    /* Three text levels that stay apart on every surface; check with node web/scripts/contrast.mjs. */
+    --app-text: #1a1d26;
+    --app-text-muted: #555c6b;
+    --app-text-faint: #666d7c;
+    --app-hover: rgba(16, 24, 40, 0.045);
+    --app-active: rgba(94, 90, 214, 0.09);
+    --app-active-text: #423fa8;
+    --app-accent: #5e5ad6;
+    --app-accent-soft: rgba(94, 90, 214, 0.1);
+    --app-on-accent: #ffffff;
+    /* Recording and error signals. Lighter red on the dark surfaces keeps the same weight. */
+    --app-danger: #e5484d;
+    --app-focus: 0 0 0 2px var(--app-accent);
+    --app-content-width: 1120px;
+    --app-reading-width: 760px;
+    --app-gradient: linear-gradient(135deg, #6d68ea 0%, #8b5cf6 100%);
+    --login-backdrop: radial-gradient(1000px 520px at 50% -10%, rgba(94, 90, 214, 0.16), transparent 65%),
+        radial-gradient(700px 420px at 100% 100%, rgba(139, 92, 246, 0.08), transparent 70%);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --app-bg: #0f1116;
+    --app-sidebar-bg: #0b0d11;
+    --app-surface: #15171e;
+    --app-surface-raised: #1b1e26;
+    --app-surface-sunken: #111318;
+    --app-border: rgba(255, 255, 255, 0.07);
+    --app-border-strong: rgba(255, 255, 255, 0.12);
+    --app-text: #e4e6eb;
+    --app-text-muted: #9aa0ad;
+    --app-text-faint: #868c9b;
+    --app-hover: rgba(255, 255, 255, 0.045);
+    --app-active: rgba(132, 128, 234, 0.14);
+    --app-active-text: #c2c0f6;
+    --app-accent: #8480ea;
+    --app-accent-soft: rgba(132, 128, 234, 0.14);
+    --app-on-accent: #0f1116;
+    --app-danger: #f06a6f;
+    --app-focus: 0 0 0 2px var(--app-accent);
+    --login-backdrop: radial-gradient(1000px 520px at 50% -10%, rgba(132, 128, 234, 0.14), transparent 65%),
+        radial-gradient(700px 420px at 100% 100%, rgba(139, 92, 246, 0.08), transparent 70%);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --mantine-color-body: var(--app-bg);
+    --mantine-color-default-border: var(--app-border-strong);
+}
+
+:root[data-mantine-color-scheme="light"] {
+    --mantine-color-body: var(--app-bg);
+    --mantine-color-default-border: var(--app-border-strong);
+}
+
+html,
+body,
+#root {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--app-bg);
+    color: var(--app-text);
+    font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
+}
+
+::selection {
+    background: rgba(94, 90, 214, 0.22);
+}
+
+:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+    border-radius: var(--mantine-radius-sm);
+}
+
+/* Forced colours (Windows High Contrast) drop box-shadow, so the ring above would vanish. Focus gets a solid system
+   outline there instead. !important is needed because several component rules reset outline with higher specificity. */
+@media (forced-colors: active) {
+    :focus-visible {
+        outline: 2px solid Highlight !important;
+        outline-offset: 2px;
+    }
+}
+
+/* Thin, quiet scrollbars like native pro apps. */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-border-strong) transparent;
+}
+
+/* Cards and papers sit on the surface colour with a hairline border instead of heavy shadows. */
+.mantine-Card-root,
+.mantine-Paper-root[data-with-border] {
+    background: var(--app-surface);
+    border-color: var(--app-border);
+}
+
+.mantine-Modal-content,
+.mantine-Drawer-content,
+.mantine-Menu-dropdown,
+.mantine-Popover-dropdown,
+.mantine-Combobox-dropdown {
+    background: var(--app-surface-raised);
+    border-color: var(--app-border);
+}
+
+.mantine-Modal-header,
+.mantine-Drawer-header {
+    background: var(--app-surface-raised);
+}
+
+.mantine-Tabs-list::before {
+    border-color: var(--app-border) !important;
+}
+
+.mantine-Tabs-tab {
+    font-weight: 550;
+    color: var(--app-text-muted);
+}
+
+.mantine-Tabs-tab[data-active] {
+    color: var(--app-text);
+}
+
+.mantine-Table-th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-muted);
+    text-transform: none;
+}
+
+/* ================================================================ app shell */
+
+.app-shell-main {
+    background: var(--app-bg);
+}
+
+.app-navbar {
+    background: var(--app-sidebar-bg);
+    border-right: 1px solid var(--app-border) !important;
+}
+
+.app-mobile-header {
+    background: color-mix(in srgb, var(--app-bg) 85%, transparent);
+    backdrop-filter: saturate(180%) blur(12px);
+    border-bottom: 1px solid var(--app-border) !important;
+}
+
+.brand-title {
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+}
+
+.workspace-switch {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: var(--mantine-radius-md);
+    transition: background 120ms ease;
+}
+
+.workspace-switch:hover {
+    background: var(--app-hover);
+}
+
+/* Search launcher in the sidebar: looks like an input, behaves like a button. */
+.search-trigger {
+    width: 100%;
+    height: 34px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    color: var(--app-text-faint);
+    box-shadow: var(--mantine-shadow-xs);
+    transition: border-color 120ms ease, color 120ms ease;
+}
+
+.search-trigger:hover {
+    border-color: var(--app-border-strong);
+    color: var(--app-text-muted);
+}
+
+/* ---- sidebar navigation ---- */
+
+.nav-section-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--app-text-faint);
+    padding: 0 10px;
+    margin: 14px 0 4px;
+}
+
+.nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 8px;
+    border-radius: var(--mantine-radius-sm);
+    color: var(--app-text-muted);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.nav-item:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.nav-item[data-active="true"] {
+    background: var(--app-active);
+    color: var(--app-active-text);
+}
+
+.nav-item-icon {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    flex-shrink: 0;
+    color: inherit;
+    opacity: 0.9;
+}
+
+.nav-item-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-count {
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 18px;
+    text-align: center;
+    background: var(--app-accent);
+    color: var(--app-on-accent);
+}
+
+.nav-count.is-quiet {
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+    border: 1px solid var(--app-border);
+    line-height: 16px;
+}
+
+.sidebar-footer {
+    border-top: 1px solid var(--app-border);
+    padding-top: 8px;
+}
+
+/* ---- page tree ---- */
+
+.page-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.tree-row {
+    min-height: 30px;
+    border-radius: var(--mantine-radius-sm);
+    padding-right: 4px;
+    font-size: 13.5px;
+    color: var(--app-text-muted);
+    transition: background 100ms ease;
+}
+
+.tree-row:hover {
+    background: var(--app-hover);
+    color: var(--app-text);
+}
+
+.tree-row.is-active {
+    background: var(--app-active);
+}
+
+.tree-row.is-active .tree-link {
+    color: var(--app-active-text);
+    font-weight: 600;
+}
+
+.tree-link {
+    flex: 1;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+    padding: 4px 2px;
+    display: block;
+}
+
+.tree-spacer {
+    display: inline-block;
+    width: 20px;
+    flex-shrink: 0;
+}
+
+.tree-add {
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.tree-row:hover .tree-add,
+.tree-row:focus-within .tree-add {
+    opacity: 1;
+}
+
+.stale-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mantine-color-orange-6);
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+
+/* ================================================================ primitives (Common.tsx) */
+
+.app-page {
+    width: 100%;
+    max-width: var(--app-content-width);
+    margin: 0 auto;
+    padding: 28px 40px 64px;
+}
+
+.app-page.is-narrow {
+    max-width: 880px;
+}
+
+.app-page.is-wide {
+    max-width: 1360px;
+}
+
+@media (max-width: 768px) {
+    .app-page {
+        padding: 16px 16px 48px;
+    }
+}
+
+.page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+}
+
+.page-header-eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-text-faint);
+    letter-spacing: 0.02em;
+    margin-bottom: 4px;
+}
+
+.page-header-title {
+    margin: 0;
+    font-size: 1.625rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--app-text);
+}
+
+.page-header-description {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--app-text-muted);
+    max-width: 640px;
+}
+
+.surface {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+}
+
+.surface-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.surface-title {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+.surface-body {
+    padding: 18px;
+}
+
+.surface-body.is-flush {
+    padding: 0;
+}
+
+/* Rows inside a surface: hairline separators, hover tint. */
+.list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--app-border);
+    color: inherit;
+    text-decoration: none;
+    transition: background 100ms ease;
+}
+
+.list-row:first-child {
+    border-top: 0;
+}
+
+a.list-row:hover,
+button.list-row:hover,
+.list-row.is-interactive:hover {
+    background: var(--app-hover);
+}
+
+.stat-card {
+    padding: 16px 18px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+a.stat-card:hover {
+    border-color: var(--app-border-strong);
+    box-shadow: var(--mantine-shadow-sm);
+}
+
+.stat-label {
+    font-size: 12.5px;
+    font-weight: 550;
+    color: var(--app-text-muted);
+}
+
+.stat-value {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-hint {
+    font-size: 12px;
+    color: var(--app-text-faint);
+    margin-top: 2px;
+}
+
+.empty-state {
+    padding: 48px 24px;
+    text-align: center;
+}
+
+.empty-state-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 14px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    color: var(--app-accent);
+    background: var(--app-accent-soft);
+    border: 1px solid var(--app-border);
+}
+
+.empty-state.is-bordered {
+    border: 1px dashed var(--app-border-strong);
+    border-radius: var(--mantine-radius-lg);
+    background: var(--app-surface);
+}
+
+/* Interactive card (spaces, diagrams): hairline border that firms up on hover; no bouncing. */
+.card-interactive {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.card-interactive:hover {
+    border-color: var(--app-border-strong);
+    box-shadow: var(--mantine-shadow-md);
+    transform: translateY(-1px);
+}
+
+.meta-dot::before {
+    content: "·";
+    margin: 0 6px;
+    color: var(--app-text-faint);
+}
+
+.kbd-hint {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border-strong);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ search */
+
+/* ================================================================ diff */
+
+.diff-view {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 12.5px;
+    line-height: 1.6;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    overflow: auto;
+    max-height: 520px;
+}
+
+.diff-line {
+    display: flex;
+    min-height: 1.6em;
+    padding: 0 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.diff-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.diff-fold {
+    display: block;
+    width: 100%;
+    padding: 3px 12px;
+    border: 0;
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.diff-fold:hover,
+.diff-fold:focus-visible {
+    color: var(--app-text);
+}
+
+.diff-sign {
+    width: 16px;
+    flex-shrink: 0;
+    user-select: none;
+    opacity: 0.7;
+}
+
+.diff-add {
+    background: var(--mantine-color-green-light);
+    color: var(--mantine-color-green-light-color);
+}
+
+.diff-del {
+    background: var(--mantine-color-red-light);
+    color: var(--mantine-color-red-light-color);
+}
+
+/* ================================================================ page body and editor */
+
+.page-body {
+    min-height: 120px;
+}
+
+/* BlockNote: same typeface as the app (its bundled Inter has no Cyrillic) and a calm reading rhythm. */
+.bn-container,
+.bn-editor,
+.bn-default-styles {
+    font-family: var(--mantine-font-family) !important;
+}
+
+.bn-container[data-color-scheme] {
+    --bn-colors-editor-background: transparent;
+    --bn-colors-editor-text: var(--app-text);
+    --bn-font-family: var(--mantine-font-family);
+    --bn-border-radius-small: 6px;
+    --bn-border-radius-medium: 8px;
+    --bn-border-radius-large: 12px;
+}
+
+/* BlockNote paints its own editor background (dark grey in dark mode); the page surface shows through instead. */
+.bn-container .bn-editor,
+.bn-container[data-color-scheme="dark"] .bn-editor,
+.bn-container[data-color-scheme="light"] .bn-editor {
+    background: transparent !important;
+}
+
+.bn-editor {
+    padding-inline: 0 !important;
+    font-size: 15.5px;
+    line-height: 1.7;
+}
+
+/* Links to studio diagrams in the read-only page: the link is replaced by a card (see BlockEditor.tsx). */
+.studio-embed-link {
+    display: none !important;
+}
+
+.studio-embed-host {
+    margin: 4px 0;
+}
+
+.page-title-input input {
+    font-family: var(--mantine-font-family-headings);
+    font-size: 2.125rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    border: none;
+    padding-left: 0;
+    background: transparent;
+}
+
+/* No :focus override here: the title is borderless, so the global :focus-visible halo (--app-focus) is its only focus cue. */
+
+@media (max-width: 640px) {
+    .page-title-input input {
+        font-size: 1.6rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+
+    .card-interactive:hover {
+        transform: none;
+    }
+}
+
+/* AI entry in the sidebar: a button styled as a nav item, with the AI gradient on its icon. */
+button.nav-item {
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.nav-item-ai .nav-item-icon {
+    color: var(--app-accent);
+}
+
+/* Starred pages in the sidebar: the same gold as the star button. */
+.nav-item-star {
+    color: var(--mantine-color-yellow-6);
+}
+
+/* Not-found page: the shared empty state, centred in the content area with room above it. */
+.not-found {
+    display: flex;
+    justify-content: center;
+    padding-top: clamp(32px, 10vh, 96px);
+}
+
+.not-found .empty-state {
+    max-width: 560px;
+    width: 100%;
+}
+
+/* Keyboard shortcuts modal (ShortcutsModal): two columns, one on phones. */
+.shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 32px;
+}
+
+.shortcuts-column {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+}
+
+.shortcuts-group-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--app-text-faint);
+}
+
+.shortcuts-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.shortcuts-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 34px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--app-border);
+    font-size: 13.5px;
+    color: var(--app-text);
+}
+
+.shortcuts-item:last-child {
+    border-bottom: 0;
+}
+
+.shortcuts-label {
+    min-width: 0;
+}
+
+.shortcuts-combos {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 6px;
+    color: var(--app-text-faint);
+    font-size: 12px;
+}
+
+.shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.shortcut-joiner,
+.shortcuts-or {
+    color: var(--app-text-faint);
+    font-size: 12px;
+}
+
+@media (max-width: 480px) {
+    .shortcuts-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 24px;
+    }
+}
+
+/* Star toggle (FavoriteButton): warm gold when starred, quiet otherwise. The colour eases; the pop is motion (FavoriteButton.tsx). */
+.favorite-button {
+    transition: color 160ms ease-out, background-color 160ms ease-out;
+}
+
+.favorite-button.is-starred {
+    color: var(--mantine-color-yellow-6);
+}
+
+/* ================================================================ page tree: drag and drop (components/tree) */
+
+/* Rows anchor the grip and the drop line. The whole row is the drag handle, so its text is not selectable. */
+.tree-row {
+    position: relative;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* The source row fades while its overlay chip is the thing that moves; the pages below it fade less. */
+.tree-row.is-dragging {
+    opacity: 0.4;
+}
+
+.tree-row.is-in-drag-subtree {
+    opacity: 0.5;
+}
+
+/* The middle half of a row: the dragged page nests under it. */
+.tree-row.is-drop-target {
+    background: var(--app-accent-soft);
+    color: var(--app-active-text);
+}
+
+/* Drop line: 2px accent with a dot at its start, indented to the depth the page would land at. */
+.tree-drop-line {
+    position: absolute;
+    top: -1px;
+    right: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--app-accent);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.tree-drop-line::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--app-accent);
+}
+
+/* Below the row: after it, or as its first child when the row is open. */
+.tree-drop-line.is-after {
+    top: calc(100% - 1px);
+}
+
+/* Under the last root page. */
+.tree-drop-line.is-end {
+    top: 1px;
+}
+
+/*
+ * Keyboard handle and screen-reader target, inside the row just before the "+". Shown on row hover (mouse) or on its own
+ * keyboard focus. It never sits at a negative offset, so the sidebar scroll area cannot clip it.
+ */
+.tree-grip {
+    position: absolute;
+    right: 32px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--app-text-faint);
+    cursor: grab;
+    opacity: 0;
+    transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.tree-grip:hover {
+    background: var(--app-surface);
+    color: var(--app-text-muted);
+}
+
+.tree-grip:focus-visible {
+    outline: none;
+    opacity: 1;
+    box-shadow: var(--app-focus);
+    color: var(--app-text-muted);
+}
+
+.tree-row:hover .tree-grip,
+.tree-row.is-dragging .tree-grip {
+    opacity: 1;
+}
+
+/* Cursor while a drag runs; a target that cannot take the page shows not-allowed. */
+.page-tree[data-dragging] {
+    user-select: none;
+}
+
+.page-tree[data-dragging] * {
+    cursor: grabbing !important;
+}
+
+.page-tree[data-drop="blocked"] * {
+    cursor: not-allowed !important;
+}
+
+/* Chevron turns when a row opens. */
+.tree-chevron {
+    display: inline-flex;
+    transition: transform 160ms ease;
+}
+
+.tree-chevron[data-open="true"] {
+    transform: rotate(90deg);
+}
+
+/* Children of an open row: a column, animated in height by TreeBranch. */
+.tree-children {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+/* Strip under the last root page: a drop here appends to the space root. */
+.tree-end-zone {
+    position: relative;
+    height: 14px;
+}
+
+/* Compact label that follows the pointer during a drag. */
+.tree-drag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 240px;
+    padding: 6px 12px 6px 8px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface-raised);
+    color: var(--app-text);
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: var(--mantine-shadow-lg);
+    pointer-events: none;
+    cursor: grabbing;
+}
+
+.tree-drag-chip svg {
+    flex-shrink: 0;
+    color: var(--app-text-muted);
+}
+
+.tree-drag-chip-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- visually hidden text: read by screen readers, not drawn (labels, headings a design does not show) ---- */
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}

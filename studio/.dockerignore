@@ -1,0 +1,6 @@
+node_modules
+tests
+data/*
+!data/seed.json
+.env
+*.log

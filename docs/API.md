@@ -1,0 +1,92 @@
+# WikiRazom REST API (contract)
+
+All endpoints are under `/api`, JSON in and out. DTO shapes are defined in `server/src/contract.ts`.
+
+**Auth.** Humans: HttpOnly cookie `wrz_session` set by login. Agents: `Authorization: Bearer wrz_...` (same API, scoped by the token).
+**Errors.** Non-2xx responses have body `{ "error": { "code": string, "message": string } }`
+(codes: `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `bad_request` 400).
+Lists return plain JSON arrays. `204` responses have no body.
+
+| Method | Path | Body / query | Returns | Service |
+| --- | --- | --- | --- | --- |
+| GET | /api/health | | `{ok:true}` | — |
+| POST | /api/auth/login | `{email,password}` | `{id,name,email,isAdmin}` + cookie | — |
+| POST | /api/auth/logout | | 204 | — |
+| GET | /api/auth/me | | `{id,name,email,isAdmin,tourSeen}` (agents: no `tourSeen`) or 401 | — |
+| POST | /api/auth/tour | `{seen:true}` | 204; 400 for another body; 403 for agents | — |
+| GET | /api/directory | | `{users,agents,groups}` | directory |
+| GET | /api/spaces | | `SpaceDto[]` | listSpaces |
+| POST | /api/spaces | `{key,name,description?,icon?}` | `SpaceDto` | createSpace |
+| GET | /api/spaces/:idOrKey | | `SpaceDto` | getSpace |
+| PATCH | /api/spaces/:id | `{name?,description?,icon?}` | `SpaceDto` | updateSpace |
+| GET | /api/spaces/:id/tree | | `TreeNode[]` | getTree |
+| GET | /api/spaces/:id/export | | `{path,contentMd}[]` | exportSpace |
+| GET | /api/pages/:id | | `PageDto` | getPage |
+| GET | /api/pages/:id/preview | | `{id,title,spaceId,spaceKey,spaceName,spaceIcon,excerpt,owner,updatedAt}`, excerpt up to 180 characters of plain text | route only (routes/page-preview.ts), same read check as getPage |
+| POST | /api/pages | `{spaceId,parentId?,title,contentMd?,status?,tags?,reviewIntervalDays?,message?}` | `PageDto` | createPage |
+| PATCH | /api/pages/:id | `{baseVersion,title?,contentMd?,status?,tags?,reviewIntervalDays?,ownerId?,message?}` | `PageDto` (409 on stale baseVersion) | updatePage |
+| POST | /api/pages/:id/move | `{parentId,position?}` | `PageDto` | movePage |
+| DELETE | /api/pages/:id | | 204 | deletePage |
+| POST | /api/pages/:id/verify | `{baseVersion}` (the version the reviewer read) | `PageDto` (409 when the page has moved on) | verifyPage |
+| GET | /api/pages/:id/revisions | | `RevisionDto[]` (no bodies) | listRevisions |
+| GET | /api/pages/:id/revisions/:version | | `RevisionDto` (with contentMd) | getRevision |
+| GET | /api/pages/:id/diff | `?from=&to=` | `DiffLine[]` | diff |
+| POST | /api/pages/:id/revisions/:version/restore | | `PageDto` | restoreRevision |
+| GET | /api/pages/:id/comments | | `CommentDto[]` | listComments |
+| POST | /api/pages/:id/comments | `{body}` | `CommentDto` | addComment |
+| PATCH | /api/comments/:id | `{resolved}` | `CommentDto` | resolveComment |
+| GET | /api/pages/:id/attachments | | `AttachmentDto[]` | listAttachments |
+| POST | /api/pages/:id/attachments | multipart/form-data, поле `file` | `AttachmentDto` (201) | uploadAttachment |
+| GET | /api/attachments/:id | | байти файлу (`Content-Type`, `Content-Disposition`, `Content-Length`) | getAttachment |
+| DELETE | /api/attachments/:id | | 204 (м'яке видалення) | deleteAttachment |
+| GET | /api/stale | `?spaceId=&limit=` | `PageDto[]` | listStale |
+| GET | /api/proposals | `?status=&spaceId=&pageId=&mine=1` | `ProposalDto[]` | listProposals |
+| POST | /api/proposals | edit: `{kind:"edit",pageId,baseVersion,title?,contentMd,rationale?}`; create: `{kind:"create",spaceId,parentId?,title,contentMd,rationale?}` | `ProposalDto` | createProposal |
+| GET | /api/proposals/:id | | `ProposalDto` (with diff) | getProposal |
+| POST | /api/proposals/:id/accept | `{note?,force?}` | `ProposalDto` | acceptProposal |
+| POST | /api/proposals/:id/reject | `{note?}` | `ProposalDto` | rejectProposal |
+| POST | /api/proposals/:id/withdraw | | `ProposalDto` | withdrawProposal |
+| GET | /api/search | `?q=&spaceId=&limit=` | `SearchHit[]` | search |
+| GET | /api/grants | `?resourceType=&resourceId=` | `GrantDto[]` | listGrants |
+| POST | /api/grants | `{resourceType,resourceId,principalType,principalId,level}` | `GrantDto` | setGrant |
+| DELETE | /api/grants/:id | | 204 | removeGrant |
+| GET | /api/grants/effective | `?principalType=&principalId=&resourceType=&resourceId=` | `{level}` | effectiveLevel |
+| GET | /api/admin/users | | `UserDto[]` | listUsers |
+| POST | /api/admin/users | `{email,name,password,isAdmin?}` | `UserDto` | createUser |
+| PATCH | /api/admin/users/:id | `{name?,isAdmin?,disabled?,password?}` | `UserDto` | updateUser |
+| GET | /api/admin/groups | | `GroupDto[]` | listGroups |
+| POST | /api/admin/groups | `{name,description?}` | `GroupDto` | createGroup |
+| PUT | /api/admin/groups/:id/members | `{members:[{type,id}],expectedMembers?:[{type,id}]}` | `GroupDto` (409 when the membership changed since `expectedMembers` was loaded) | setGroupMembers |
+| GET | /api/admin/agents | | `AgentDto[]` | listAgents |
+| POST | /api/admin/agents | `{name,description?}` | `AgentDto` | createAgent |
+| PATCH | /api/admin/agents/:id | `{name?,description?,disabled?}` | `AgentDto` | updateAgent |
+| GET | /api/admin/agents/:id/tokens | | `TokenDto[]` | listTokens |
+| POST | /api/admin/agents/:id/tokens | `{name,spaceIds?,pageIds?,maxLevel,tools?,expiresAt?}` | `{token,info}` | createToken |
+| DELETE | /api/admin/tokens/:id | | 204 | revokeToken |
+| GET | /api/admin/audit | `?limit=&before=&actorType=&actorId=&resourceId=` | `AuditDto[]` | listAudit |
+| GET | /api/admin/webhooks | | `WebhookDto[]` (без секрету) | listWebhooks |
+| POST | /api/admin/webhooks | `{url,events,spaceIds?,active?}` | `WebhookDto` + `secret` (201; секрет лише тут) | createWebhook |
+| PATCH | /api/admin/webhooks/:id | `{url?,events?,spaceIds?,active?,rotateSecret?}` | `WebhookDto` (+ `secret`, якщо `rotateSecret`) | updateWebhook |
+| DELETE | /api/admin/webhooks/:id | | 204 | deleteWebhook |
+| POST | /api/admin/webhooks/:id/test | | `{ok,status,error}`: одна підписана тестова доставка без повторів | testWebhook |
+| GET | /api/admin/digest/preview | | `{title,week,text,channels,generatedAt}` | Digest.preview |
+| POST | /api/admin/digest/send | | `{week,sentAt,trigger,results:[{channel,ok,error}]}` | Digest.send |
+
+**Вебхуки.** Події: `page.create`, `page.update`, `page.delete`, `page.verify`, `proposal.create`, `proposal.accept`,
+`proposal.reject`, `comment.add`, `attachment.upload`, `diagram.create`; підписка на точну назву або категорію (`page.*`).
+Кожна доставка: POST з JSON `{event,id,at,actor{type,id,name},resource{type,id},spaceId,detail}` і заголовками
+`X-WikiRazom-Event`, `X-WikiRazom-Delivery`, `X-WikiRazom-Timestamp` (Unix-секунди), `X-WikiRazom-Signature: sha256=HMAC-SHA256(секрет, "<timestamp>.<delivery>.<тіло>")`.
+Повтори мають той самий `X-WikiRazom-Delivery`. Деталі, повтори і обмеження - у README, розділ «Вебхуки».
+
+**Дайджест.** Щотижневий розклад і канали задаються змінними середовища (README, розділ «Щотижневий дайджест»).
+
+**Вкладення.** Файли зберігаються в таблиці `attachments` (байти в БД, тому резервна копія = дамп БД).
+Завантажувати та видаляти може той, хто має рівень `edit` на сторінці (агент - лише з токеном рівня edit);
+читати - `read`. Для сторінки без доступу відповідь 404. Дозволені типи: png, jpeg, gif, webp, pdf, txt, csv,
+docx, xlsx, pptx, zip (SVG заборонено). Вміст має відповідати типу (перевіряються сигнатури файлу). Розмір
+обмежує `MAX_UPLOAD_MB` (типово 20). Зображення (png, jpeg, gif, webp) відкриваються `inline`; PDF і решта типів як завантаження, з
+`Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox`.
+Посилання в Markdown: `![назва](/api/attachments/<id>)`.
+
+MCP endpoint: `POST /mcp` (Streamable HTTP, stateless), `Authorization: Bearer wrz_...`. See `server/src/mcp.ts`.
+MCP tool `list_attachments {pageId}` (read) returns names, types, sizes and URLs; file bytes are never sent over MCP.

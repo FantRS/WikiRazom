@@ -1,0 +1,17 @@
+/*
+ * Home page fixes of review round w13. Loaded after home.css, so these rules win over the same selectors there.
+ */
+
+/*
+ * The group row is a button, and a button takes phrasing content only. Its text blocks are spans now. A span is inline by
+ * default, so each one gets the display its div had: the body stays a column, the meta line a block.
+ */
+.home-feed-toggle .home-feed-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.home-feed-toggle .home-feed-meta {
+    display: block;
+}

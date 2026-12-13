@@ -1,0 +1,152 @@
+/*
+ * Markdown diff (MarkdownDiff) and the changed-block preview (ChangedPreview). @git-diff-view/react takes its colours
+ * from CSS variables on .diff-style-root; they are overridden here, inside .md-diff, with the app tokens.
+ */
+
+:root {
+    --md-diff-add: #e9f8ef;
+    --md-diff-add-num: #d3f0de;
+    --md-diff-add-hi: #bfe9cd;
+    --md-diff-del: #fdeeee;
+    --md-diff-del-num: #f9d9d8;
+    --md-diff-del-hi: #f6c4c2;
+    --md-diff-bar: #2da44e;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+    --md-diff-add: rgba(46, 160, 67, 0.12);
+    --md-diff-add-num: rgba(46, 160, 67, 0.2);
+    --md-diff-add-hi: rgba(46, 160, 67, 0.34);
+    --md-diff-del: rgba(248, 81, 73, 0.12);
+    --md-diff-del-num: rgba(248, 81, 73, 0.2);
+    --md-diff-del-hi: rgba(248, 81, 73, 0.34);
+    --md-diff-bar: #3fb950;
+}
+
+/* ---- frame ---- */
+
+.md-diff-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    min-width: 0;
+}
+
+.md-diff {
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-surface);
+    overflow: hidden;
+}
+
+/* Horizontal scrolling stays inside the diff; the page never scrolls sideways. */
+.md-diff-scroll {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+/* ---- @git-diff-view/react, restyled ---- */
+
+.md-diff .diff-tailwindcss-wrapper[data-theme] {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--app-text);
+    background: var(--app-surface);
+}
+
+.md-diff .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
+    --diff-border--: var(--app-border);
+    --diff-add-content--: var(--md-diff-add);
+    --diff-del-content--: var(--md-diff-del);
+    --diff-add-lineNumber--: var(--md-diff-add-num);
+    --diff-del-lineNumber--: var(--md-diff-del-num);
+    --diff-plain-content--: var(--app-surface);
+    --diff-expand-content--: var(--app-surface-sunken);
+    --diff-plain-lineNumber--: var(--app-surface-sunken);
+    --diff-expand-lineNumber--: var(--app-surface-sunken);
+    --diff-plain-lineNumber-color--: var(--app-text-faint);
+    --diff-expand-lineNumber-color--: var(--app-text-faint);
+    --diff-hunk-content--: var(--app-accent-soft);
+    --diff-hunk-lineNumber--: var(--app-accent-soft);
+    --diff-hunk-lineNumber-hover--: var(--app-accent);
+    --diff-add-content-highlight--: var(--md-diff-add-hi);
+    --diff-del-content-highlight--: var(--md-diff-del-hi);
+    --diff-empty-content--: var(--app-surface-sunken);
+    --diff-hunk-content-color--: var(--app-text-muted);
+}
+
+.md-diff .diff-tailwindcss-wrapper[data-theme] [data-state="diff"],
+.md-diff .diff-tailwindcss-wrapper[data-theme] [data-state="plain"] {
+    color: var(--app-text);
+}
+
+.md-diff .diff-tailwindcss-wrapper[data-theme] .diff-line-num {
+    color: var(--app-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The library rows are <tr class="diff-line">. The global .diff-line (a flex row for the server DiffView) must not
+ * reach them, so the layout properties are reset to the table defaults inside this scope.
+ */
+.md-diff .diff-line {
+    display: revert;
+    min-height: 0;
+    padding: 0;
+    white-space: revert;
+    word-break: revert;
+}
+
+/*
+ * The library sets word-break: break-all as an inline style on every wrapped text cell (not as a class), and an inline
+ * style beats a stylesheet rule, so the override needs !important. Words now wrap whole, and a word longer than the
+ * line still breaks (overflow-wrap). Code lines in the diff are highlighted like prose, so they follow the same rule.
+ */
+.md-diff [style*="word-break: break-all"] {
+    word-break: normal !important;
+    overflow-wrap: anywhere !important;
+}
+
+/* ---- changed-block preview ---- */
+
+.page-body.md-preview {
+    margin-top: 0;
+    padding-left: 16px;
+}
+
+.md-preview .bn-block-content.md-changed {
+    position: relative;
+}
+
+.md-preview .bn-block-content.md-changed::after {
+    content: "";
+    position: absolute;
+    left: -16px;
+    top: 4px;
+    bottom: 4px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--md-diff-bar);
+}
+
+.md-preview-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+.md-preview-legend::before {
+    content: "";
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--md-diff-bar);
+}

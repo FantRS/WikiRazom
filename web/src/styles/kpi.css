@@ -1,0 +1,138 @@
+/* ================================================================ key indicators block (kpi) */
+
+/* The block takes the same 10px rhythm as the other wiki blocks. */
+.page-body .bn-block-content[data-content-type="kpi"] {
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+/* The block has no frame of its own: each card is the frame, so a card does not sit inside a card. The block keeps the shared
+   class for its hover tools, and the tools go under the cards instead of over the corner of the first one. */
+.editor-block.editor-kpi-block {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+.editor-block.editor-kpi-block > .editor-block-tools {
+    position: static;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+
+/* A row of cards: as many columns as fit (two on a phone, four at most on a wide column). One card fills the row. */
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+.kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+}
+
+.kpi-label {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* The figure: a large number with its unit beside it, wrapping onto a new line when the card is narrow. */
+.kpi-figure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    min-width: 0;
+}
+
+.kpi-value {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.kpi-unit {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--app-text-muted);
+}
+
+.kpi-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text-muted);
+}
+
+/* Tones: the palette green and red read on both surfaces; the dark theme uses the lighter steps. */
+.kpi-delta[data-tone="good"] {
+    color: var(--mantine-color-green-7);
+}
+
+.kpi-delta[data-tone="bad"] {
+    color: var(--mantine-color-red-7);
+}
+
+:root[data-mantine-color-scheme="dark"] .kpi-delta[data-tone="good"] {
+    color: var(--mantine-color-green-4);
+}
+
+:root[data-mantine-color-scheme="dark"] .kpi-delta[data-tone="bad"] {
+    color: var(--mantine-color-red-4);
+}
+
+.kpi-caption {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--app-text-faint);
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+    .kpi-value {
+        font-size: 32px;
+    }
+}
+
+/* The editor: one bordered group per indicator, two fields to a row; the note spans the row. */
+.kpi-editor-item {
+    padding: 16px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+.kpi-editor-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.kpi-editor-wide {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+    .kpi-editor-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

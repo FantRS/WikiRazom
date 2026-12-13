@@ -1,0 +1,985 @@
+/*
+ * Feature styles for the home, space, stale and proposal screens. Tokens only (--app-*, Mantine variables);
+ * no hard-coded colours so light and dark themes both stay consistent. Loaded after styles.css, so these rules
+ * may refine the shared primitives.
+ */
+
+/* ================================================================ page header */
+
+.page-header-title {
+    overflow-wrap: anywhere;
+}
+
+.page-header-eyebrow a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.page-header-eyebrow a:hover {
+    color: var(--app-text);
+}
+
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.header-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 0;
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+/* ================================================================ filter bar */
+
+.filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.filter-bar-end {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: auto;
+    flex-wrap: wrap;
+}
+
+.filter-select {
+    width: 240px;
+    max-width: 100%;
+}
+
+/* A wide SegmentedControl scrolls sideways inside the bar instead of pushing the page wider than the screen. */
+.segment-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.segment-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+/* ================================================================ list rows (inside flush Surfaces) */
+
+.list-row-body {
+    flex: 1 1 200px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.list-row-title {
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.35;
+    color: var(--app-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.list-row-sub {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.list-row-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+.list-row-end {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* Key chip: short space keys and identifiers, monospace and quiet. */
+.key-chip {
+    display: inline-block;
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 0.02em;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+/* ================================================================ compact blocks (home, space) */
+
+.home-block-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--app-text);
+}
+
+.home-pad {
+    padding: 14px 18px;
+}
+
+/* Compact rows: 36px in side blocks, 44px in a primary list. The whole row is the link. */
+.list-row.home-row {
+    min-height: 36px;
+    padding: 6px 14px;
+    gap: 10px;
+    transition: background 120ms ease;
+}
+
+.list-row.home-row.is-roomy {
+    min-height: 44px;
+    padding: 8px 18px;
+}
+
+.list-row.home-row:focus-visible,
+.list-row.home-feed-row:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--app-accent);
+}
+
+.home-row-icon {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--app-text-faint);
+}
+
+.home-star {
+    color: var(--mantine-color-yellow-6);
+}
+
+/* The title gives way; the meta never wraps or truncates. */
+.home-row-title {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 13.5px;
+    font-weight: 520;
+    line-height: 1.35;
+    color: var(--app-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.list-row.home-row.is-roomy .home-row-title {
+    font-size: 14px;
+}
+
+.home-row-meta {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-text-faint);
+}
+
+.home-row-end {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.home-row-external {
+    color: var(--app-text-faint);
+    transition: color 120ms ease;
+}
+
+.list-row.home-row:hover .home-row-external {
+    color: var(--app-text-muted);
+}
+
+.home-draft {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+/* Side blocks are narrow: the author and date drop to a second line under the title (aligned past the icon),
+   so long titles keep their room instead of ending in "…". */
+.page-split-side .list-row.home-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+
+.page-split-side .list-row.home-row .home-row-meta {
+    flex-basis: 100%;
+    min-width: 0;
+    padding-left: 30px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-count-chip {
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 999px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--app-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.home-meta-danger {
+    color: var(--mantine-color-red-6);
+}
+
+.home-meta-warn {
+    color: var(--mantine-color-orange-6);
+}
+
+.home-skel-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.home-quiet {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 18px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--app-text-muted);
+}
+
+.home-quiet-icon {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-faint);
+}
+
+/* One-row empty state inside a block: text on the left, one action on the right. */
+.home-empty-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-height: 52px;
+    padding: 10px 18px;
+}
+
+.home-empty-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.home-empty-row-title {
+    font-size: 13.5px;
+    font-weight: 550;
+    color: var(--app-text);
+}
+
+.home-empty-row-hint {
+    font-size: 12px;
+    color: var(--app-text-faint);
+}
+
+/* ================================================================ home: stats */
+
+.home-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.home-stat {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 64px;
+    min-width: 0;
+    padding: 0 14px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+a.home-stat.is-link:hover {
+    border-color: var(--app-border-strong);
+    background: var(--app-hover);
+}
+
+a.home-stat.is-link:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.home-stat-icon {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+.home-stat-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.home-stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.home-stat-label {
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--app-text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ================================================================ home: layout */
+
+/* Two columns, 2fr / 1fr, 24px gap. Each column is a flex stack so blocks keep their own heights. */
+.home-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.home-main,
+.home-side {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+}
+
+.home-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+    margin-bottom: 12px;
+}
+
+.home-section-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+}
+
+/* Feed: a day heading per group, rows underneath. */
+.home-feed-group + .home-feed-group {
+    border-top: 1px solid var(--app-border);
+}
+
+.home-day {
+    margin: 0;
+    padding: 10px 18px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--app-text-faint);
+}
+
+.home-day + .list-row {
+    border-top: 0;
+}
+
+.home-feed-more {
+    display: flex;
+    justify-content: flex-start;
+    padding: 6px 8px 8px;
+    border-top: 1px solid var(--app-border);
+}
+
+.list-row.home-feed-row {
+    transition: background 120ms ease;
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: 12px 18px;
+}
+
+.home-feed-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.home-feed-title {
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.35;
+    color: var(--app-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.home-feed-excerpt {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The meta line wraps: on a phone the time moves to the next line instead of being cut off. The space pill stays whole. */
+.home-feed-meta {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--app-text-faint);
+    white-space: normal;
+    min-width: 0;
+}
+
+/* The time ("9 днів тому") moves to the next line as one piece, never split between the number and the word. */
+.home-feed-meta > .meta-dot:last-child {
+    white-space: nowrap;
+}
+
+/* ================================================================ home: continue reading */
+
+/* Four cards in one row on wide screens; a snapping scroll strip on phones (see the 640px query). */
+.home-continue-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.card-interactive.home-continue-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 14px;
+    border-radius: var(--mantine-radius-lg);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.card-interactive.home-continue-card:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+}
+
+.home-continue-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.home-continue-space {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--app-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The title takes the free height, so the meta line of every card sits on the same baseline. */
+.home-continue-title {
+    display: -webkit-box;
+    flex: 1 1 auto;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.35;
+    color: var(--app-text);
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.home-continue-meta {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+.home-continue-skel {
+    min-width: 0;
+}
+
+/* ================================================================ home: empty states inside blocks */
+
+/* The continue row has no surface around it, so its one-line state sits flush with the heading. */
+.home-block--continue .home-quiet {
+    padding: 0;
+}
+
+/* ================================================================ home: my review list */
+
+/* Side rows are narrow: the due line drops under the title, aligned past the icon. */
+.home-block--stale .list-row.home-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+
+.home-block--stale .home-row-meta {
+    flex-basis: 100%;
+    padding-left: 30px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ================================================================ home: feed (space badge, grouped changes) */
+
+/* The space of a change, as a small badge in the meta line. */
+.home-feed-space {
+    display: inline-block;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: 1px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-sunken);
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 16px;
+    color: var(--app-text-muted);
+}
+
+/* A group is a button that looks like a feed row: the browser frame is reset, the row keeps its layout and hover. */
+.home-feed-group-entry {
+    border-top: 1px solid var(--app-border);
+}
+
+.home-feed-group-entry:first-child {
+    border-top: 0;
+}
+
+button.list-row.home-feed-toggle {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+/* The group title names the count and the space, so it may take two lines instead of ending in "…". */
+.home-feed-toggle .home-feed-title {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.home-feed-chevron {
+    flex-shrink: 0;
+    color: var(--app-text-faint);
+    transition: transform 160ms ease;
+}
+
+.home-feed-chevron.is-open {
+    transform: rotate(180deg);
+}
+
+/* The pages of an expanded group, indented to the title's left edge (18 px gutter + 28 px avatar + 12 px gap). */
+.home-feed-sublist {
+    margin: 0;
+    padding: 0 18px 10px 58px;
+    list-style: none;
+}
+
+.home-feed-subrow {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+    padding: 6px 0;
+    color: var(--app-text);
+    text-decoration: none;
+}
+
+.home-feed-subrow:hover .home-feed-subtitle {
+    text-decoration: underline;
+}
+
+.home-feed-subrow:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus);
+    border-radius: 6px;
+}
+
+.home-feed-subtitle {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 520;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.home-feed-subtime {
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+/* ================================================================ space page */
+
+.space-meta {
+    margin-top: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--app-text-faint);
+}
+
+/* Two columns for the space: pages on the left, recent changes and diagrams on the right. */
+.page-split {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.page-split-main,
+.page-split-side {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+}
+
+/* ================================================================ diagram card (also used by the editor embed) */
+
+.diagram-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 16px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--mantine-radius-lg);
+}
+
+.diagram-card-icon {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--mantine-color-brand-light);
+    color: var(--mantine-color-brand-light-color);
+}
+
+.diagram-card-title {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--app-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagram-card-desc {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--app-text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ================================================================ proposals and diff */
+
+/* Diff: line numbers in two gutters, coloured edge bar on changed lines. Shared classes come from styles.css. */
+.diff-view {
+    padding: 4px 0;
+    font-size: 12.5px;
+}
+
+.diff-view .diff-line {
+    align-items: stretch;
+    padding: 0 12px 0 0;
+}
+
+.diff-view .diff-gutter {
+    flex: 0 0 44px;
+    padding: 0 8px 0 0;
+    text-align: right;
+    color: var(--app-text-faint);
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.diff-view .diff-sign {
+    flex: 0 0 22px;
+    width: 22px;
+    text-align: center;
+    font-weight: 600;
+    opacity: 1;
+}
+
+.diff-view .diff-text {
+    padding-left: 2px;
+}
+
+.diff-view .diff-add {
+    box-shadow: inset 2px 0 0 var(--mantine-color-green-6);
+}
+
+.diff-view .diff-del {
+    box-shadow: inset 2px 0 0 var(--mantine-color-red-6);
+}
+
+.diff-view .diff-fold {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px 4px 56px;
+    border-top: 1px dashed var(--app-border);
+    border-bottom: 1px dashed var(--app-border);
+    margin: 2px 0;
+}
+
+/* ================================================================ mobile */
+
+@media (max-width: 900px) {
+    .home-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* Single column. The side blocks dissolve into the grid so their order can be set. */
+    .home-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .home-main,
+    .home-side {
+        display: contents;
+    }
+
+    .home-block--continue {
+        order: 1;
+    }
+
+    .home-block--drafts {
+        order: 2;
+    }
+
+    .home-block--feed {
+        order: 3;
+    }
+
+    .home-block--favorites {
+        order: 4;
+    }
+
+    .home-block--stale {
+        order: 5;
+    }
+
+    .home-block--proposals {
+        order: 6;
+    }
+
+    .page-split {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    /* Phones: the four counters form a 2x2 grid of compact tiles. A hidden-scrollbar strip left two of them off screen. */
+    .home-stats {
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .home-stat {
+        height: 64px;
+        gap: 8px;
+        padding: 0 12px;
+    }
+
+    .home-stat-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+    }
+
+    .home-stat-value {
+        font-size: 16px;
+    }
+
+    .list-row {
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 14px;
+    }
+
+    .list-row-end {
+        flex-shrink: 1;
+    }
+
+    .list-row.home-row {
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 6px 12px;
+    }
+
+    .list-row.home-row.is-roomy {
+        padding: 8px 14px;
+    }
+
+    /* The avatar and the text stay side by side; the list-row wrap of the phone rule would drop the text under the avatar. */
+    .list-row.home-feed-row {
+        flex-wrap: nowrap;
+        padding: 12px 14px;
+    }
+
+    /* On phones the greeting keeps the full width and the admin's button drops under it. */
+    .home-head > .page-header > :last-child {
+        flex-basis: 100%;
+    }
+
+    /* "Продовжити читання" becomes a snapping strip of cards that runs edge to edge inside the 16px gutter. */
+    .home-continue-row {
+        display: flex;
+        gap: 12px;
+        margin: 0 -16px;
+        padding: 2px 16px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: 16px;
+        scrollbar-width: none;
+    }
+
+    .home-continue-row::-webkit-scrollbar {
+        display: none;
+    }
+
+    .card-interactive.home-continue-card,
+    .home-continue-skel {
+        flex: 0 0 200px;
+        scroll-snap-align: start;
+    }
+
+    /* Indent of the expanded pages: 14 px gutter + 28 px avatar + 12 px gap. */
+    .home-feed-sublist {
+        padding-left: 54px;
+    }
+
+    .home-day {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+
+    .home-quiet {
+        padding: 14px;
+    }
+
+    .home-empty-row {
+        padding: 10px 14px;
+    }
+
+    .filter-select {
+        width: 100%;
+    }
+
+    .filter-bar-end {
+        margin-left: 0;
+    }
+
+    .diff-view .diff-gutter {
+        display: none;
+    }
+
+    .diff-view .diff-line {
+        padding-right: 10px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .list-row.home-row,
+    .home-row-external,
+    .home-stat,
+    .card-interactive.home-continue-card,
+    .home-feed-chevron {
+        transition: none;
+    }
+}
