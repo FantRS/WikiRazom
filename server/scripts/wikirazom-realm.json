@@ -1,0 +1,8 @@
+{
+  "realm":"wikirazom", "enabled":true, "sslRequired":"external", "registrationAllowed":true,
+  "loginWithEmailAllowed":true, "bruteForceProtected":true,
+  "clients":[{"clientId":"wiki-desktop","enabled":true,"protocol":"openid-connect","publicClient":true,
+    "standardFlowEnabled":true,"directAccessGrantsEnabled":false,
+    "redirectUris":["http://127.0.0.1:3426/api/identity/callback","http://127.0.0.1:3427/api/identity/callback"],
+    "attributes":{"pkce.code.challenge.method":"S256"}}]
+}

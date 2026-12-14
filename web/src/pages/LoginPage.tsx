@@ -1,3 +1,4 @@
+import { IdentityButton } from "../components/IdentityButton";
 import { useEffect, useRef, useState, type AnimationEvent, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Button, Center, Loader, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
@@ -199,6 +200,7 @@ export function LoginPage() {
                                     </Button>
                                 </Stack>
                             </form>
+                            {!setup && <IdentityButton />}
                         </Stack>
                     </Paper>
                 </div>

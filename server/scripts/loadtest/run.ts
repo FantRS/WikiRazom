@@ -14,6 +14,9 @@ import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import pg from "pg";
 import { type Db, openDb } from "../../src/db.js";
+import { startSemantic } from "../../src/semantic.js";
+import { settingsFor } from "../../src/settings/index.js";
+import { createStudio } from "../../src/studio.js";
 import { buildApp } from "../../src/http.js";
 import { setMarkdownPool } from "../../src/markdown.js";
 import { setTextPool } from "../../src/text-ops.js";
@@ -514,6 +517,7 @@ async function main(): Promise<number> {
         await admin.end();
         const ext = new pg.Client({ connectionString: dbUrl });
         await ext.connect();
+        console.log("PostgreSQL", (await ext.query("SHOW server_version")).rows[0].server_version);
         await ext.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
         await ext.end();
 
@@ -550,7 +554,10 @@ async function main(): Promise<number> {
         const textPool = textPoolFromEnv();
         setTextPool(textPool);
         cleanup.push(() => void textPool?.close());
-        const app = await buildApp({ db, logger: false });
+        const studio = await createStudio({ db, postgresUrl: dbUrl, dataDir: join(scratch, "studio") });
+        cleanup.push(() => void studio.close());
+        const closeSemantic = startSemantic(db);
+        const app = await buildApp({ db, studio, logger: false });
         cleanup.push(() => void app.close());
         await app.listen({ host: "127.0.0.1", port: 0 });
         const addr = app.server.address();
@@ -564,7 +571,11 @@ async function main(): Promise<number> {
         const el = monitorEventLoopDelay({ resolution: 10 });
         const env: Env = { baseUrl, fixture, meter, el, mon, pgUrl: dbUrl };
         await run(env);
+        closeSemantic();
+        settingsFor(db).close();
+        settingsFor(raw).close();
         await app.close();
+        await studio.close();
         await markdownPool?.close();
         await textPool?.close();
         await raw.close();
@@ -598,7 +609,7 @@ async function main(): Promise<number> {
 
 main().then(
     (code) => {
-        process.exitCode = code;
+        process.exit(code);
     },
     (err: unknown) => {
         if (err instanceof UsageError) {

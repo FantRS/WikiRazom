@@ -14,7 +14,7 @@ const CLAUDE_AGENT_DOCS = SELF ? "" : `# Студія схем у claude.ai: і�
 function settingsTabs(){
   if(SELF){
     const t = [["profile", "Профіль"]];
-    // користувачі й токени — у WikiRazom (вкладки «Користувачі» й «API-токени» прибрано)
+    if(!WIKI && ST.me && ST.me.role === "admin") t.push(["users","Користувачі"],["tokens","API-токени"]);
     if(ST.me && ST.me.role === "admin") t.push(["backup", "Резервні копії"], ["digest", "Щотижневий дайджест"], ["integr", "Інтеграції"], ["audit", "Журнал дій"], ["data", "Імпорт і відновлення"]);
     t.push(["agents", "Для агентів"]);
     return t;

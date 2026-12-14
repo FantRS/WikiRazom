@@ -2,6 +2,14 @@
 const ROLE_NAMES = {admin:"Адміністратор", editor:"Редактор", viewer:"Глядач"};
 const fmtWhen = t => t ? fmtDate(t) : "—";
 Object.assign(SETTINGS_TABS, {
+  async users(pane) {
+    const {users} = await api("GET","admin/users");
+    pane.innerHTML = "<h3>Користувачі</h3>" + users.map(u=>`<p>${esc(u.name || u.login)} · ${esc(u.role)}</p>`).join("");
+  },
+  async tokens(pane) {
+    const {tokens} = await api("GET","admin/tokens");
+    pane.innerHTML = "<h3>API-токени</h3>" + (tokens.length ? tokens.map(t=>`<p>${esc(t.name)} · ${esc(t.scope)}</p>`).join("") : "<p>Токенів ще немає</p>");
+  },
   async profile(pane){
     pane.innerHTML = `<h3>Профіль</h3><div class="form">
       <div class="hint">Ім'я: <b>${esc(ST.me.name)}</b> · логін: <b>${esc(ST.me.login || "")}</b> · роль: <b>${esc(ROLE_NAMES[ST.me.role] || ST.me.role)}</b></div></div>

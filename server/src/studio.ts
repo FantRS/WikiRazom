@@ -11,6 +11,7 @@
  *  - a project in an archived space grants nothing to anyone, workspace admins included (permissions.ts rule 0);
  *  - studio logins, setup, SSO, users and tokens are disabled: they are managed in the wiki.
  */
+import { scanFile } from "./scanner.js";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -177,14 +178,16 @@ export function projectLinkReader(db: Pick<Db, "query">) {
     };
 }
 
-export async function createStudio(opts: { db: Db; dataDir: string; publicUrl?: string; log?: Pick<Console, "log" | "error"> }): Promise<StudioBridge> {
+export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir: string; publicUrl?: string; log?: Pick<Console, "log" | "error"> }): Promise<StudioBridge> {
     const { db } = opts;
     const readLinks = projectLinkReader(db);
     mkdirSync(opts.dataDir, { recursive: true });
     const { createApp } = require(STUDIO_ROOT + "app.js");
     const { projectOf, SEG } = require(STUDIO_ROOT + "lib/util.js");
     const env = { ...process.env, PUBLIC_URL: trimTrailingSlashes(opts.publicUrl ?? "") + STUDIO_PREFIX, STUDIO_PASSWORD: "", API_TOKENS: "", OIDC_CLIENT_ID: "" };
-    const studio = createApp({ wikiManaged: true, dataDir: opts.dataDir, env, log: opts.log ?? console });
+    const needsImport = opts.postgresUrl && !(await db.one("SELECT to_regclass('public.studio_state') AS existing"))?.existing;
+    const store = opts.postgresUrl ? new (require(STUDIO_ROOT + "lib/pg-store.js").PgStore)(opts.dataDir, opts.postgresUrl, needsImport) : undefined;
+    const studio = createApp({ scanFile, store, wikiManaged: true, dataDir: opts.dataDir, env, log: opts.log ?? console });
     const auth = studio.auth;
     const handler = studio.server.listeners("request")[0] as (req: IncomingMessage, res: ServerResponse) => void;
 
@@ -378,7 +381,7 @@ export async function createStudio(opts: { db: Db; dataDir: string; publicUrl?: 
     });
 
     async function createProject(spaceId: string, input: { name: string; desc?: string; text?: string }, createdBy: string | null): Promise<{ id: string }> {
-        const [status, out] = await studio.mcp.handle(system(), {
+        const [status, out] = await studio.mcp.handle({ ...system(), wikiLink: { spaceId, createdBy } }, {
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
@@ -388,7 +391,7 @@ export async function createStudio(opts: { db: Db; dataDir: string; publicUrl?: 
         const text: string = result?.content?.[0]?.text ?? "";
         if (status !== 200 || result?.isError) throw new Error("Студія не створила схему: " + text);
         const id = JSON.parse(text).id as string;
-        await db.query("INSERT INTO studio_projects (project_id, space_id, created_by) VALUES ($1, $2, $3)", [id, spaceId, createdBy]);
+        if (!store) await db.query("INSERT INTO studio_projects (project_id, space_id, created_by) VALUES ($1, $2, $3)", [id, spaceId, createdBy]);
         return { id };
     }
 

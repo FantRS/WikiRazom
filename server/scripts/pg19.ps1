@@ -11,9 +11,9 @@ $env:HOST = '127.0.0.1'
 $env:PORT = '3426'
 $env:PUBLIC_URL = 'http://127.0.0.1:3426'
 $env:WIKIRAZOM_LOCAL_SETUP = 'postgres-local'
-$env:STUDIO_DATA_DIR = "$PWD\data\pg19\studio"
+$env:STUDIO_DATA_DIR = "$PWD\data\pg19\studio-pg"
 $env:PGLITE_DIR = "$PWD\data\pg19\unused"
-$env:STORE = 'sqlite'
+$env:STORE = 'postgres'
 $env:OPENAI_API_KEY = ''
 $env:ANTHROPIC_API_KEY = ''
 $env:NODE_ENV = 'development'
@@ -34,6 +34,10 @@ if ($started) {
     if ($LASTEXITCODE) { exit 1 }
 }
 if ($Action -eq 'start') {
+    $env:WIKI_IDENTITY = '1'
+    $env:WIKI_SCAN = 'defender'
+    $env:WIKI_SEMANTIC = '1'
+    $env:WIKI_VECTOR_KEY = (Import-Clixml "$root\vector.xml").GetNetworkCredential().Password
     node --import tsx scripts/launch.ts
     exit $LASTEXITCODE
 }

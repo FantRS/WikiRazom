@@ -35,8 +35,10 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
-import { readTar, type TarEntry, writeTar } from "./tar.js";
+import { pipeline } from "node:stream/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { gunzipSync, createGzip } from "node:zlib";
+import { readTar, type TarEntry, tarHeader } from "./tar.js";
 import { PID_FILE, isProcessAlive, readPidFile } from "../src/stop-channel.js";
 
 export type Target = { kind: "pglite"; dir: string } | { kind: "postgres"; url: string };
@@ -122,14 +124,36 @@ function damaged(detail: string): Error {
 
 /* ---------- backup ---------- */
 
+type BackupPart = TarEntry | { name: string; path: string };
+
+// Потокова передача дампа і вкладень без одночасного утримання tar та gzip в оперативній пам’яті.
+async function* archiveParts(entries: BackupPart[]) {
+    for (const entry of entries) {
+        const size = "data" in entry ? entry.data.length : statSync(entry.path).size;
+        yield tarHeader(entry.name, size);
+        if ("data" in entry) yield entry.data;
+        else {
+            let written = 0;
+            for await (const chunk of createReadStream(entry.path)) {
+                written += chunk.length;
+                yield chunk;
+            }
+            if (written !== size) throw new Error("Файл змінився під час копіювання: " + entry.name);
+        }
+        if (size % 512) yield Buffer.alloc(512 - size % 512);
+    }
+    yield Buffer.alloc(1024);
+}
+
 export async function backup(opts: { target: Target; out: string; pgBin?: string; studioDir?: string | null }): Promise<BackupResult> {
     const out = resolve(opts.out);
     mkdirSync(dirname(out), { recursive: true });
     // The new archive is written beside the final path and renamed only after success, so a failed run
     // never touches an existing backup at `out` (it may be the only good copy).
     const tmp = `${out}.${process.pid}.${Date.now()}.partial`;
+    const dumpFile = `${tmp}.dump`;
     try {
-        const entries: TarEntry[] = [];
+        const entries: BackupPart[] = [];
         let dbFormat: DbFormat;
         if (opts.target.kind === "pglite") {
             const dir = resolve(opts.target.dir);
@@ -143,13 +167,8 @@ export async function backup(opts: { target: Target; out: string; pgBin?: string
             dbFormat = "pglite-tar.gz";
         } else {
             const bin = findPgBin("pg_dump", opts.pgBin);
-            const dumpFile = `${tmp}.dump`;
-            try {
-                await run(bin, ["--format=custom", "--no-owner", "--no-acl", "--file", dumpFile, "--dbname", opts.target.url]);
-                entries.push({ name: "db/wikirazom.dump", data: readFileSync(dumpFile) });
-            } finally {
-                rmSync(dumpFile, { force: true });
-            }
+            await run(bin, ["--format=custom", "--no-owner", "--no-acl", "--file", dumpFile, "--dbname", opts.target.url]);
+            entries.push({ name: "db/wikirazom.dump", path: dumpFile });
             dbFormat = "pg-custom";
         }
 
@@ -164,8 +183,7 @@ export async function backup(opts: { target: Target; out: string; pgBin?: string
         };
         entries.unshift({ name: MANIFEST, data: Buffer.from(JSON.stringify(manifest, null, 2), "utf8") });
 
-        const archive = gzipSync(writeTar(entries), { level: 9 });
-        writeFileSync(tmp, archive);
+        await pipeline(archiveParts(entries), createGzip({ level: 6 }), createWriteStream(tmp, { flags: "wx" }));
         renameSync(tmp, out);
         return {
             path: out,
@@ -177,6 +195,8 @@ export async function backup(opts: { target: Target; out: string; pgBin?: string
     } catch (err) {
         if (existsSync(tmp)) unlinkSync(tmp);
         throw err;
+    } finally {
+        rmSync(dumpFile, { force: true });
     }
 }
 
@@ -189,8 +209,8 @@ function isRegularFile(path: string): boolean {
 }
 
 /** Studio part of a backup: see the list in the file header. */
-async function collectStudio(dir: string): Promise<{ entries: TarEntry[]; files: number }> {
-    const entries: TarEntry[] = [];
+async function collectStudio(dir: string): Promise<{ entries: BackupPart[]; files: number }> {
+    const entries: BackupPart[] = [];
     let files = 0;
     if (existsSync(join(dir, "db.json")) || existsSync(join(dir, "journal.ndjson"))) {
         throw new Error("Studio містить JSON-сховище. Архів v2 підтримує лише SQLite. Спершу перевірте перенесення схем у SQLite.");
@@ -204,7 +224,7 @@ async function collectStudio(dir: string): Promise<{ entries: TarEntry[]; files:
     const attachments = join(dir, "files");
     if (existsSync(attachments)) {
         for (const rel of walkFiles(attachments)) {
-            entries.push({ name: "studio/files/" + rel.split(sep).join("/"), data: readFileSync(join(attachments, rel)) });
+            entries.push({ name: "studio/files/" + rel.split(sep).join("/"), path: join(attachments, rel) });
             files++;
         }
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject, type Ref } from "react";
+import { useCallback, useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject, type Ref } from "react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { syntaxHighlighter } from "@blocknote/code-block";
 import { createPortal } from "react-dom";
@@ -65,6 +65,7 @@ export interface BlockEditorProps {
     spaceId?: string;
     /** Version the local draft is stored against. Undefined: no draft is saved. */
     baseVersion?: number;
+    submittingRef?: RefObject<boolean>;
     /**
      * The page title. A leading level-1 heading with this text is not shown, because the page header (reading) or the
      * title field (editing) already shows it. It is put back in front of the Markdown on save, so the stored content
@@ -90,6 +91,7 @@ export function BlockEditor({
     onReady,
     spaceId,
     baseVersion,
+    submittingRef,
     omitLeadingTitle,
     diagrams,
     pageTitle,
@@ -191,7 +193,12 @@ export function BlockEditor({
         dirtyRef.current = true;
     }, [pageTitle]);
 
-    // Local draft: saved every few seconds while something changed, so a reload does not lose the work.
+    // Під час зміни маршруту редактор ще доступний у фазі layout. Збережену сторінку не відновлюємо як чернетку.
+    const flushOnExit = useRef<(() => void) | null>(null);
+    useLayoutEffect(() => () => {
+        if (!submittingRef?.current) flushOnExit.current?.();
+    }, [submittingRef]);
+
     useEffect(() => {
         if (!editable || !pageId || !userId || baseVersion === undefined) return;
         const saveDraft = () => {
@@ -218,11 +225,13 @@ export function BlockEditor({
             // A refused write stays pending: the next tick tries again, and the status line says the draft is not kept.
             setDraftFailed(!saved);
         };
+        flushOnExit.current = saveDraft;
         const onHidden = () => { if (document.visibilityState === "hidden") saveDraft(); };
         const timer = window.setInterval(saveDraft, DRAFT_INTERVAL_MS);
         window.addEventListener("pagehide", saveDraft);
         document.addEventListener("visibilitychange", onHidden);
         return () => {
+            flushOnExit.current = null;
             window.clearInterval(timer);
             window.removeEventListener("pagehide", saveDraft);
             document.removeEventListener("visibilitychange", onHidden);

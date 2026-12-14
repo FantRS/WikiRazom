@@ -39,6 +39,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
     const [textVersion, setTextVersion] = useState(page.version);
     const [editorReady, setEditorReady] = useState(false);
     const markEditorReady = useCallback(() => setEditorReady(true), []);
+    const submitting = useRef(false);
     const editorRef = useRef<RichEditorHandle>(null);
     const isProposal = mode === "propose";
     // A found draft must be restored or discarded first: saving over it would remove it without the user seeing it.
@@ -57,8 +58,10 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
             savedAt: new Date().toISOString(),
             baseVersion: textVersion,
         });
+        submitting.current = true;
         void onSubmit({ ...values, baseVersion: textVersion }).then((saved) => {
             if (saved) clearDraft(userId, page.id);
+            else submitting.current = false;
         });
     };
 
@@ -150,6 +153,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                 <Box className="page-body">
                     <RichEditor
                         ref={editorRef}
+                        submittingRef={submitting}
                         markdown={contentMd}
                         editable
                         pageId={page.id}

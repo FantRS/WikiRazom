@@ -34,25 +34,30 @@ function writeOctal(buf: Buffer, offset: number, length: number, value: number):
     buf.write(digits + "\0", offset, length, "ascii");
 }
 
+export function tarHeader(file: string, size: number): Buffer {
+    const { name, prefix } = splitName(file);
+    const header = Buffer.alloc(BLOCK, 0);
+    writeString(header, 0, 100, name);
+    writeOctal(header, 100, 8, 0o644);
+    writeOctal(header, 108, 8, 0);
+    writeOctal(header, 116, 8, 0);
+    writeOctal(header, 124, 12, size);
+    writeOctal(header, 136, 12, Math.floor(Date.now() / 1000));
+    header.fill(0x20, 148, 156); // checksum field counts as spaces while summing
+    header.write("0", 156, 1, "ascii"); // regular file
+    header.write("ustar\0", 257, 6, "ascii");
+    header.write("00", 263, 2, "ascii");
+    writeString(header, 345, 155, prefix);
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
+    return header;
+}
+
 export function writeTar(entries: TarEntry[]): Buffer {
     const chunks: Buffer[] = [];
     for (const entry of entries) {
-        const { name, prefix } = splitName(entry.name);
-        const header = Buffer.alloc(BLOCK, 0);
-        writeString(header, 0, 100, name);
-        writeOctal(header, 100, 8, 0o644);
-        writeOctal(header, 108, 8, 0);
-        writeOctal(header, 116, 8, 0);
-        writeOctal(header, 124, 12, entry.data.length);
-        writeOctal(header, 136, 12, Math.floor(Date.now() / 1000));
-        header.fill(0x20, 148, 156); // checksum field counts as spaces while summing
-        header.write("0", 156, 1, "ascii"); // regular file
-        header.write("ustar\0", 257, 6, "ascii");
-        header.write("00", 263, 2, "ascii");
-        writeString(header, 345, 155, prefix);
-        let sum = 0;
-        for (const byte of header) sum += byte;
-        header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
+        const header = tarHeader(entry.name, entry.data.length);
         chunks.push(header, entry.data);
         const pad = (BLOCK - (entry.data.length % BLOCK)) % BLOCK;
         if (pad) chunks.push(Buffer.alloc(pad, 0));

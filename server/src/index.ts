@@ -1,3 +1,4 @@
+import { startSemantic } from "./semantic.js";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { openDb } from "./db.js";
@@ -65,12 +66,13 @@ async function main(): Promise<void> {
     // kept: the watcher below acts on it once the server is up.
     if (removeStaleShutdownRequest(dataDir)) console.log("Видалено застарілий запит на зупинку");
     const db = await openDb();
+    const closeSemantic = startSemantic(db);
     // The store comes before the studio: the studio takes its public address from general.publicUrl (database, then the
     // PUBLIC_URL variable). The studio reads that address once, so a change in the admin page applies after a restart.
     const settings = await createSettingsStore(db);
     const studioDir = process.env.STUDIO_DATA_DIR ?? "./data/studio";
     const publicUrl = settings.get("general.publicUrl") || `http://localhost:${PORT}`;
-    const studio = process.env.STUDIO === "off" ? undefined : await createStudio({ db, dataDir: studioDir, publicUrl });
+    const studio = process.env.STUDIO === "off" ? undefined : await createStudio({ db, postgresUrl: process.env.DATABASE_URL || undefined, dataDir: studioDir, publicUrl });
     // Digest settings are validated here: a half-filled channel stops the start instead of failing silently later.
     const digestSettings = digestFromEnv(process.env);
     const digest = new Digest(db, digestSettings.config);
@@ -111,6 +113,7 @@ async function main(): Promise<void> {
         }, SHUTDOWN_DRAIN_MS + 5_000);
         hardStop.unref();
         try {
+            closeSemantic();
             dispatcher.stop();
             scheduler.stop();
             // Open studio change streams and agent long polls (up to 25 s each) are requests too: they end now, so the drain

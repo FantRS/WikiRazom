@@ -1,3 +1,4 @@
+import { IdentityButton } from "./IdentityButton";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -332,6 +333,7 @@ function UserMenu() {
             </Menu.Target>
             <Menu.Dropdown>
                 <Menu.Label>{me.email}</Menu.Label>
+                <IdentityButton link />
                 <Menu.Item
                     leftSection={isDark ? <IconSun size={16} /> : <IconMoon size={16} />}
                     onClick={() => setColorScheme(isDark ? "light" : "dark")}

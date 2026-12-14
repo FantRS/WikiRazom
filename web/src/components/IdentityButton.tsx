@@ -1,0 +1,28 @@
+import { useEffect, useState } from "react";
+import { Alert, Button, Menu } from "@mantine/core";
+
+export function IdentityButton({link=false}:{link?:boolean}) {
+    const [status,setStatus]=useState({enabled:false,linked:false});
+    const [busy,setBusy]=useState(false);
+    const [failed,setFailed]=useState(false);
+    const error=new URLSearchParams(location.search).get("identity");
+    useEffect(()=>{
+        fetch("/api/identity/status",{cache:"no-store"}).then(r=>r.json()).then(setStatus).catch(()=>{});
+    },[]);
+    if(!status.enabled) return null;
+    const start=async()=>{
+        setBusy(true);
+        try {
+            const res=await fetch("/api/identity/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({link})});
+            if(!res.ok) throw Error();
+            window.location.assign((await res.json()).url);
+        } catch { setFailed(true); setBusy(false); }
+    };
+    if(link) return <Menu.Item closeMenuOnClick={false} disabled={status.linked || busy} onClick={start}>
+        {status.linked ? "Keycloak підключено" : failed ? "Keycloak недоступний" : "Підключити Keycloak"}
+    </Menu.Item>;
+    return <>
+        <Button variant="default" fullWidth type="button" loading={busy} onClick={start}>Увійти через Keycloak</Button>
+        {(failed || error) && <Alert color="orange">{error==="unlinked" ? "Спочатку увійдіть за паролем вікі й підключіть Keycloak у меню профілю." : "Не вдалося увійти через Keycloak. Спробуйте локальний вхід."}</Alert>}
+    </>;
+}

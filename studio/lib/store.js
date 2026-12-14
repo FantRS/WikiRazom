@@ -149,7 +149,7 @@ class BaseStore extends EventEmitter {
 
 /* ======================= JSON-файли ======================= */
 class JsonStore extends BaseStore {
-  constructor(dir, seedFile, {readOnly = false} = {}) {
+  constructor(dir, seedFile, {readOnly = false, memory = false} = {}) {
     super();
     this.kind = "json";
     this.readOnly = readOnly;
@@ -160,7 +160,7 @@ class JsonStore extends BaseStore {
     this.data = {};
     this.jLines = 0;
     this.jBytes = 0;
-    this._load(seedFile);
+    if (!memory) this._load(seedFile);
     this.ringFloor = this.seq;
     if (readOnly) return; // лише читання (експорт, міграція): журнал працюючого сервера не чіпаємо
     // У Windows режим "a" не дозволяє обрізати файл після знімка. Пишемо явно в кінець журналу.

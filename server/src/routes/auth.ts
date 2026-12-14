@@ -1,3 +1,4 @@
+import { registerIdentity } from "./identity.js";
 import { initializeTeam, needsSetup } from "../setup.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -166,6 +167,7 @@ async function findLoginUser(db: Db, email: string): Promise<LoginRow | undefine
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings: SettingsStore, localSetup = false): void {
     const { db } = ctx;
+    registerIdentity(app, db, req => ({...sessionCookieAttrs(req,settings),maxAge:settings.get("security.sessionDays")*86400}));
     // The lock follows security.loginMaxFailures and security.loginLockMinutes, read on every attempt.
     const lockWindowMs = (): number => settings.get("security.loginLockMinutes") * 60_000;
     const guard = new LoginGuard(MAX_TRACKED_EMAILS, Date.now, () => ({

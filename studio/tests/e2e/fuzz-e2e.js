@@ -1,6 +1,11 @@
 const fs=require('fs'),path=require('path'),os=require('os'),PATHS=require('./paths');
-const pw=require(require('child_process').execSync('npm root -g').toString().trim()+'/playwright');
-const local=fs.readFileSync(fs.existsSync(path.join(PATHS.fixtures,'../../server/data/seed.json'))?path.join(PATHS.fixtures,'../../server/data/seed.json'):path.join(PATHS.fixtures,'../../data/seed.json'),'utf8');
+const pw=require(process.env.PW || require('child_process').execSync('npm root -g').toString().trim()+'/playwright');
+const seed = {projects: {"rc-cherkasy": {name:"Навчальна схема",updatedAt:1}, second: {name:"Інша схема",updatedAt:2}}};
+for (const op of require("../fixtures/seed-process")()) {
+  const col = "projects/rc-cherkasy/" + (op.k === "n" ? "nodes" : "edges");
+  (seed[col] ||= {})[op.id] = op.data;
+}
+const local = JSON.stringify(seed);
 let failed=false;
 (async()=>{const b=await pw.chromium.launch();
 for(const vp of [{width:1440,height:900},{width:390,height:800}]){

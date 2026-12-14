@@ -79,11 +79,13 @@ async function mcp(key: string, name: string, args: Record<string, unknown>) {
 const node = (text: string) => ({ type: "process", text, x: 0, y: 0, w: 220, h: 84 });
 
 beforeAll(async () => {
-    db = await openDb({ pgliteDir: "memory" });
+    const postgresUrl = process.env.WIKI_STUDIO_TEST_URL;
+    if (postgresUrl && !/^postgresql:\/\/wikirazom@127[.]0[.]0[.]1:55419\/studio_test_[0-9]+$/.test(postgresUrl)) throw Error("Потрібна окрема тестова база Studio");
+    db = await openDb(postgresUrl ? {url:postgresUrl} : { pgliteDir: "memory" });
     svc = createServices(db);
     await allowDirectAgentWrites(db);
     dir = mkdtempSync(join(tmpdir(), "wrz-studio-"));
-    studio = await createStudio({ db, dataDir: dir, log: { log: () => undefined, error: console.error } });
+    studio = await createStudio({ db, postgresUrl, dataDir: dir, log: { log: () => undefined, error: console.error } });
     app = await buildApp({ db, services: svc, studio });
     await app.listen({ port: 0, host: "127.0.0.1" });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;

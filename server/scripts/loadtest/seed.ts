@@ -70,6 +70,7 @@ export interface PgInstance {
 
 /** Path to a binary shipped by @embedded-postgres (same lookup as test/postgres.concurrency.test.ts). */
 export function pgBinary(name: string): string {
+    if (process.env.WIKI_LOAD_PG_BIN) return join(process.env.WIKI_LOAD_PG_BIN, process.platform === "win32" ? name + ".exe" : name);
     const pkg = `@embedded-postgres/${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
     const bin = join(dirname(createRequire(import.meta.url).resolve(pkg)), "..", "native", "bin");
     return join(bin, process.platform === "win32" ? `${name}.exe` : name);
@@ -104,7 +105,7 @@ export async function startEmbeddedPostgres(dataDir: string, scratchDir: string,
     }
     execFileSync(
         pgBinary("pg_ctl"),
-        ["-D", dataDir, "-o", `-p ${port} -c shared_preload_libraries=pg_stat_statements`, "-l", join(scratchDir, "postgres-log.txt"), "-w", "start"],
+        ["-D", dataDir, "-o", `-h 127.0.0.1 -p ${port} -c shared_preload_libraries=pg_stat_statements`, "-l", join(scratchDir, "postgres-log.txt"), "-w", "start"],
         { stdio: "ignore" },
     );
     return {

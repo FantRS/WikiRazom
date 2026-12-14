@@ -7,6 +7,8 @@
  *
  * Inside `db.tx(async (t) => ...)` only `t` is used (PGlite is single-connection).
  */
+import { semanticHits } from "./semantic.js";
+import { scanFile } from "./scanner.js";
 import { checkUpload, sha256Hex } from "./attachments.js";
 import { agentsEnabled, createAgentToken, effectiveTokenLevel, forgetAgent, forgetToken, forgetUser, hashPassword } from "./auth.js";
 import { type Db, newId } from "./db.js";
@@ -2787,7 +2789,17 @@ function searchServices(db: Db): Part<"search" | "searchDetailed"> {
                 return out;
             },
         });
-        return { hits: out.hits, suggestion: out.suggestion, total: out.total, tookMs: Date.now() - began };
+        const limit = clampLimit(i.limit,20,50);
+        const hits = [...out.hits];
+        let extra = 0;
+        if (a.type === "user" && hits.length < limit && typeof q === "string") {
+            const more = await semanticHits(db,q,i.spaceId,readableIdsOnce).catch(()=>[]);
+            for (const hit of more) {
+                if (hits.length >= limit) break;
+                if (!hits.some(h=>h.pageId===hit.pageId)) { hits.push(hit); extra++; }
+            }
+        }
+        return { hits, suggestion: out.suggestion, total: out.total + extra, tookMs: Date.now() - began };
     };
     return {
         async search(a, q, i = {}) {
@@ -3225,6 +3237,7 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
             const s = scope(db, a);
             await readPage(s, pageId, "edit");
             const file = checkUpload(i);
+            await scanFile(file.data);
             const id = newId();
             await db.tx(async (t) => {
                 await t.query(

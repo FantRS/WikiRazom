@@ -216,7 +216,35 @@ const blobDownloader = {save:async ({filename, data}) => {
 
 /* --- вхід: облікові записи керуються в WikiRazom, тому без сесії студія відсилає на її сторінку входу й повертає сюди --- */
 function showAuth(){
-  location.replace("/login?next=" + encodeURIComponent(location.pathname + location.hash));
+  if(WIKI || location.pathname.startsWith("/studio/")){
+    location.replace("/login?next=" + encodeURIComponent(location.pathname + location.hash));
+    return;
+  }
+  if($("#authForm")) return;
+  const setup = ST.health && ST.health.setup;
+  document.body.insertAdjacentHTML("beforeend", `<div class="auth"><form id="authForm" class="auth-card">
+    <h1>${setup ? "Створення адміністратора" : "Вхід у Studio"}</h1>
+    ${setup === "token" ? '<label class="lbl">Код налаштування<input type="password" id="auCode" required></label>' : ""}
+    ${setup ? '<label class="lbl">Ім’я<input id="auName" autocomplete="name"></label>' : ""}
+    <label class="lbl">Логін<input id="auLogin" autocomplete="username" required></label>
+    <label class="lbl">Пароль<input id="auPass" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required></label>
+    <div id="auErr" class="auth-err" role="alert" hidden></div>
+    <button id="auGo" class="btn primary" type="submit">${setup ? "Створити" : "Увійти"}</button>
+  </form></div>`);
+  $("#authForm").addEventListener("submit", async e=>{
+    e.preventDefault();
+    const btn=$("#auGo"), err=$("#auErr");
+    btn.disabled=true; err.hidden=true;
+    try {
+      await api("POST", setup ? "auth/setup" : "auth/login", {
+        login:$("#auLogin").value, password:$("#auPass").value,
+        name:$("#auName")?.value, setupToken:$("#auCode")?.value
+      }, {quiet401:true});
+      location.reload();
+    } catch(ex) {
+      err.textContent=ex.message; err.hidden=false; btn.disabled=false;
+    }
+  });
 }
 /* запуск на власному сервері (викликає 99-boot.js): обліковий запис, сесія, права */
 async function bootServer(){

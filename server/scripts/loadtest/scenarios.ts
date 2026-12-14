@@ -242,9 +242,9 @@ function editTarget(e: Employee): Node {
     return Math.random() < 0.4 ? pick(e.editable.slice(0, 10)) : pick(e.editable);
 }
 
-type EmployeeOp = "open" | "search" | "home" | "edit" | "comment" | "create" | "upload" | "history" | "audit";
+type EmployeeOp = "diagram" | "open" | "search" | "home" | "edit" | "comment" | "create" | "upload" | "history" | "audit";
 const EMPLOYEE_MIX: [EmployeeOp, number][] = [
-    ["open", 45], ["search", 20], ["home", 10], ["edit", 8], ["comment", 6], ["create", 4], ["upload", 3], ["history", 2], ["audit", 2],
+    ["diagram", 5], ["open", 40], ["search", 20], ["home", 10], ["edit", 8], ["comment", 6], ["create", 4], ["upload", 3], ["history", 2], ["audit", 2],
 ];
 
 function chooseOp(e: Employee): EmployeeOp {
@@ -263,6 +263,15 @@ async function runEmployeeOp(ctx: Ctx, e: Employee, op: EmployeeOp): Promise<voi
     // Fall back to a search when the operation needs a page this employee cannot use.
     const fallback = async () => api(ctx, { method: "GET", path: `/api/search?q=${encodeURIComponent(pick(SEARCH_QUERIES))}&limit=10`, cookie: c, rec: { name: "GET /api/search", kind: "search" } });
     switch (op) {
+        case "diagram": {
+            const candidates = e.spaces.filter(s => EDIT_LEVELS.has(s.level));
+            if (!candidates.length) return void (await fallback());
+            const target = pick(candidates);
+            await api(ctx, {method:"POST", path:`/api/spaces/${target.id}/diagrams`, cookie:c,
+                json:{name:"Схема під навантаженням",text:'node a process "Прийняти"\nnode b process "Перевірити"\nedge a -> b'},
+                rec:{name:"POST /api/spaces/:id/diagrams",kind:"write"}});
+            return;
+        }
         case "open": {
             if (e.nodes.length === 0) return void (await fallback());
             const n = pick(e.nodes);

@@ -39,6 +39,7 @@ async function main(): Promise<void> {
     const result = await restore({ target, in: values.in, force: values.force, pgBin: process.env.PG_BIN, studioDir });
     console.log(`Відновлено (${result.format}, архів ${result.archive}) у: ${result.target}`);
     if (result.studio.restored) console.log(`Студія схем відновлена у ${studioDir}, вкладень: ${result.studio.files}`);
+    else if (process.env.DATABASE_URL) console.log("Окремі файли Studio відсутні. Таблиці Studio, якщо вони були в дампі, відновлено разом із PostgreSQL.");
     else if (result.archive === "legacy") console.log("Старий формат бекапу: дані студії схем у ньому відсутні.");
     else console.log("У бекапі немає даних студії схем.");
 }

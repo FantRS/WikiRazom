@@ -34,6 +34,7 @@ async function main(): Promise<void> {
     console.log(`Бекап створено: ${result.path}`);
     console.log(`Розмір: ${formatBytes(result.bytes)} (${result.format}, архів ${result.archive})`);
     if (result.studio.included) console.log(`Студія схем: включено, вкладень: ${result.studio.files}`);
+    else if (process.env.DATABASE_URL) console.log("Таблиці Studio входять у дамп PostgreSQL. Окремих файлів немає.");
     else console.log("Студія схем: даних немає, у бекап не включено");
 }
 

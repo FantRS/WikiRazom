@@ -69,7 +69,7 @@ function createApp(opts = {}) {
 
   // Перевіряємо файл облікових записів до відкриття SQLite. Якщо він пошкоджений, база не лишається заблокованою.
   const auth = new Auth(dataDir, {envTokens: (env.API_TOKENS || "").split(",").map(s => s.trim()).filter(Boolean)});
-  const store = openStore(dataDir, path.join(ROOT, "data", "seed.json"), env);
+  const store = opts.store || openStore(dataDir, path.join(ROOT, "data", "seed.json"), env);
   if (store.migrated) log.log("[studio] Дані перенесено з db.json у SQLite (studio.db); старі файли збережено з позначкою .migrated");
   const hub = new Hub(store, auth);
   const files = new Files(dataDir, store, env);
@@ -260,7 +260,7 @@ function createApp(opts = {}) {
     const fresh = new Set();
     let checked = ops.map(op => authorizeOp(p, op, fresh, skipMissing));
     checked = checkEdgeEnds(checked, skipMissing);
-    store.applyOps(checked, {by: p.id});
+    store.applyOps(checked, {by: p.id, ...(p.wikiLink ? {wikiLink:p.wikiLink} : {})});
     afterOps(p, checked);
     return checked.length;
   }
@@ -269,7 +269,7 @@ function createApp(opts = {}) {
   function applyTrusted(p, ops) {
     let checked = ops.map(o => { const pp = parsePath(o.path); if (!pp || !pp.id) throw httpErr(400, "Некоректний шлях"); return {op: o.op, col: pp.col, id: pp.id, data: o.data}; });
     checked = checkEdgeEnds(checked, true); // стрілка до блока, якого вже немає, не записується навіть у серверних діях
-    store.applyOps(checked, {by: p.id});
+    store.applyOps(checked, {by: p.id, ...(p.wikiLink ? {wikiLink:p.wikiLink} : {})});
     afterOps(p, checked);
     return checked.length;
   }
@@ -659,6 +659,7 @@ function createApp(opts = {}) {
           requireWrite(principal, pid);
           const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
           const buf = await readBody(req, MAX_FILE + 1024);
+          if (opts.scanFile) await opts.scanFile(buf);
           const meta = await files.save(pid, buf, {name: url.searchParams.get("name"), type, node: url.searchParams.get("node"), by: principal.id});
           return sendJson(201, meta);
         }

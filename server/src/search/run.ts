@@ -75,7 +75,7 @@ export interface SearchOutcome {
     total: number;
 }
 
-const EMPTY: SearchOutcome = { hits: [], suggestion: null, total: 0 };
+const emptyOutcome = (): SearchOutcome => ({ hits: [], suggestion: null, total: 0 });
 
 /** Collects query parameters and returns their placeholders in order. */
 class Params {
@@ -468,7 +468,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     const hasFilters =
         f.spaces.length > 0 || f.tags.length > 0 || f.authors.length > 0 || f.inTitle || f.stale || f.draft ||
         f.updatedAfter !== null || f.updatedBefore !== null;
-    if (parsed.clauses.length === 0 && !hasFilters) return EMPTY;
+    if (parsed.clauses.length === 0 && !hasFilters) return emptyOutcome();
 
     const dict = await loadDictionary(db, parsed.clauses);
     const pages = dict.pages;
@@ -509,7 +509,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         await collectReadable(db, req, parsed, readable, conds);
         corrections = applyCorrections(parsed, cands, await readableMatches(db, req, parsed, readable, conds));
     }
-    if (!req.admin && readable.ids.length === 0) return EMPTY;
+    if (!req.admin && readable.ids.length === 0) return emptyOutcome();
 
     // The matching pages: base conditions, the clause alternatives (corrected ones included), and the readable ids.
     const params = new Params();
@@ -527,7 +527,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         `SELECT p.id, ${bodyRank} AS body_rank, p.updated_at, count(*) OVER () AS total ${BASE_FROM}` +
         ` WHERE ${where.join(" AND ")} ORDER BY body_rank DESC, p.updated_at DESC, p.id LIMIT ${CANDIDATE_CAP}`;
     const ranks = await db.query<RankRow>(sqlRank, params.values);
-    if (ranks.length === 0) return EMPTY;
+    if (ranks.length === 0) return emptyOutcome();
 
     // Phase 2 reads the wide columns and the per-clause booleans of the top candidates only, with its own placeholders.
     const p2 = new Params();
@@ -553,7 +553,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         const w = wideById.get(r.id);
         if (w) rows.push({ ...w, body_rank: r.body_rank, updated_at: r.updated_at, total: r.total });
     }
-    if (rows.length === 0) return EMPTY;
+    if (rows.length === 0) return emptyOutcome();
 
     // Ranking features. Clause i is matched in the body when f{i}, in the title when t{i}, and through original forms
     // when p{i}; a clause corrected by a typo that matched is a typo match; other non-primary matches are layout ones.

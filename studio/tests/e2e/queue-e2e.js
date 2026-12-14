@@ -154,8 +154,8 @@ const watch = (p, tag) => { p.on("pageerror", e => errs.push(tag + " PE " + e.me
      Сторінки віддаються з http://studio.test/ (route), а не file://: у Chromium вкладки file:// інколи не мають спільного localStorage */
   const local = async (n = 1, url = PATHS.artifact, ctx0) => {
     const ctx = ctx0 || await br.newContext({viewport: {width: 1360, height: 860}});
-    if(!ctx0){ await ctx.route(/^http:\/\/studio\.test\//, r => r.fulfill({contentType: "text/html; charset=utf-8", body: fs.readFileSync(decodeURIComponent(new URL(r.request().url()).pathname))})); await ctx.route(/dagre/, r => r.fulfill({contentType: "application/javascript", body: fs.readFileSync(PATHS.dagre)})); await ctx.route(/fonts\.g/, r => r.abort()); await ctx.addInitScript(() => { try{ localStorage.setItem("studio-tour-done", "1"); }catch(e){} }); }
-    const ps = []; for(let i = 0; i < n; i++){ const p = watch(await ctx.newPage(), "loc"); await p.goto("http://studio.test" + url); await p.waitForSelector("#home:not([hidden])"); ps.push(p); }
+    if(!ctx0){ await ctx.route(/^http:\/\/studio\.test\//, r => r.fulfill({contentType: "text/html; charset=utf-8", body: fs.readFileSync(decodeURIComponent(new URL(r.request().url()).pathname.slice(1)))})); await ctx.route(/dagre/, r => r.fulfill({contentType: "application/javascript", body: fs.readFileSync(PATHS.dagre)})); await ctx.route(/fonts\.g/, r => r.abort()); await ctx.addInitScript(() => { try{ localStorage.setItem("studio-tour-done", "1"); }catch(e){} }); }
+    const ps = []; for(let i = 0; i < n; i++){ const p = watch(await ctx.newPage(), "loc"); await p.goto("http://studio.test/" + encodeURIComponent(url)); await p.waitForSelector("#home:not([hidden])"); ps.push(p); }
     return {ctx, ps};
   };
   const lnew = async (p, name) => { await p.click("#hNew"); await p.fill("#npName", name); await p.click("#npGo"); await p.waitForSelector("#editor:not([hidden])"); await noTour(p); return T(p, "return S.pid"); };

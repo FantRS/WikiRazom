@@ -101,6 +101,12 @@ def check_team(browser, url):
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
     assert "Термінова зміна" in draft["markdown"] and draft["baseVersion"] == 2
+    page.keyboard.insert_text(" Ще одна зміна")
+    page.get_by_role("button", name="Скасувати", exact=True).first.click()
+    page.get_by_role("button", name="Редагувати", exact=True).first.wait_for()
+    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
+    assert "Ще одна зміна" in draft["markdown"]
+    print("OK — чернетка збереглась при виході з редактора до спрацювання таймера")
     assert not errors, errors
     print("OK — погодження та публікація версії 3")
 
