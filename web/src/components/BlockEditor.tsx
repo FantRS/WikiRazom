@@ -61,6 +61,7 @@ export interface BlockEditorProps {
     allowUploads?: boolean;
     /** Called once the Markdown has been loaded into the editor, so the Markdown handle reflects the document. */
     onReady?: () => void;
+    onDraftStatus?: (state: "typing" | "saved" | "failed") => void;
     /** Space of the page: the picker of "Студія схем" lists its diagrams. */
     spaceId?: string;
     /** Version the local draft is stored against. Undefined: no draft is saved. */
@@ -89,6 +90,7 @@ export function BlockEditor({
     pageId,
     allowUploads = true,
     onReady,
+    onDraftStatus,
     spaceId,
     baseVersion,
     submittingRef,
@@ -185,6 +187,7 @@ export function BlockEditor({
     useEditorChange(() => {
         if (loadingRef.current) return;
         dirtyRef.current = true;
+        onDraftStatus?.("typing");
         recount.call();
     }, editor);
 
@@ -224,6 +227,7 @@ export function BlockEditor({
             }
             // A refused write stays pending: the next tick tries again, and the status line says the draft is not kept.
             setDraftFailed(!saved);
+            onDraftStatus?.(saved ? "saved" : "failed");
         };
         flushOnExit.current = saveDraft;
         const onHidden = () => { if (document.visibilityState === "hidden") saveDraft(); };
@@ -236,7 +240,7 @@ export function BlockEditor({
             window.removeEventListener("pagehide", saveDraft);
             document.removeEventListener("visibilitychange", onHidden);
         };
-    }, [editable, pageId, userId, baseVersion, editor, serialize]);
+    }, [editable, pageId, userId, baseVersion, editor, serialize, onDraftStatus]);
 
     // Focus mode hides the sidebar and the rail through a class on <body>; it is removed when the editor goes away.
     useEffect(() => {

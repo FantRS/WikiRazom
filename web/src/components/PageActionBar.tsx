@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { ActionIcon, Button, Menu, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Menu, Popover, Tooltip } from "@mantine/core";
 import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import {
     IconArrowsMaximize,
@@ -93,6 +93,22 @@ export function PageActionBar(props: PageActionBarProps) {
     }
     groups.push(
         <div className="page-actions-group">
+            {!compact && (
+                <Popover width={224} position="bottom-end" withArrow shadow="md" trapFocus returnFocus>
+                    <Popover.Target>
+                        <ActionIcon variant="subtle" color="gray" aria-label="Вигляд тексту" title="Вигляд тексту">
+                            <IconTextSize size={19} stroke={1.7} />
+                        </ActionIcon>
+                    </Popover.Target>
+                    <Popover.Dropdown>
+                        <strong className="reading-label">Розмір тексту</strong>
+                        <FontSizeControl />
+                        {wide && <Button fullWidth variant="light" size="xs" mt="xs" leftSection={<IconArrowsMaximize size={15} />} onClick={props.onFocusMode}>
+                            Режим фокусу · F
+                        </Button>}
+                    </Popover.Dropdown>
+                </Popover>
+            )}
             <FavoriteButton pageId={pageId} size="md" />
             {props.onAi && (
                 <Button

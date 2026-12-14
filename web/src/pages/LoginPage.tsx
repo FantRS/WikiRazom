@@ -2,7 +2,7 @@ import { IdentityButton } from "../components/IdentityButton";
 import { useEffect, useRef, useState, type AnimationEvent, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Button, Center, Loader, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
-import { IconAlertCircle } from "@tabler/icons-react";
+import { IconAlertCircle, IconCheck, IconCircle, IconBook2 } from "@tabler/icons-react";
 import { api } from "../api";
 import { useAuth } from "../components/AuthContext";
 import { BrandMark, BrandWordmark } from "../components/BrandMark";
@@ -217,61 +217,18 @@ export function LoginPage() {
     );
 }
 
-/** Decorative sketch of the app: a window with a sidebar, an article, a callout and a sparkline. Hidden from assistive tech. */
+/** Приклад короткої інструкції на екрані входу. */
 function LoginPreview() {
     return (
         <div className="login-preview" aria-hidden="true">
-            <div className="login-preview-bar">
-                <span className="login-preview-dot" />
-                <span className="login-preview-dot" />
-                <span className="login-preview-dot" />
-                <span className="login-preview-search">Пошук</span>
-            </div>
-            <div className="login-preview-body">
-                <div className="login-preview-side">
-                    <span className="login-preview-nav is-active">
-                        <span className="login-preview-icon is-accent" />
-                        Головна
-                    </span>
-                    <span className="login-preview-nav">
-                        <span className="login-preview-icon" />
-                        Пропозиції
-                    </span>
-                    <span className="login-preview-nav">
-                        <span className="login-preview-icon" />
-                        AI-асистент
-                    </span>
-                    <span className="login-preview-label">Простори</span>
-                    <span className="login-preview-nav">
-                        <span className="login-preview-icon" />
-                        Інструкції
-                    </span>
-                    <span className="login-preview-nav">
-                        <span className="login-preview-icon" />
-                        Команди й проєкти
-                    </span>
-                </div>
-                <div className="login-preview-main">
-                    <span className="login-preview-crumb">Інструкції / Онбординг</span>
-                    <p className="login-preview-title">Перший тиждень у команді</p>
-                    <span className="login-preview-line" style={{ width: "100%" }} />
-                    <span className="login-preview-line" style={{ width: "92%" }} />
-                    <div className="login-preview-callout">
-                        <strong>Перевірте доступи до простору до першого робочого дня.</strong>
-                    </div>
-                    <span className="login-preview-line" style={{ width: "96%" }} />
-                    <span className="login-preview-line" style={{ width: "58%" }} />
-                    <div className="login-preview-card">
-                        <div className="login-preview-card-head">
-                            <span>Перегляди за тиждень</span>
-                            <strong>148</strong>
-                        </div>
-                        <svg className="login-preview-spark" viewBox="0 0 200 56" preserveAspectRatio="none">
-                            <polygon points="0,44 20,38 40,40 60,26 80,30 100,18 120,22 140,12 160,16 180,6 200,10 200,56 0,56" />
-                            <polyline points="0,44 20,38 40,40 60,26 80,30 100,18 120,22 140,12 160,16 180,6 200,10" />
-                        </svg>
-                    </div>
-                </div>
+            <div className="guide-cover" />
+            <div className="guide-content">
+                <div className="guide-label"><IconBook2 size={17} /> Команда / Адаптація</div>
+                <h2>Перший день у команді</h2>
+                <p>Почніть із трьох простих кроків. Якщо щось незрозуміло, залиште коментар прямо в інструкції.</p>
+                <div className="guide-step"><IconCheck size={18} /> Познайомтеся з наставником</div>
+                <div className="guide-step"><IconCheck size={18} /> Перевірте доступ до робочих файлів</div>
+                <div className="guide-step"><IconCircle size={16} /> Заплануйте першу зустріч із командою</div>
             </div>
         </div>
     );

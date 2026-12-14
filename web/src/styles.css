@@ -651,7 +651,7 @@ a.stat-card:hover {
     margin: 4px 0;
 }
 
-.page-title-input input {
+.page-title-input textarea {
     font-family: var(--mantine-font-family-headings);
     font-size: 2.125rem;
     font-weight: 700;
@@ -664,7 +664,7 @@ a.stat-card:hover {
 /* No :focus override here: the title is borderless, so the global :focus-visible halo (--app-focus) is its only focus cue. */
 
 @media (max-width: 640px) {
-    .page-title-input input {
+    .page-title-input textarea {
         font-size: 1.6rem;
     }
 }

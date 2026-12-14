@@ -33,7 +33,31 @@ def check_team(browser, url):
     if skip.is_visible():
         skip.click()
     page.get_by_text("Створіть першу інструкцію", exact=True).first.click()
+    page.get_by_role("button", name="Вигляд тексту").click()
+    page.get_by_role("button", name="Більший текст").click()
+    expect(page.get_by_role("button", name="Скинути розмір тексту")).to_contain_text("112")
+    page.get_by_role("button", name="Скинути розмір тексту").click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Додати коментар", exact=True).click()
+    expect(page.locator(".page-rail textarea:focus")).to_have_count(1)
+    page.reload(wait_until="networkidle")
+    page.keyboard.press("f")
+    expect(page.locator("html")).to_have_attribute("data-focus-mode", "on")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Редагувати", exact=True).first.click()
+    page.locator(".page-edit [contenteditable=true]").first.wait_for()
+    for width in (320, 390, 768, 1024):
+        page.set_viewport_size({"width": width, "height": 844})
+        page.wait_for_timeout(350)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        if width == 390:
+            page.get_by_role("button", name="Більше інструментів").click()
+            page.wait_for_timeout(450)
+            assert page.locator(".editor-toolbar-scroll").first.evaluate("el => el.scrollLeft > 0")
+            page.get_by_label("Назва сторінки", exact=True).press("Enter")
+            assert page.evaluate("document.activeElement.isContentEditable")
+    page.set_viewport_size({"width": 1400, "height": 880})
+    print("OK — шрифт, фокус, коментарі, адаптивна панель і перехід від назви до тексту")
     title = "Як передати зміну"
     page.get_by_label("Назва сторінки", exact=True).fill(title)
     page.locator(".page-edit [contenteditable=true]").first.click()
@@ -41,7 +65,9 @@ def check_team(browser, url):
     page.keyboard.press("Enter")
     step = "Наприкінці зміни звірте журнал з колегою."
     page.keyboard.insert_text(step)
-    page.get_by_role("button", name="Зберегти", exact=True).click()
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    expect(page.get_by_text("Чернетка на пристрої", exact=True)).to_be_visible()
+    page.keyboard.press("Control+s")
     page.get_by_role("button", name="Редагувати", exact=True).first.wait_for()
     page.reload(wait_until="networkidle")
     expect(page.get_by_text(step).first).to_be_visible()

@@ -968,7 +968,7 @@ a.attachment-name:hover {
     gap: 8px;
 }
 
-.page-title-input input {
+.page-title-input textarea {
     height: auto;
     min-height: 0;
     padding: 0;
@@ -982,7 +982,7 @@ a.attachment-name:hover {
     border: 0;
 }
 
-.page-title-input input::placeholder {
+.page-title-input textarea::placeholder {
     color: var(--app-text-faint);
     opacity: 1;
 }
@@ -1021,7 +1021,7 @@ a.attachment-name:hover {
     }
 
     .page-title,
-    .page-title-input input {
+    .page-title-input textarea {
         font-size: 28px;
     }
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 165" preserveAspectRatio="xMidYMid slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#cbc6fa"/><stop offset=".84" stop-color="#ffebd7"/></linearGradient>
+ <path id="fir" d="M0 0l-6 20 3-2-7 17 5-2-9 20 13-3v9h2v-9l13 3-9-20 5 2-7-17 3 2Z"/>
+ <g id="trees"><use href="#fir" transform="translate(15 20) scale(.7)"/><use href="#fir"/><use href="#fir" transform="translate(-16 29) scale(.55)"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h720v165H0z"/>
+<circle cx="495" cy="77" r="43" fill="#fff6cf"/>
+<path fill="#fff" opacity=".53" d="M38 53q16-7 29-5 19-23 40-3 16-8 22 3l46 5Zm515-22q24-2 26-5 13-14 30-2 17 0 23 5l33 2Z"/>
+<path fill="#b2a8dc" d="M0 103 97 69l49 11 80-36 26 14 12-3 124 52 57-13 31 5 139-51 105 48v69H0Z"/>
+<path fill="#9189cc" d="M0 67q90 9 173 49L323 72l145 51Q566 80 720 57v108H0Z"/>
+<path fill="#736cb8" d="M0 90q144-29 331 57Q495 115 720 76v89H0Z"/>
+<g fill="#514c93"><path d="M0 95q155 20 283 70H0Zm375 70q176-23 345-66v66Z"/>
+<use href="#trees" x="48" y="62"/><use href="#trees" x="90" y="80"/><use href="#trees" x="631" y="79"/><use href="#trees" x="673" y="63"/></g>
+<g fill="#36356c"><path d="M0 121q120 17 195 44H0Zm507 44 213-36v36Z"/><use href="#trees" x="13" y="78"/><use href="#trees" x="705" y="83"/><use href="#trees" x="590" y="108"/></g>
+<path d="M367 47q6-2 11 4 3-8 10-9m15-13q4-1 8 3 2-6 8-7m-66 9q3-1 6 2 2-4 5-4" fill="none" stroke="#555185" stroke-width="2" stroke-linecap="round"/>
+</svg>

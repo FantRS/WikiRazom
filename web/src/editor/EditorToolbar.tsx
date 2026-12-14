@@ -3,7 +3,7 @@
  * It offers what Markdown can store: block type, bold, italic, underline, strikethrough, inline code, links, undo,
  * redo and the insert menu. Text colour and alignment are left out because Markdown does not keep them.
  */
-import { useState, type ReactNode } from "react";
+import { useRef, useEffect, useState, type ReactNode } from "react";
 import type { BlockNoteEditor } from "@blocknote/core";
 import { useEditorState } from "@blocknote/react";
 import {
@@ -25,6 +25,8 @@ import {
     IconArrowsMaximize,
     IconArrowsMinimize,
     IconBold,
+    IconChevronLeft,
+    IconChevronRight,
     IconCode,
     IconFocus2,
     IconItalic,
@@ -211,9 +213,27 @@ export function EditorToolbar({
         }
     };
 
+    const strip = useRef<HTMLDivElement>(null);
+    const [direction, setDirection] = useState<"next" | "start" | null>(null);
+    useEffect(() => {
+        const row = strip.current;
+        if (!row) return;
+        const measure = () => {
+            const end = row.scrollWidth - row.clientWidth;
+            setDirection(end < 2 ? null : row.scrollLeft >= end - 2 ? "start" : "next");
+        };
+        const observer = new ResizeObserver(measure);
+        observer.observe(row);
+        for (const item of row.children) observer.observe(item);
+        row.addEventListener("scroll", measure, { passive: true });
+        return () => {
+            observer.disconnect();
+            row.removeEventListener("scroll", measure);
+        };
+    }, [aiSlot]);
     return (
         <div className="editor-toolbar" role="toolbar" aria-label="Панель форматування">
-            <div className="editor-toolbar-scroll">
+            <div ref={strip} className="editor-toolbar-scroll">
                 <Select
                     aria-label="Тип блоку"
                     size="xs"
@@ -367,6 +387,23 @@ export function EditorToolbar({
                     </Tooltip>
                 </div>
             </div>
+            {direction && (
+                <ActionIcon
+                    variant="light"
+                    size={32}
+                    aria-label={direction === "next" ? "Більше інструментів" : "На початок панелі"}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                        const row = strip.current;
+                        if (row) row.scrollTo({
+                            left: direction === "start" ? 0 : row.scrollLeft + Math.max(40, row.clientWidth - 44),
+                            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+                        });
+                    }}
+                >
+                    {direction === "next" ? <IconChevronRight size={17} /> : <IconChevronLeft size={17} />}
+                </ActionIcon>
+            )}
         </div>
     );
 }

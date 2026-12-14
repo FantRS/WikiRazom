@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { Box, Button, Drawer, Skeleton, Tabs } from "@mantine/core";
 import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import { useReducedMotion } from "motion/react";
-import { IconArrowUp, IconGitPullRequest, IconHistory, IconPaperclip } from "@tabler/icons-react";
+import { IconMessage, IconArrowUp, IconGitPullRequest, IconHistory, IconPaperclip } from "@tabler/icons-react";
 import { api, ApiError, type CommentAnchor, type DiagramDto, type PageDto, type SpaceDto } from "../api";
 import { discovery } from "../discovery";
 import { forgetPreview } from "../editor/readmode/previewCache";
@@ -124,6 +124,11 @@ function PageScreen({ pageId }: { pageId: string }) {
     // The quote a selection in the article put into the composer. Like the draft, it survives closing the drawer; leaving the
     // reading view clears it (useCommentQuote).
     const [commentAnchor, setCommentAnchor] = useCommentQuote(mode === "view");
+    const [showThread, setShowThread] = useState(false);
+    const focusThread = () => {
+        setShowThread(true);
+        requestAnimationFrame(() => railComposerRef.current?.focus());
+    };
     const railComposerRef = useRef<HTMLTextAreaElement>(null);
     const drawerComposerRef = useRef<HTMLTextAreaElement>(null);
     const reduceMotion = useReducedMotion();
@@ -170,7 +175,7 @@ function PageScreen({ pageId }: { pageId: string }) {
     /** Comments icon and "#comments" / "?tab=comments" links: the rail composer on wide screens, the drawer below 1200px. */
     const openComments = () => {
         if (window.matchMedia("(min-width: 1200px)").matches) {
-            railComposerRef.current?.focus();
+            focusThread();
         } else {
             commentsHandlers.open();
         }
@@ -180,7 +185,7 @@ function PageScreen({ pageId }: { pageId: string }) {
     const commentOnSelection = (quote: PickedQuote) => {
         setCommentAnchor(quote);
         if (window.matchMedia("(min-width: 1200px)").matches) {
-            railComposerRef.current?.focus();
+            focusThread();
         } else {
             commentsHandlers.open();
             // The drawer's focus trap moves focus to its close button when the sheet opens, so the composer takes focus
@@ -542,7 +547,11 @@ function PageScreen({ pageId }: { pageId: string }) {
                 {isReading && page && (
                     <aside className="page-rail" aria-label="Зміст і коментарі">
                         {settings.appearance.showToc && <PageToc headings={headings} />}
-                        <CommentsPanel
+                        {commentCount === 0 && !comments.data?.length && !showThread && !commentDraft.text && !commentDraft.sending && !commentAnchor ? (
+                            canComment && <button className="thread-open" onClick={focusThread} type="button">
+                                <IconMessage size={17} stroke={1.7} /> Додати коментар
+                            </button>
+                        ) : <CommentsPanel
                             pageId={page.id}
                             canComment={canComment}
                             canModerate={canEdit}
@@ -556,7 +565,7 @@ function PageScreen({ pageId }: { pageId: string }) {
                             anchor={commentAnchor}
                             onAnchorChange={setCommentAnchor}
                             onShowAnchor={showAnchorInText}
-                        />
+                        />}
                         <button
                             type="button"
                             className="page-rail-top"

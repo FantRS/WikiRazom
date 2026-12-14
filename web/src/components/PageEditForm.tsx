@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
-import { Alert, Box, Button, Group, Stack, TextInput } from "@mantine/core";
+import { Alert, Box, Button, Group, Stack, Textarea, TextInput } from "@mantine/core";
 import { IconGitPullRequest } from "@tabler/icons-react";
 import type { PageDto } from "../api";
 import { clearDraft, readDraft, writeDraft } from "../editor/drafts";
@@ -37,6 +37,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
     const [draft, setDraft] = useState<OfferedDraft | null>(() => offeredDraft(readDraft(userId, page.id), page));
     // Version the text in the form was written against. It is the page's version, unless a draft from an older version was restored.
     const [textVersion, setTextVersion] = useState(page.version);
+    const [draftStatus, setDraftStatus] = useState<"typing" | "saved" | "failed" | null>(null);
     const [editorReady, setEditorReady] = useState(false);
     const markEditorReady = useCallback(() => setEditorReady(true), []);
     const submitting = useRef(false);
@@ -47,7 +48,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (busy || pending || textVersion !== page.version) return;
+        if (busy || submitting.current || pending || textVersion !== page.version) return;
         // Nothing is sent before the editor has loaded; the stored body is never used in its place.
         const values = submittedText(title, message, editorRef.current?.getMarkdown());
         if (!values) return;
@@ -81,16 +82,24 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
     const textIsOld = textVersion !== page.version;
 
     return (
-        <form onSubmit={submit} className="page-edit">
+        <form onSubmit={submit} className="page-edit" onKeyDownCapture={(event) => {
+            if (!(event.ctrlKey || event.metaKey) || event.code !== "KeyS" || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (!isProposal && !event.repeat && !event.nativeEvent.isComposing && editorReady && !textIsOld && !pending && !busy && title.trim()) {
+                event.currentTarget.requestSubmit();
+            }
+        }}>
             <div className="page-edit-toolbar">
-                <span className={`page-edit-status${busy ? " is-busy" : ""}`} role="status" aria-live="polite">
-                    {busy ? (mode === "propose" ? "Надсилаємо…" : "Зберігаємо…") : mode === "propose" ? "Пропозиція змін" : "Редагування"}
+                <span className={`page-edit-status${busy ? " is-busy" : ""}`} role="status" data-draft={draftStatus} aria-live="polite">
+                    {busy ? (mode === "propose" ? "Надсилаємо…" : "Зберігаємо…") : draftStatus === "failed" ? "Чернетку не збережено"
+                        : draftStatus === "saved" ? "Чернетка на пристрої"
+                        : mode === "propose" ? "Пропозиція змін" : "Редагування"}
                 </span>
                 <div className="page-edit-actions">
                     <Button variant="default" size="sm" onClick={onCancel} disabled={busy}>
                         Скасувати
                     </Button>
-                    <Button type="submit" size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending || textIsOld}>
+                    <Button type="submit" title={isProposal ? undefined : "Зберегти (Ctrl+S / ⌘S)"} aria-keyshortcuts={isProposal ? undefined : "Control+s Meta+s"} size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending || textIsOld}>
                         {isProposal ? "Надіслати пропозицію" : "Зберегти"}
                     </Button>
                 </div>
@@ -138,10 +147,18 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                     </Alert>
                 )}
 
-                <TextInput
+                <Textarea
+                    autosize
+                    minRows={1}
+                    maxRows={6}
+                    onKeyDown={(event) => {
+                        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                        event.preventDefault();
+                        event.currentTarget.form?.querySelector<HTMLElement>(".bn-editor[contenteditable=true]")?.focus();
+                    }}
                     className="page-title-input"
                     value={title}
-                    onChange={(event) => setTitle(event.currentTarget.value)}
+                    onChange={(event) => { setTitle(event.currentTarget.value.replace(/[\r\n]+/g, " ")); setDraftStatus("typing"); }}
                     placeholder="Назва сторінки"
                     aria-label="Назва сторінки"
                     required
@@ -159,6 +176,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                         pageId={page.id}
                         allowUploads={canUploadFiles(mode)}
                         onReady={markEditorReady}
+                        onDraftStatus={setDraftStatus}
                         spaceId={page.spaceId}
                         // No autosave while a draft waits for a decision: typing must not overwrite it.
                         baseVersion={pending ? undefined : textVersion}

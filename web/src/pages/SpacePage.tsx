@@ -216,9 +216,9 @@ export function SpacePage() {
                 </div>
 
                 <div className="page-split-side">
-                    <Surface title={blockTitle("Нещодавні зміни")} flush>
+                    {view === "tree" && (tree.data?.length ?? 2) > 1 && <Surface title={blockTitle("Нещодавні зміни")} flush>
                         <RecentBody recent={recent} limit={SIDE_RECENT_COUNT} />
-                    </Surface>
+                    </Surface>}
 
                     <SpaceDiagrams spaceId={space.id} canCreate={canCreate} />
                 </div>
