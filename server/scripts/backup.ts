@@ -4,6 +4,7 @@
  * Without DATABASE_URL: PGlite directory (PGLITE_DIR) to .tar.gz. Stop the server first.
  * With DATABASE_URL: pg_dump --format=custom to .dump (pg_dump from PATH or PG_BIN=<bin dir>).
  */
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { backup, defaultBackupPath, describeTarget, formatBytes, resolveStudioDir, resolveTarget } from "./backup-lib.js";
 
@@ -20,6 +21,9 @@ async function main(): Promise<void> {
     if (values.help) {
         console.log(USAGE);
         return;
+    }
+    if (!process.env.DATABASE_URL && !process.env.PGLITE_DIR && existsSync("data/pg19.enabled")) {
+        throw new Error("Налаштовано PostgreSQL 19. Використовуйте Резервна копія WikiRazom.cmd або явно задайте ціль для відновлення.");
     }
     const target = resolveTarget();
     const out = values.out ?? defaultBackupPath(target);

@@ -194,7 +194,7 @@ export function BlockEditor({
     // Local draft: saved every few seconds while something changed, so a reload does not lose the work.
     useEffect(() => {
         if (!editable || !pageId || !userId || baseVersion === undefined) return;
-        const timer = window.setInterval(() => {
+        const saveDraft = () => {
             // Nothing changed since the last check: the page is not serialised at all.
             if (!dirtyRef.current) return;
             const markdownNow = serialize();
@@ -217,8 +217,16 @@ export function BlockEditor({
             }
             // A refused write stays pending: the next tick tries again, and the status line says the draft is not kept.
             setDraftFailed(!saved);
-        }, DRAFT_INTERVAL_MS);
-        return () => window.clearInterval(timer);
+        };
+        const onHidden = () => { if (document.visibilityState === "hidden") saveDraft(); };
+        const timer = window.setInterval(saveDraft, DRAFT_INTERVAL_MS);
+        window.addEventListener("pagehide", saveDraft);
+        document.addEventListener("visibilitychange", onHidden);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("pagehide", saveDraft);
+            document.removeEventListener("visibilitychange", onHidden);
+        };
     }, [editable, pageId, userId, baseVersion, editor, serialize]);
 
     // Focus mode hides the sidebar and the rail through a class on <body>; it is removed when the editor goes away.

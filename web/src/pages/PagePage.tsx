@@ -284,7 +284,7 @@ function PageScreen({ pageId }: { pageId: string }) {
         setSaving(true);
         try {
             const updated = await api.updatePage(page.id, {
-                baseVersion: page.version,
+                baseVersion: values.baseVersion,
                 title: values.title,
                 contentMd: values.contentMd,
                 message: values.message || undefined,
@@ -312,7 +312,7 @@ function PageScreen({ pageId }: { pageId: string }) {
             await api.createProposal({
                 kind: "edit",
                 pageId: page.id,
-                baseVersion: page.version,
+                baseVersion: values.baseVersion,
                 title: values.title,
                 contentMd: values.contentMd,
                 rationale: values.message || undefined,

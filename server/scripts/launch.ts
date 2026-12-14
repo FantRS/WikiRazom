@@ -4,7 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isProcessAlive, readPidFile } from "../src/stop-channel.js";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const data = fileURLToPath(new URL("../data/", import.meta.url));
+const pg19 = process.env.WIKIRAZOM_LOCAL_SETUP === "postgres-local";
+const data = fileURLToPath(new URL(pg19 ? "../data/pg19/" : "../data/", import.meta.url));
 const port = 3426;
 
 function running() {
@@ -27,7 +28,7 @@ async function launch() {
     let exited = false;
     if (!running()) {
         if (await ready()) throw new Error("На порту 3426 вже працює інша копія вікі.");
-        const child = spawn(process.execPath, ["--import", "tsx", "src/local.ts"], {
+        const child = spawn(process.execPath, ["--import", "tsx", pg19 ? "src/index.ts" : "src/local.ts"], {
             cwd, detached: true, windowsHide: true, stdio: "ignore",
         });
         child.once("error", () => { exited = true; });

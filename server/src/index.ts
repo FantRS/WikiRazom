@@ -20,7 +20,6 @@ import {
     type ServerPidInfo,
     usesPgliteFiles,
     watchShutdownTrigger,
-    writePidFile,
 } from "./stop-channel.js";
 
 /** Drain budget for in-flight requests on SIGINT/SIGTERM or a stop request. Anything still running after it is cut off. */
@@ -57,13 +56,9 @@ async function main(): Promise<void> {
     ensurePgliteDir();
     const dataDir = dataDirFromEnv(process.env);
     const pidInfo: ServerPidInfo = { pid: process.pid, port: PORT, startedAt: new Date().toISOString() };
-    // PGlite keeps its files to one process: a second server on the same directory would corrupt them. The entry is taken
-    // before the database is opened, so a refused start (ServerRunningError) touches no data and leaves the other server's entry.
-    const pgliteFiles = usesPgliteFiles();
-    if (pgliteFiles) {
-        claimPidFile(dataDir, pidInfo);
-        claimedPidDir = dataDir;
-    }
+    // Спільний каталог Studio та канал штатної зупинки потребують одного власника і для PostgreSQL.
+    claimPidFile(dataDir, pidInfo);
+    claimedPidDir = dataDir;
     // Windows has no usable signals for stopping from another process, so `npm run stop` leaves a request file (stop-channel.ts).
     // A request left by an earlier run is stale and must not stop this server. This runs after the claim above, which refuses
     // while another live server exists, so a live server's request is never removed here. A request made during this start is
@@ -90,7 +85,10 @@ async function main(): Promise<void> {
     // Line diffs and three-way merges of large texts run on their own workers (text-ops.ts decides which calls).
     const textPool = textPoolFromEnv();
     setTextPool(textPool);
-    const localSetup = HOST === "127.0.0.1" && usesPgliteFiles() && process.env.NODE_ENV !== "production" && process.env.WIKIRAZOM_LOCAL_SETUP === "1";
+    const localPg = process.env.WIKIRAZOM_LOCAL_SETUP === "postgres-local"
+        && /^postgresql:\/\/wikirazom@127[.]0[.]0[.]1:55419\/(wikirazom|wiki_qa)$/.test(process.env.DATABASE_URL ?? "");
+    const localSetup = HOST === "127.0.0.1" && process.env.NODE_ENV !== "production"
+        && (localPg || (usesPgliteFiles() && process.env.WIKIRAZOM_LOCAL_SETUP === "1"));
     const app = await buildApp({ localSetup, db, webDist: WEB_DIST, logger: true, studio, digest, settings });
     dispatcher.start();
     scheduler.start();
@@ -140,9 +138,6 @@ async function main(): Promise<void> {
     const stopWatching = watchShutdownTrigger(dataDir, () => void shutdown("запит на зупинку"));
     process.once("SIGINT", () => void shutdown("SIGINT"));
     process.once("SIGTERM", () => void shutdown("SIGTERM"));
-    // PGlite mode took the entry before the database was opened (above). Other modes write it here, as before.
-    if (!pgliteFiles) writePidFile(dataDir, pidInfo);
-
     await app.listen({ port: PORT, host: HOST });
     console.log(`WikiRazom працює: http://${HOST === "127.0.0.1" ? HOST : "localhost"}:${PORT}`);
 }

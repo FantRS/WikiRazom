@@ -23,24 +23,16 @@
  *      created inside a writable parent), is writable, and is empty or --force is given.
  *   3. Write the studio files to a staging directory next to the studio directory. A failure here leaves the
  *      database untouched.
- *   4. Replace the database. PGlite: loaded into a sibling staging directory, the live directory is renamed to
- *      <dir>.previous, the staged copy is renamed into place, and <dir>.previous is removed. PostgreSQL:
- *      pg_restore --clean --if-exists.
- *   5. Move the staged studio files into place.
- * Guarantees and limits: steps 1 to 3 fail without changing the database. A PGlite replace whose final rename fails is
- * undone: the old directory is moved back. A leftover <dir>.previous (a crash mid-swap, or a failed cleanup) blocks the
- * next restore until someone removes it. Once step 4 succeeds it cannot be undone: pg_restore cannot be rolled back, and
- * the old PGlite directory is gone. If step 5 fails, restore reports that the database
- * was already replaced, keeps the prepared studio files in the reported staging directory, and says that part of the
- * studio may already have been replaced. The studio move is a sequence of renames, not one atomic step.
- *
- * PGlite: stop the server before backup or restore (two processes on one PGlite directory corrupt it). Backup and restore
- * refuse while server.pid in the parent directory names a live process (see assertNoRunningServer).
+ *   4. Підмінити файли Studio, зберігши попередні для відкату.
+ *   5. Відновити PGlite через перейменування або PostgreSQL однією транзакцією.
+ *   6. За помилки повернути файли Studio. Збій живлення під час заміни двох сховищ
+ *      вимагає ручної перевірки обох каталогів. Відновлювати лише при зупиненій вікі.
+ * PGlite operations refuse while server.pid in the parent directory names a live process (see assertNoRunningServer).
  * Studio snapshot: taken with SQLite's VACUUM INTO, so it is consistent even while the server is running.
  * PostgreSQL: pg_dump / pg_restore must be available (PATH or PG_BIN).
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -200,6 +192,9 @@ function isRegularFile(path: string): boolean {
 async function collectStudio(dir: string): Promise<{ entries: TarEntry[]; files: number }> {
     const entries: TarEntry[] = [];
     let files = 0;
+    if (existsSync(join(dir, "db.json")) || existsSync(join(dir, "journal.ndjson"))) {
+        throw new Error("Studio містить JSON-сховище. Архів v2 підтримує лише SQLite. Спершу перевірте перенесення схем у SQLite.");
+    }
     const db = join(dir, "studio.db");
     if (existsSync(db)) entries.push({ name: "studio/studio.db", data: await snapshotSqlite(db) });
     for (const name of ["webhooks.json", "settings.json"]) {
@@ -328,6 +323,7 @@ async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): 
 
     // The studio is prepared first: if that fails, the database has not been touched.
     const staging = studio && studioDir ? await stageStudio(studioDir, studio.files) : null;
+    const rollback = staging && studioDir ? installStudio(studioDir, staging) : undefined;
     try {
         if (opts.target.kind === "pglite") {
             await restorePgliteData(resolve(opts.target.dir), dbData);
@@ -335,10 +331,11 @@ async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): 
             await restorePostgresDump(opts.target.url, dbData, opts.pgBin);
         }
     } catch (err) {
-        if (staging) rmSync(staging, { recursive: true, force: true });
+        rollback?.();
+        if (staging) cleanupStudio(staging);
         throw err;
     }
-    if (staging && studioDir) commitStudio(studioDir, staging);
+    if (staging) cleanupStudio(staging);
     return {
         target: describeTarget(opts.target),
         format: manifest.database.format,
@@ -542,7 +539,7 @@ async function restorePostgresDump(url: string, dump: Buffer, pgBin?: string): P
     const file = join(tmpdir(), `wrz-restore-${process.pid}-${Date.now()}.dump`);
     writeFileSync(file, dump);
     try {
-        await run(bin, ["--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--dbname", url, file]);
+        await run(bin, ["--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--dbname", url, file]);
     } finally {
         rmSync(file, { force: true });
     }
@@ -560,10 +557,9 @@ function studioRelPath(name: string): string {
 
 /** Writes the studio files into a staging directory next to the studio directory. Nothing in the studio dir changes. */
 async function stageStudio(dir: string, files: { rel: string; data: Buffer }[]): Promise<string> {
-    const staging = `${dir}.restoring-${process.pid}`;
-    rmSync(staging, { recursive: true, force: true });
+    mkdirSync(dirname(dir), { recursive: true });
+    const staging = mkdtempSync(`${dir}.restoring-`);
     try {
-        mkdirSync(staging, { recursive: true });
         for (const { rel, data } of files) {
             const dest = join(staging, ...rel.split("/"));
             mkdirSync(dirname(dest), { recursive: true });
@@ -576,25 +572,42 @@ async function stageStudio(dir: string, files: { rel: string; data: Buffer }[]):
     }
 }
 
-/**
- * Moves the staged studio files into the studio directory, replacing the old ones. Runs after the database was
- * replaced, so a failure here cannot be rolled back: the error says so and keeps the staging directory.
- */
-function commitStudio(dir: string, staging: string): void {
+function cleanupStudio(staging: string): void {
+    try { rmSync(staging, { recursive: true, force: true }); }
+    catch { console.warn(`Після відновлення залишився каталог ${staging}. Перевірте його вручну.`); }
+}
+
+/** Старі файли зберігаємо до успішного завершення транзакції відновлення. */
+function installStudio(dir: string, staging: string): () => void {
+    const previous = join(staging, "previous");
+    const saved: string[] = [];
+    const installed: string[] = [];
+    const rollback = () => {
+        try {
+            for (const name of installed) renameSync(join(dir, name), join(staging, name));
+            for (const name of saved) renameSync(join(previous, name), join(dir, name));
+        } catch (err) {
+            throw new Error(`Не вдалося повернути файли Studio. Збережіть обидва каталоги ${dir} та ${staging}. ${errText(err)}`);
+        }
+    };
     try {
         mkdirSync(dir, { recursive: true });
-        for (const name of STUDIO_REPLACED) rmSync(join(dir, name), { recursive: true, force: true });
-        for (const name of ["studio.db", "webhooks.json", "settings.json", "files"]) {
-            const src = join(staging, name);
-            if (existsSync(src)) renameSync(src, join(dir, name));
+        mkdirSync(previous);
+        for (const name of STUDIO_REPLACED) {
+            if (!existsSync(join(dir, name))) continue;
+            renameSync(join(dir, name), join(previous, name));
+            saved.push(name);
         }
+        for (const name of [...STUDIO_FILES, "files"]) {
+            if (!existsSync(join(staging, name))) continue;
+            renameSync(join(staging, name), join(dir, name));
+            installed.push(name);
+        }
+        return rollback;
     } catch (err) {
-        throw new Error(
-            `База даних уже відновлена, але встановити файли студії у ${dir} не вдалося: ${errText(err)}. ` +
-                `Частину файлів студії могло бути вже замінено. Підготовлені файли лишилися в ${staging}: перенесіть їх вручну або повторіть відновлення після усунення причини.`,
-        );
+        rollback();
+        throw err;
     }
-    rmSync(staging, { recursive: true, force: true });
 }
 
 /* ---------- legacy archives (before format v2) ---------- */

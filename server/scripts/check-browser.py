@@ -83,6 +83,24 @@ def check_team(browser, url):
     mobile.reload(wait_until="networkidle")
     expect(mobile.get_by_text(addition).first).to_be_visible()
     assert reader.request.get(api).json()["version"] == 3
+    page.reload(wait_until="networkidle")
+    user = owner.request.get(url + "/api/auth/me").json()
+    page.evaluate("""([key, draft]) => localStorage.setItem(key, JSON.stringify(draft))""",
+                  ["wikirazom:editor-draft:" + user["id"] + ":" + doc,
+                   {"title": title, "markdown": "Чернетка версії 2", "savedAt": "2026-12-14T12:00:00Z", "baseVersion": 2}])
+    page.get_by_role("button", name="Редагувати", exact=True).first.click()
+    page.get_by_role("button", name="Відновити", exact=True).click(timeout=6000)
+    expect(page.get_by_role("button", name="Зберегти", exact=True)).to_be_disabled()
+    page.get_by_text("Переглянути поточну версію", exact=True).click()
+    expect(page.locator("details pre").first).to_contain_text(addition)
+    assert owner.request.get(api).json()["version"] == 3
+    print("OK — стара чернетка не затирає новішу версію")
+    page.locator(".page-edit [contenteditable=true]").first.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.insert_text("Термінова зміна")
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
+    assert "Термінова зміна" in draft["markdown"] and draft["baseVersion"] == 2
     assert not errors, errors
     print("OK — погодження та публікація версії 3")
 

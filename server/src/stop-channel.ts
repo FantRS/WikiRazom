@@ -105,7 +105,7 @@ export function usesPgliteFiles(env: NodeJS.ProcessEnv = process.env): boolean {
 function runningServerError(info: ServerPidInfo, dir: string): ServerRunningError {
     return new ServerRunningError(
         `Сервер уже працює (pid ${info.pid}, порт ${info.port}, запущено ${info.startedAt}). ` +
-            `Каталог PGlite ${resolve(dir)} може використовувати лише один процес: два одночасно пошкодять базу. ` +
+            `Каталог даних ${resolve(dir)} може використовувати лише один процес WikiRazom. ` +
             "Зупиніть сервер командою npm run stop і повторіть.",
     );
 }

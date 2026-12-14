@@ -77,6 +77,11 @@ describe("one archive for the wiki and the studio (F12)", () => {
         expect(made.archive).toBe("wikirazom-v2");
         expect(made.studio).toEqual({ included: true, files: 1 });
 
+        const jsonDir = join(tmp, "legacy-json");
+        mkdirSync(jsonDir);
+        writeFileSync(join(jsonDir, "db.json"), "{}");
+        await expect(backup({ target: { kind: "pglite", dir: src }, out: join(tmp, "legacy.tar.gz"), studioDir: jsonDir })).rejects.toThrow(/JSON-сховище/);
+
         const dst = join(tmp, "dst-pglite");
         const studioDst = join(tmp, "dst-studio");
         const result = await restore({ target: { kind: "pglite", dir: dst }, in: file, studioDir: studioDst });

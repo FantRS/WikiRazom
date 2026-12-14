@@ -4,11 +4,12 @@
  * pg_restore, which the embedded bundle does not ship: without them that case is skipped and says so.
  * Skip the whole PostgreSQL part with SKIP_PG=1.
  */
+import { createServer } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { readTar } from "../scripts/tar.js";
 import { flushSearchIndex } from "../src/search/indexer.js";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -175,14 +176,24 @@ describe.skipIf(skipPg)("backup/restore: PostgreSQL", () => {
         }
         if (!hasPgDump) console.warn("[backup.test] pg_dump/pg_restore не знайдено: дамп-цикл PostgreSQL пропущено.");
 
-        port = 55000 + Math.floor(Math.random() * 5000);
+
         const pwFile = join(dir, "pw.txt");
         writeFileSync(pwFile, "wrz");
         const bin = embeddedBin;
         execFileSync(join(bin, exeName("initdb")), ["-D", join(dir, "data"), "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+        // Запитуємо доступний порт IPv4 одразу перед запуском, бо довільний номер може вже використовуватися.
+        const probe = createServer();
+        await new Promise<void>((resolve, reject) => {
+            probe.once("error", reject);
+            probe.listen(0, "127.0.0.1", () => {
+                const address = probe.address();
+                if (address && typeof address !== "string") port = address.port;
+                probe.close(() => resolve());
+            });
+        });
         // pg_ctl drops administrator privileges on Windows, which the postgres binary itself refuses to run with.
         pgCtl = () => execFileSync(join(bin, exeName("pg_ctl")), ["-D", join(dir, "data"), "-m", "fast", "stop"], { stdio: "ignore" });
-        execFileSync(join(bin, exeName("pg_ctl")), ["-D", join(dir, "data"), "-o", `-p ${port}`, "-l", join(dir, "log.txt"), "-w", "start"], { stdio: "ignore" });
+        execFileSync(join(bin, exeName("pg_ctl")), ["-D", join(dir, "data"), "-o", `-h 127.0.0.1 -p ${port}`, "-l", join(dir, "log.txt"), "-w", "start"], { stdio: "ignore" });
         adminUrl = `postgres://wrz:wrz@127.0.0.1:${port}/postgres`;
     }, 180_000);
 
@@ -231,6 +242,22 @@ describe.skipIf(skipPg)("backup/restore: PostgreSQL", () => {
         } finally {
             await dst.close();
         }
+
+        // Залежне представлення блокує DROP. Попередні зміни транзакції та заміна Studio мають відкотитися.
+        const studio = join(dir, "new-studio"), current = join(dir, "previous-studio");
+        mkdirSync(studio); mkdirSync(current);
+        writeFileSync(join(studio, "settings.json"), '{"state":"new"}');
+        writeFileSync(join(current, "settings.json"), '{"state":"keep"}');
+        const bundle = join(dir, "rollback.dump");
+        await backup({ target: { kind: "postgres", url: srcUrl }, out: bundle, studioDir: studio, pgBin: pgDumpDir });
+        const check = await openDb({ url: dstUrl });
+        try {
+            await check.query("CREATE VIEW keep_users AS SELECT id FROM users");
+            await expect(restore({target:{kind:"postgres",url:dstUrl},in:bundle,pgBin:pgDumpDir,studioDir:current,force:true})).rejects.toThrow(/pg_restore/);
+            expect(readFileSync(join(current, "settings.json"),"utf8")).toBe('{"state":"keep"}');
+            await check.query("DROP VIEW keep_users");
+            expect(await snapshot(check)).toEqual(before);
+        } finally { await check.close(); }
 
         // Restoring over the non-empty source with --force brings it back to the same state.
         await restore({ target: { kind: "postgres", url: srcUrl }, in: file, force: true, pgBin: pgDumpDir });

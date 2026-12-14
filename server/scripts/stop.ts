@@ -6,7 +6,7 @@
  * Do not kill the server by hand while this waits: a hard kill can corrupt the PGlite WAL.
  */
 import { parseArgs } from "node:util";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PID_FILE, SHUTDOWN_REQUEST_FILE, dataDirFromEnv, isProcessAlive, readPidFile, removePidFile } from "../src/stop-channel.js";
 
@@ -37,7 +37,7 @@ async function main(): Promise<number> {
         console.log(USAGE);
         return 0;
     }
-    const dir = values.data ?? dataDirFromEnv(process.env);
+    const dir = values.data ?? (existsSync("data/pg19.enabled") ? "data/pg19" : dataDirFromEnv(process.env));
     const info = readPidFile(dir);
     if (!info) {
         removeStopRequest(dir);

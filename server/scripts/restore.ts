@@ -5,6 +5,7 @@
  * With DATABASE_URL: pg_restore --clean --if-exists (pg_restore from PATH or PG_BIN=<bin dir>).
  * A non-empty target is refused unless --force is given.
  */
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { describeTarget, resolveStudioDir, resolveTarget, restore } from "./backup-lib.js";
 
@@ -28,6 +29,9 @@ async function main(): Promise<void> {
     if (!values.in) {
         console.error(USAGE);
         process.exit(2);
+    }
+    if (!process.env.DATABASE_URL && !process.env.PGLITE_DIR && existsSync("data/pg19.enabled")) {
+        throw new Error("Налаштовано PostgreSQL 19. Використовуйте Резервна копія WikiRazom.cmd або явно задайте ціль для відновлення.");
     }
     const target = resolveTarget();
     console.log(`Ціль: ${describeTarget(target)}`);

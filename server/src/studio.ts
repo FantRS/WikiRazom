@@ -160,8 +160,26 @@ function trimTrailingSlashes(url: string): string {
     return url.slice(0, end);
 }
 
+// Запити в одному циклі подій спільно читають лише прив’язки схем. Права завжди обчислюються окремо.
+// Прибираємо очікування ДО відправлення SQL, щоб наступна подія не отримала старий знімок.
+export function projectLinkReader(db: Pick<Db, "query">) {
+    type Link = { project_id: string; space_id: string };
+    let waiting: Promise<Link[]> | undefined;
+    return () => {
+        waiting ??= new Promise<Link[]>((resolve, reject) => {
+            setImmediate(() => {
+                waiting = undefined;
+                try { resolve(db.query<Link>("SELECT project_id, space_id FROM studio_projects")); }
+                catch (error) { reject(error); }
+            });
+        });
+        return waiting;
+    };
+}
+
 export async function createStudio(opts: { db: Db; dataDir: string; publicUrl?: string; log?: Pick<Console, "log" | "error"> }): Promise<StudioBridge> {
     const { db } = opts;
+    const readLinks = projectLinkReader(db);
     mkdirSync(opts.dataDir, { recursive: true });
     const { createApp } = require(STUDIO_ROOT + "app.js");
     const { projectOf, SEG } = require(STUDIO_ROOT + "lib/util.js");
@@ -175,7 +193,7 @@ export async function createStudio(opts: { db: Db; dataDir: string; publicUrl?: 
      * one batched space check: the cost is the same whatever the number of linked spaces (see spaceLevels).
      */
     async function accessFor(actor: Actor): Promise<Omit<WikiAccess, "actor">> {
-        const rows = await db.query<{ project_id: string; space_id: string }>("SELECT project_id, space_id FROM studio_projects");
+        const rows = await readLinks();
         const spaces = await spaceLevels(db, actor, rows.map((r) => r.space_id));
         const levels = new Map<string, Level>();
         const archived = new Set<string>();

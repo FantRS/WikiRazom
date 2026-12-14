@@ -8,6 +8,7 @@ import { useMe } from "./AuthContext";
 import { RichEditor, type RichEditorHandle } from "./RichEditor";
 
 export interface PageEditValues {
+    baseVersion: number;
     title: string;
     contentMd: string;
     message: string;
@@ -45,7 +46,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (busy || pending) return;
+        if (busy || pending || textVersion !== page.version) return;
         // Nothing is sent before the editor has loaded; the stored body is never used in its place.
         const values = submittedText(title, message, editorRef.current?.getMarkdown());
         if (!values) return;
@@ -56,7 +57,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
             savedAt: new Date().toISOString(),
             baseVersion: textVersion,
         });
-        void onSubmit(values).then((saved) => {
+        void onSubmit({ ...values, baseVersion: textVersion }).then((saved) => {
             if (saved) clearDraft(userId, page.id);
         });
     };
@@ -74,7 +75,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
         setDraft(null);
     };
 
-    const textIsOld = textVersion < page.version;
+    const textIsOld = textVersion !== page.version;
 
     return (
         <form onSubmit={submit} className="page-edit">
@@ -86,7 +87,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                     <Button variant="default" size="sm" onClick={onCancel} disabled={busy}>
                         Скасувати
                     </Button>
-                    <Button type="submit" size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending}>
+                    <Button type="submit" size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending || textIsOld}>
                         {isProposal ? "Надіслати пропозицію" : "Зберегти"}
                     </Button>
                 </div>
@@ -122,8 +123,15 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
 
                 {textIsOld && (
                     <Alert variant="light" color="orange" title="Текст із застарілої версії">
-                        Текст відновлено з чернетки для версії {textVersion}, а сторінка вже має версію {page.version}. Збереження замінить поточну версію
-                        сторінки. Попередню версію можна переглянути в історії.
+                        Текст відновлено з чернетки для версії {textVersion}, а сторінка вже має версію {page.version}. Перевірте поточний текст нижче. Щоб зберегти зміни, спершу перенесіть потрібні фрагменти в редактор і підтвердьте узгодження.
+                        <details>
+                            <summary>Переглянути поточну версію</summary>
+                            <strong>{page.title}</strong>
+                            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{page.contentMd}</pre>
+                            <Button type="button" disabled={busy} onClick={() => setTextVersion(page.version)}>
+                                Узгоджено з версією {page.version}
+                            </Button>
+                        </details>
                     </Alert>
                 )}
 
