@@ -106,3 +106,24 @@
     .editor-root .editor-toolbar-scroll { gap: 4px; }
     .editor-root .editor-toolbar-scroll > * { flex-shrink: 0; }
 }
+
+.studio-options summary { cursor: pointer; font-size: 14px; color: var(--app-text-muted); }
+.studio-choices { max-height: 45vh; overflow: auto; }
+.studio-choices button {
+    display: flex; gap: 12px; align-items: center; width: 100%; padding: 14px 10px; border: 0; border-radius: 9px;
+    background: var(--app-sidebar-bg); color: var(--app-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.studio-choices button + button { margin-top: 5px; }
+.studio-choices button:hover { background: var(--app-active); }
+.studio-choices button span { flex: 1; overflow-wrap: anywhere; }
+.studio-choices button strong { font-size: 13px; color: var(--app-active-text); }
+.studio-choices button svg { color: var(--app-accent); }
+
+.page-backlinks summary { cursor:pointer; font-size:14px; font-weight:600; }
+.page-backlinks a { display:block; padding:6px 0; overflow-wrap:anywhere; }
+.agent-request { padding:16px; border:1px solid var(--app-border); border-radius:12px; overflow-wrap:anywhere; }
+.page-body .bn-block-content:has(> .studio-embed-host) { flex-wrap:wrap; }
+.page-body .studio-embed-host { flex:1 0 100%; min-width:0; width:100%; }
+.page-body .studio-embed-host .studio-embed-card { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; text-align:left; background:var(--app-sidebar-bg); }
+.page-body .studio-embed-host .diagram-card-text { min-width:min(135px,100%); }
+.page-body .studio-embed-host .diagram-card-action { margin-inline-start:auto; }

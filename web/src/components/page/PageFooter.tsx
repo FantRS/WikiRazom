@@ -1,6 +1,8 @@
 import { Badge } from "@mantine/core";
 import { IconCircleCheck } from "@tabler/icons-react";
-import type { PageDto } from "../../api";
+import { Link } from "react-router-dom";
+import { useAsync } from "../../hooks";
+import { api, type PageDto } from "../../api";
 import { ActorAvatar } from "../ActorAvatar";
 import { isValidDate } from "../../format";
 import { FeedbackBar } from "./FeedbackBar";
@@ -13,6 +15,8 @@ const verifiedDate = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "
  * renders it only while reading (not while editing), and print hides it.
  */
 export function PageFooter({ page }: { page: PageDto }) {
+    const links = useAsync(() => api.pageLinks(page.id),[page.id,page.version]);
+    const incoming = links.data?.filter(link => link.direction === "incoming") ?? [];
     const owner = page.owner;
     const verified = page.verifiedAt && isValidDate(page.verifiedAt) ? verifiedDate.format(new Date(page.verifiedAt)) : null;
 
@@ -35,6 +39,10 @@ export function PageFooter({ page }: { page: PageDto }) {
                 </div>
             )}
 
+            {incoming.length > 0 && <details className="page-backlinks">
+                <summary>На цю сторінку посилаються · {incoming.length}</summary>
+                {incoming.map(item => <Link key={item.id} to={`/p/${encodeURIComponent(item.id)}`}>{item.title}</Link>)}
+            </details>}
             <RelatedPages pageId={page.id} />
         </div>
     );

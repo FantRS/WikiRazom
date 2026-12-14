@@ -61,11 +61,11 @@ function renderHome(){
     .filter(p => hv === "all" || hv === "trash" || (hv === "fav" ? F.has(p.id) : p.folder === hv.slice(2)))
     .filter(p => !q || (p.name || "").toLowerCase().includes(q) || (p.tags || []).some(t => t.toLowerCase().includes(q)) || (p.folder || "").toLowerCase().includes(q));
   list.sort(S.homeSort === "name" ? (a,b) => (a.name || "").localeCompare(b.name || "", "uk") : (a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  $("#hCount").textContent = live.length ? plural(live.length, "проєкт", "проєкти", "проєктів") + (LIVE ? " у спільному просторі" : " у цьому браузері") : "Тут з'являться ваші схеми";
+  $("#hCount").textContent = live.length ? (WIKI ? plural(live.length, "схема", "схеми", "схем") : plural(live.length, "проєкт", "проєкти", "проєктів") + (LIVE ? " у спільному просторі" : " у цьому браузері")) : "Тут з'являться ваші схеми";
   // картки оновлюються по одній: незмінені елементи лишаються на місці (пошук і віддалені зміни не перебудовують усю сітку)
   const items = [];
   // у WikiRazom схему створює лише вікі (у своєму просторі), тож кнопок створення в студії немає
-  if(!S.projects.size) items.push(["__empty", `<div class="empty-home" style="grid-column:1/-1"><h2>Ще немає жодного проєкту</h2>${WIKI ? `<p class="hint">Схеми створюються в просторах WikiRazom: відкрийте простір і натисніть «Нова схема».</p>` : `<p class="hint">Створіть перший — з порожнього полотна або з шаблону.</p><button class="btn primary edit-only" data-act="new">${ic("plus")}Новий проєкт</button>`}</div>`]);
+  if(!S.projects.size) items.push(["__empty", `<div class="empty-home" style="grid-column:1/-1"><h2>Ще немає жодного проєкту</h2>${WIKI ? `<p class="hint">Тут з’являться схеми з доступних вам просторів.</p>` : `<p class="hint">Створіть перший — з порожнього полотна або з шаблону.</p><button class="btn primary edit-only" data-act="new">${ic("plus")}Новий проєкт</button>`}</div>`]);
   else {
     if(!(S.ro || WIKI || hv === "trash")) items.push(["__new", `<button class="card new edit-only" data-act="new"><span class="plus">${ic("plus")}</span>Новий проєкт</button>`]);
     for(const p of list){

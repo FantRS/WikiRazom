@@ -1,3 +1,4 @@
+import { backfillLinks } from "./page-links.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -50,6 +51,7 @@ async function migrate(db: Db) {
         await db.query(stmt);
     }
     // Search stems for pages written before they existed: batched, and a no-op once every page has them.
+    await backfillLinks(db);
     await backfillSearchIndex(db);
     await normalizeLegacyIdentities(db);
     await db.query(

@@ -3,6 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult, JSONRPCMessage, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { createAgentSpace, keySchema, requestSpace } from "./agent-workspace.js";
+import { linkedPages } from "./page-links.js";
+import { mergeResultAsync } from "./text-ops.js";
+import type { StudioBridge } from "./studio.js";
+import { listStudio, createStudioDiagram } from "./routes/diagrams.js";
 import { formatSize } from "./attachments.js";
 import { agentFromToken } from "./auth.js";
 import { settingsFor } from "./settings/store.js";
@@ -21,6 +26,7 @@ import { type Actor, AppError, badRequest, forbidden, type Level, rank, type Tok
 export interface McpContext {
     db: Db;
     services: Services;
+    studio?: StudioBridge;
 }
 
 const SERVER_NAME = "wikirazom";
@@ -207,6 +213,68 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         );
         toolKeys.set(name, new Set(Object.keys(opts.input)));
     };
+
+    const id = z.string().min(1).max(120).describe("Ідентифікатор сторінки або простору.");
+    const version = z.number().int().positive().describe("Номер версії зі збереженої історії.");
+    const message = z.string().trim().min(1).max(500).describe("Причина запиту або опис зміни для історії.");
+    const need = (name: string) => { if (!toolAllowed(me,name)) throw forbidden("Потрібен також інструмент " + name); };
+    addTool("get_links",{description:"Доступні вхідні та вихідні посилання /p/id. Приватні статті відфільтровано.",input:{pageId:id},annotations:READ},
+        async a=>JSON.stringify(await linkedPages(db,me,a.pageId)));
+    addTool("read_revision",{description:"Повертає текст, автора і назву конкретної версії.",input:{pageId:id,version},annotations:READ},
+        async a=>JSON.stringify(await svc.getRevision(me,a.pageId,a.version)));
+    addTool("request_space_access",{description:"Запит на доступ за відомим ключем простору. Рішення приймає адміністратор. Не змінює меж токена.",
+        input:{key:keySchema.describe("Ключ простору латиницею."),level:z.enum(["read","comment","propose","edit"]).describe("Потрібний рівень доступу."),reason:message},annotations:CREATE},
+        async a=>JSON.stringify(await requestSpace(db,me,a.key,a.level,a.reason)));
+    addTool("my_access_requests",{description:"Останні 50 власних запитів агента.",input:{},annotations:READ},
+        async ()=>JSON.stringify(await db.query("SELECT id,space_key,requested,status,created_at FROM agent_requests WHERE agent_id=$1 ORDER BY created_at DESC LIMIT 50",[me.id])));
+    addTool("create_space",{description:"Створює простір і дає агенту edit. Лише токен з явно вказаним create_space без обмежень просторами чи сторінками.",
+        input:{key:keySchema.describe("Ключ простору латиницею."),name:z.string().trim().min(1).max(100).describe("Назва нового простору.")},annotations:CREATE},
+        async a=>JSON.stringify(await createAgentSpace(db,me,a.key,a.name)));
+    addTool("list_studio_diagrams",{description:"Схеми простору з посиланнями для Markdown.",input:{spaceId:id},annotations:READ},
+        async a=>JSON.stringify(await listStudio(ctx,ctx.studio,me,a.spaceId)));
+    addTool("create_studio_diagram",{description:"Створити схему Studio із назви й необов’язкового Mermaid або DSL. Додайте отриманий url у статтю.",
+        input:{spaceId:id,name:z.string().trim().min(1).max(120).describe("Назва схеми."),text:z.string().max(200000).optional().describe("Mermaid або DSL Studio."),desc:z.string().max(2000).optional().describe("Опис схеми.")},annotations:CREATE},
+        async a=>JSON.stringify(await createStudioDiagram(ctx,ctx.studio,me,a.spaceId,a)));
+    addTool("upload_image",{description:"Додає вкладення PNG/JPEG/WebP/GIF і повертає Markdown для вставки. До 600000 байтів. Потрібен update_page.",
+        input:{pageId:id,fileName:z.string().min(1).max(200).describe("Назва з розширенням."),mimeType:z.enum(["image/png","image/jpeg","image/webp","image/gif"]).describe("Тип зображення."),
+            base64:z.string().min(4).max(800000).describe("Байти зображення у стандартному base64.")},annotations:CREATE},
+        async a=>{
+            need("update_page");
+            const settings=settingsFor(db);
+            await settings.ready;
+            if(!settings.get("content.attachmentsEnabled")) throw forbidden("Вкладення вимкнено");
+            const data=Buffer.from(a.base64,"base64");
+            if(data.toString("base64")!==a.base64) throw badRequest("Потрібен стандартний base64 без префікса");
+            const file=await svc.uploadAttachment(me,a.pageId,{fileName:a.fileName,mimeType:a.mimeType,data});
+            return JSON.stringify({file,markdown:"![Зображення]("+file.url+")"});
+        });
+    addTool("restore_page",{description:"Повернути назву й текст з version як нову ревізію. Потрібні актуальна baseVersion та update_page.",
+        input:{pageId:id,version,baseVersion:version,message},annotations:DIRECT_WRITE},
+        async a=>{
+            need("update_page");
+            const r=await svc.getRevision(me,a.pageId,a.version);
+            const saved=await svc.updatePage(me,a.pageId,{baseVersion:a.baseVersion,contentMd:r.contentMd,title:r.title,message:a.message});
+            return JSON.stringify({pageId:saved.id,version:saved.version,restored:a.version});
+        });
+    addTool("merge_page",{description:"Нова редакція тексту від baseVersion. Автоматично зливає незалежні правки. Конфлікт не записує. Потрібен update_page.",
+        input:{pageId:id,baseVersion:version,contentMd:z.string().max(1000000).describe("Повний Markdown вашої редакції від baseVersion."),message},annotations:DIRECT_WRITE},
+        async a=>{
+            need("update_page");
+            const base=await svc.getRevision(me,a.pageId,a.baseVersion);
+            if(base.contentMd===undefined) throw badRequest("Немає вихідної версії");
+            for(let attempt=0;attempt<3;attempt++){
+                const current=await svc.getPage(me,a.pageId);
+                if(rank(current.level)<rank("edit")) throw forbidden("Потрібен доступ на редагування");
+                const merge=await mergeResultAsync(base.contentMd,a.contentMd,current.contentMd);
+                if(merge.state!=="clean") throw new AppError(409,"conflict","Правки перетинаються або занадто великі. Зміни не записано");
+                if(merge.text===current.contentMd) return JSON.stringify({pageId:current.id,version:current.version,unchanged:true});
+                try {
+                    const saved=await svc.updatePage(me,a.pageId,{baseVersion:current.version,contentMd:merge.text,message:a.message});
+                    return JSON.stringify({pageId:saved.id,version:saved.version,merged:current.version!==a.baseVersion});
+                } catch(err) { if(!(err instanceof AppError && err.status===409)) throw err; }
+            }
+            throw new AppError(409,"conflict","Сторінка швидко змінюється");
+        });
 
     // ---- read tools ----
 

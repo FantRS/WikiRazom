@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconExternalLink, IconPlus, IconSchema } from "@tabler/icons-react";
+import { IconChevronRight, IconPlus, IconSchema } from "@tabler/icons-react";
 import { api, ApiError, type DiagramDto } from "../api";
 import { pluralUk } from "../format";
 import { useAsync } from "../hooks";
@@ -82,16 +82,16 @@ export function SpaceDiagrams({ spaceId, canCreate }: { spaceId: string; canCrea
     );
 }
 
-/** A diagram row; the whole row opens the diagram in the studio in a new tab. */
+/** A diagram row; the whole row opens the diagram in the studio. */
 function DiagramRow({ diagram }: { diagram: DiagramDto }) {
     return (
         <CompactRow
-            href={diagram.url}
+            href={diagram.url} sameTab
             ariaLabel={`Відкрити схему «${diagram.name}» у Студії схем`}
             icon={<IconSchema size={16} stroke={1.6} />}
             title={diagram.name}
             meta={`${diagram.nodeCount} ${pluralUk(diagram.nodeCount, "блок", "блоки", "блоків")}`}
-            end={<IconExternalLink size={14} stroke={1.6} className="home-row-external" aria-hidden />}
+            end={<IconChevronRight size={14} stroke={1.6} className="studio-row-arrow" aria-hidden />}
         />
     );
 }

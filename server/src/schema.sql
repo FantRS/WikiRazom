@@ -414,3 +414,24 @@ CREATE TABLE IF NOT EXISTS page_feedback (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (page_id, user_id)
 );
+
+-- Зв’язки зберігаються окремо від рекомендацій за подібністю тексту.
+CREATE TABLE IF NOT EXISTS page_links (
+    source_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    target_id TEXT NOT NULL,
+    PRIMARY KEY (source_id, target_id)
+);
+CREATE INDEX IF NOT EXISTS page_links_target ON page_links(target_id,source_id);
+CREATE TABLE IF NOT EXISTS wiki_backfills (name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS agent_requests (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    space_key TEXT NOT NULL,
+    requested TEXT NOT NULL CHECK (requested IN ('read','comment','propose','edit')),
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    decided_at TIMESTAMPTZ,
+    decided_by TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_pending_space ON agent_requests(agent_id,lower(space_key)) WHERE status='pending';

@@ -1,5 +1,5 @@
 import { Button } from "@mantine/core";
-import { IconExternalLink, IconSchema } from "@tabler/icons-react";
+import { IconArrowRight, IconSchema } from "@tabler/icons-react";
 import type { DiagramDto } from "../api";
 
 interface DiagramEmbedCardProps {
@@ -13,7 +13,7 @@ interface DiagramEmbedCardProps {
 /** How a link to a studio diagram looks in the read-only page: a card instead of a plain link. */
 export function DiagramEmbedCard({ href, linkText, diagram }: DiagramEmbedCardProps) {
     const name = diagram?.name ?? (linkText.replace(/^Схема:\s*/, "").trim() || "Схема");
-    const description = diagram?.desc ? diagram.desc : "Схема у Студії схем";
+    const description = diagram?.desc ? diagram.desc : "Студія схем";
 
     return (
         <div className="card-interactive diagram-card studio-embed-card" contentEditable={false}>
@@ -29,12 +29,10 @@ export function DiagramEmbedCard({ href, linkText, diagram }: DiagramEmbedCardPr
             <Button
                 component="a"
                 href={href}
-                target="_blank"
-                rel="noopener noreferrer"
                 variant="default"
                 size="xs"
                 className="diagram-card-action"
-                rightSection={<IconExternalLink size={14} />}
+                rightSection={<IconArrowRight size={14} />}
             >
                 Відкрити схему
             </Button>

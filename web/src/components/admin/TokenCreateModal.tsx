@@ -109,11 +109,11 @@ export function TokenCreateModal({ opened, onClose, agentId, onCreated }: TokenC
     const changeMaxLevel = (level: Level) => {
         setMaxLevel(level);
         // Reset tool selection to everything the new ceiling allows.
-        setTools(allowedTools(level));
+        setTools(allowedTools(level).filter(name => name !== "create_space"));
     };
 
     const allowed = allowedTools(maxLevel);
-    const allAllowedSelected = allowed.every((tool) => tools.includes(tool));
+    const allAllowedSelected = !tools.includes("create_space") && allowed.every((tool) => tool === "create_space" || tools.includes(tool));
 
     const submit = async () => {
         if (!name.trim() || busy) return;
@@ -256,7 +256,7 @@ export function TokenCreateModal({ opened, onClose, agentId, onCreated }: TokenC
                         last
                         action={
                             <Group gap={4} wrap="nowrap">
-                                <Button size="compact-xs" variant="subtle" onClick={() => setTools(allowed)}>
+                                <Button size="compact-xs" variant="subtle" onClick={() => setTools(allowed.filter(name => name !== "create_space"))}>
                                     Усі дозволені
                                 </Button>
                                 <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setTools([])}>

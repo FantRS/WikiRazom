@@ -17,10 +17,11 @@ type CompactRowProps = RowTarget & {
     roomy?: boolean;
     /** Accessible name for an external link. */
     ariaLabel?: string;
+    sameTab?: boolean;
 };
 
 /** One compact row inside a flush Surface: icon, truncating title, faint meta on the right. The whole row is the link. */
-export function CompactRow({ to, href, icon, title, meta, end, roomy, ariaLabel }: CompactRowProps) {
+export function CompactRow({ to, href, icon, title, meta, end, roomy, ariaLabel, sameTab }: CompactRowProps) {
     const className = `list-row home-row${roomy ? " is-roomy" : ""}`;
     const content = (
         <>
@@ -38,7 +39,7 @@ export function CompactRow({ to, href, icon, title, meta, end, roomy, ariaLabel 
     );
     if (href !== undefined) {
         return (
-            <a className={className} href={href} target="_blank" rel="noopener noreferrer" aria-label={ariaLabel}>
+            <a className={className} href={href} target={sameTab ? undefined : "_blank"} rel={sameTab ? undefined : "noopener noreferrer"} aria-label={ariaLabel}>
                 {content}
             </a>
         );

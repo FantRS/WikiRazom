@@ -7,6 +7,7 @@
  *
  * Inside `db.tx(async (t) => ...)` only `t` is used (PGlite is single-connection).
  */
+import { syncLinks } from "./page-links.js";
 import { semanticHits } from "./semantic.js";
 import { scanFile } from "./scanner.js";
 import { checkUpload, sha256Hex } from "./attachments.js";
@@ -14,6 +15,7 @@ import { agentsEnabled, createAgentToken, effectiveTokenLevel, forgetAgent, forg
 import { type Db, newId } from "./db.js";
 import { settingsFor } from "./settings/store.js";
 import { normalizeEmail, normalizeName } from "./identity.js";
+const STUDIO_TOKEN_TOOLS = new Set(["studio.list_projects", "studio.get_guide", "studio.read_diagram", "studio.edit_diagram", "studio.write_diagram", "studio.validate_diagram", "studio.find_nodes", "studio.list_comments", "studio.add_comment", "studio.resolve_comment", "studio.get_changes", "studio.list_changesets", "studio.revert_changeset", "studio.list_proposals"]);
 import { MCP_TOOLS } from "./contract.js";
 import { checkWebhookTarget, deliverTest, newWebhookSecret, normalizeEvents, parseWebhookUrl, type WebhookRow } from "./webhooks.js";
 import { normalizeMarkdown } from "./markdown.js";
@@ -1505,6 +1507,7 @@ async function insertRevision(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [newId(), pageId, version, title, contentMd, message, by.type, by.id],
     );
+    await syncLinks(t,pageId,contentMd,version === 1);
 }
 
 /** Bumps the version, stores the new state and its revision. Returns the new version number. */
@@ -2792,7 +2795,7 @@ function searchServices(db: Db): Part<"search" | "searchDetailed"> {
         const limit = clampLimit(i.limit,20,50);
         const hits = [...out.hits];
         let extra = 0;
-        if (a.type === "user" && hits.length < limit && typeof q === "string") {
+        if (hits.length < limit && typeof q === "string") {
             const more = await semanticHits(db,q,i.spaceId,readableIdsOnce).catch(()=>[]);
             for (const hit of more) {
                 if (hits.length >= limit) break;
@@ -3123,7 +3126,7 @@ function adminServices(db: Db): Part<
             const pageIds = i.pageIds ?? null;
             const tools = i.tools ?? null;
             if (tools !== null && !Array.isArray(tools)) throw badRequest("Інструменти мають бути списком назв");
-            const unknownTools = (tools ?? []).filter((n) => !MCP_TOOLS.some((tool) => tool.name === n));
+            const unknownTools = (tools ?? []).filter((n) => !MCP_TOOLS.some((tool) => tool.name === n) && !STUDIO_TOKEN_TOOLS.has(n));
             if (unknownTools.length) throw badRequest(`Невідомі інструменти: ${unknownTools.join(", ")}`);
             const created = await db.tx(async (t) => {
                 const out = await createAgentToken(t, {

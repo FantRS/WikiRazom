@@ -21,11 +21,19 @@ $("#eInsp").innerHTML = ic("panel"); $("#eInsp").addEventListener("click", () =>
 /* тема: явний вибір (кнопка) зберігається; без нього — як у системі (prefers-color-scheme), і стежимо за її зміною */
 const DARK_MQ = matchMedia("(prefers-color-scheme: dark)");
 // попередні версії записували «light» при кожному запуску, тож збережене «light» без позначки studio-theme-set — не вибір людини; «dark» — завжди вибір
-function storedTheme(){ try{ const v = localStorage.getItem("studio-theme"); return v === "dark" || (v === "light" && localStorage.getItem("studio-theme-set")) ? v : null; }catch(e){ return null; } }
+function storedTheme(){ try{
+  if(WIKI){
+    const choice = localStorage.getItem("mantine-color-scheme-value");
+    return choice === "light" || choice === "dark" ? choice : null;
+  }
+  const v = localStorage.getItem("studio-theme"); return v === "dark" || (v === "light" && localStorage.getItem("studio-theme-set")) ? v : null; }catch(e){ return null; } }
 function currentTheme(){ return storedTheme() || (DARK_MQ.matches ? "dark" : "light"); }
 function applyTheme(t, persist){
   document.documentElement.setAttribute("data-app-theme", t);
-  if(persist) try{ localStorage.setItem("studio-theme", t); localStorage.setItem("studio-theme-set", "1"); }catch(e){ /* сховище браузера недоступне (приватне вікно) — працюємо без нього */ }
+  if(persist) try{
+    if(WIKI) localStorage.setItem("mantine-color-scheme-value", t);
+    else { localStorage.setItem("studio-theme", t); localStorage.setItem("studio-theme-set", "1"); }
+  }catch(e){ /* сховище браузера недоступне (приватне вікно) — працюємо без нього */ }
   $$(".themeBtn").forEach(b => { b.innerHTML = ic(t === "dark" ? "sun" : "moon"); b.dataset.tip = t === "dark" ? "Світла тема" : "Темна тема"; b.setAttribute("aria-label", b.dataset.tip); });
   if(S.pid){ render(); drawMini(); }
 }

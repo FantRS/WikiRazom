@@ -263,5 +263,6 @@ async function bootServer(){
   try{ await loadDirectory(); S.prof = Object.fromEntries([...ST.dir.values()].map(u => [u.id, {id:u.id, name:u.name, avatarUrl:avatarFor(u.name, u.color), color:u.color}])); }catch(e){ /* довідник недоступний — покажемо, що є */ }
   if(h.user.role === "viewer") setReadOnly(true);
   if(h.user.kind === "user") document.body.dataset.role = h.user.role;
+  if(WIKI) mountWikiWorkspace();
   startApp({}); restoreOutbox();
 }

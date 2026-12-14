@@ -18,6 +18,17 @@ const agentRowId = (agent: AgentDto) => agent.id;
 const isAgentMuted = (agent: AgentDto) => agent.disabled;
 
 export function AgentsTab() {
+    const requests = useAsync(() => api.agentRequests(), []);
+    const [deciding, setDeciding] = useState(false);
+    async function decide(id: string,spaceId: string|null) {
+        setDeciding(true);
+        try {
+            await api.decideRequest(id,spaceId);
+            requests.reload();
+            notifySuccess(spaceId ? "Доступ надано" : "Запит відхилено");
+        } catch(error) { notifyError(error,"Не вдалося опрацювати запит"); }
+        finally { setDeciding(false); }
+    }
     const agents = useAsync(() => api.listAgents(), []);
     const [createOpened, createHandlers] = useDisclosure(false);
     const [tokensFor, setTokensFor] = useState<AgentDto | null>(null);
@@ -146,6 +157,18 @@ export function AgentsTab() {
                 права агент нічого не бачить.
             </Text>
 
+            {requests.error ? <Button onClick={() => requests.reload()}>Повторити завантаження запитів</Button> : null}
+            {requests.data?.map(r => (
+                <Stack key={r.id} className="agent-request" gap="xs">
+                    <Text fw={600}>{r.agent} просить доступ {r.requested} до «{r.space || r.key}»</Text>
+                    <Text size="sm">{r.reason}</Text>
+                    <Text size="xs">Доступ отримає агент у межах його токенів. {r.spaceId ? "" : "Простір із таким ключем відсутній або архівний."}</Text>
+                    <Group>
+                        <Button size="xs" disabled={!r.spaceId || deciding} onClick={() => decide(r.id,r.spaceId)}>Надати {r.requested}</Button>
+                        <Button size="xs" variant="default" disabled={deciding} onClick={() => decide(r.id,null)}>Відхилити</Button>
+                    </Group>
+                </Stack>
+            ))}
             <DataTable
                 label="Агенти"
                 data={list}

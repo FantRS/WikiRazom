@@ -557,3 +557,44 @@ h3.lbl{margin:0}
 .vp-go:hover:not(:disabled){text-decoration:underline}
 .vp-i .btn{height:28px;font-size:12px;flex-shrink:0}
 @media (max-width:860px){.vpanel{top:auto;bottom:124px;right:8px;left:8px;width:auto;max-height:45%}}
+
+/* Спільне оформлення WikiRazom. Самостійна Studio зберігає власну тему. */
+:root.wiki-studio {
+  --f-ui:"Inter Variable","Segoe UI",system-ui,sans-serif;
+  --accent:#5e5ad6; --accent-2:#4844bc; --accent-soft:#edecff; --accent-ring:#5e5ad63d;
+  --bg:#f7f7fb; --canvas:#f9f9fd; --dot:#dcddee; --surface-2:#f7f7fb; --hover:#f1f1fa;
+  --ink:#202136; --ink-2:#35374c; --muted:#595d74; --border:#e6e7f0; --press:#e6e5fa;
+  --k-default-s:#8987c2; --k-default-i:#25264b; --line:#727399;
+}
+:root.wiki-studio[data-app-theme="dark"] {
+  --bg:#0f1116; --canvas:#11131b; --dot:#282c3c; --surface:#191c25; --surface-2:#1e212c;
+  --ink:#eff0fa; --ink-2:#d3d6e5; --muted:#aeb3c5; --border:#333746; --hover:#2c3040; --press:#3b3e60;
+  --accent:#aba9ff; --accent-ink:#15142b; --accent-2:#c4c2ff; --accent-soft:#333159;
+  --k-default-s:#9996dc; --k-default-i:#f1efff; --line:#abaabf;
+}
+.wiki-studio .top { height:60px; padding-inline:20px; gap:10px; }
+.wiki-studio .top .logo { background: url("/favicon.svg") center/cover; border-radius:7px; }
+.wiki-studio .logo svg { display:none }
+.wiki-studio .wiki-back { color:var(--accent-2); font-weight:550; gap:6px; min-height:34px; background:var(--accent-soft); padding-inline:12px; }
+.wiki-studio .wiki-back::before { content:"←"; font-size:17px }
+.wiki-studio .pname { font-weight:650; font-size:15px }
+.wiki-studio .tb-r { gap:6px }
+.wiki-studio .tb-r .ib { border-radius:9px }
+.wiki-studio #pal,.wiki-studio #dock,.wiki-studio .card { border-radius:15px; box-shadow:0 4px 18px #2421540a,0 1px 3px #2421540c; }
+.wiki-studio .home-wrap { max-width:1120px }
+.wiki-studio .home-head h1 { letter-spacing:-.035em }
+.wiki-studio .btn { border-radius:9px; min-height:36px; font-weight:550 }
+.wiki-studio #wikiCreate label { display:grid; gap:6px; font-weight:550 }
+.wiki-studio #wikiCreate .fld { width:100%; height:40px; font-weight:400 }
+.wiki-studio #wikiCreate [role=alert] { color:var(--danger) }
+.wiki-studio #wikiCreate [role=alert]:empty { display:none }
+@media(max-width:860px){
+  .wiki-studio .top { height:52px; padding-inline:8px; gap:4px }
+  .wiki-studio .tb-r { gap:0 }
+  .wiki-studio #eWiki { font-size:0; gap:0; padding-inline:8px; order:-1; min-width:34px; justify-content:center }
+  .wiki-studio #eWiki::before { font-size:20px }
+  .wiki-studio #eHome { display:none }
+  .wiki-studio .tb-r .vsep { display:none }
+  .wiki-studio #eCrumbs { min-width:0; flex:1 }
+  .wiki-studio #pName { width:100%; min-width:0; font-size:14px; text-overflow:ellipsis }
+}

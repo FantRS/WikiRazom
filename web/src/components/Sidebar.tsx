@@ -7,7 +7,6 @@ import {
     IconBook,
     IconChevronRight,
     IconClockExclamation,
-    IconExternalLink,
     IconGitPullRequest,
     IconHome,
     IconLogout,
@@ -116,7 +115,7 @@ function FavoritesSection({ activePageId, onNavigate }: { activePageId: string |
     );
 }
 
-/** Compact "Схеми" group under the page tree; links open the diagram in the studio in a new tab. Hidden when empty or studio is off. */
+/** Compact "Схеми" group under the page tree; links stay in the workspace. Hidden when empty or studio is off. */
 function SidebarDiagrams({ spaceId, onNavigate }: { spaceId: string; onNavigate: () => void }) {
     const { diagramRev } = useSpaceContext();
     const diagrams = useAsync(() => api.listDiagrams(spaceId), [spaceId, diagramRev]);
@@ -126,12 +125,11 @@ function SidebarDiagrams({ spaceId, onNavigate }: { spaceId: string; onNavigate:
         <>
             <div className="nav-section-title">Схеми</div>
             {diagrams.data.map((diagram) => (
-                <a key={diagram.id} href={diagram.url} target="_blank" rel="noopener noreferrer" className="nav-item" onClick={onNavigate} title={diagram.name}>
+                <a key={diagram.id} href={diagram.url} className="nav-item" onClick={onNavigate} title={diagram.name}>
                     <span className="nav-item-icon">
                         <IconSchema size={16} />
                     </span>
                     <span className="nav-item-label">{diagram.name}</span>
-                    <IconExternalLink size={12} style={{ opacity: 0.5 }} />
                 </a>
             ))}
         </>
@@ -207,6 +205,10 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                             <span className="nav-item-label">AI-асистент</span>
                         </button>
                     )}
+                    <a className="nav-item" href="/studio/" onClick={onNavigate}>
+                        <span className="nav-item-icon"><IconSchema size={17} /></span>
+                        <span className="nav-item-label">Студія схем</span>
+                    </a>
                     <NavItem
                         to="/proposals"
                         label="Пропозиції"

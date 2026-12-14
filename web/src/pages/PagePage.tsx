@@ -619,6 +619,7 @@ function PageScreen({ pageId }: { pageId: string }) {
                     />
                     <MovePageModal opened={moveOpened} onClose={moveHandlers.close} page={page} onMoved={applyUpdated} />
                     <DiagramPickerModal
+                        spaceId={page.spaceId}
                         opened={pickerOpened}
                         onClose={pickerHandlers.close}
                         diagrams={diagrams.data}

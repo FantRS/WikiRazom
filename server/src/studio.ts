@@ -232,7 +232,7 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
         }
         // The wiki token's maxLevel caps writes; its tool allowlist (null = all) also gates the studio's own tools.
         const writes = atLeast(actor.token?.maxLevel ?? "read", "comment");
-        return { kind: "token", id: actor.token?.id ?? actor.id, tokenId: actor.token?.id, name: actor.name, role: writes ? "editor" : "viewer", access: readable, scope: writes ? "write" : "read", rate: 240, rev: auth.rev, wiki, tools: actor.token?.tools ?? null, wikiRef: ref };
+        return { kind: "token", id: actor.token?.id ?? actor.id, tokenId: actor.token?.id, name: actor.name, role: writes ? "editor" : "viewer", access: readable, scope: writes ? "write" : "read", rate: 240, rev: auth.rev, wiki, tools: actor.token?.tools?.filter(t => t.startsWith("studio.")).map(t => t.slice(7)) ?? null, wikiRef: ref };
     }
 
     async function principalFor(req: IncomingMessage): Promise<StudioPrincipal | null> {
@@ -398,7 +398,7 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
     function projectInfo(projectId: string) {
         const p = studio.store.get("projects", projectId);
         if (!p) return null;
-        return { name: String(p.name ?? ""), desc: String(p.desc ?? ""), nodeCount: Number(p.nodeCount ?? 0), updatedAt: p.updatedAt ?? null, deleted: !!p.deletedAt };
+        return { name: String(p.name ?? ""), desc: String(p.desc ?? ""), nodeCount: studio.store.count(`projects/${projectId}/nodes`), updatedAt: p.updatedAt ?? null, deleted: !!p.deletedAt };
     }
 
     return {

@@ -356,6 +356,7 @@ export function BlockEditor({
                 <>
                     <ShortcutsModal opened={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
                     <DiagramPickerModal
+                        spaceId={spaceId}
                         opened={studioOpen}
                         onClose={() => setStudioOpen(false)}
                         diagrams={studio.data}

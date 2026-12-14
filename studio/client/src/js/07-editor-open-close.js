@@ -80,7 +80,7 @@ function afterLoad(){
   if(sv && S.nodes.size){ S.fitted = true; S.view = sv; }
   if(!S.fitted){ S.fitted = true; if(S.nodes.size) fit(true, null, true); else { const r = svg.getBoundingClientRect(); S.view = {x:r.width/2 - 300, y:r.height/2 - 200, k:1}; } }
   render(); renderInspector(); // панель перебудовується лише тоді, коли змінився її предмет (див. inspKey)
-  if(!S.ro && !S.tourTried && !matchMedia("(max-width:860px)").matches){ S.tourTried = true; setTimeout(() => startTour(false), 600); }
+  if(!WIKI && !S.ro && !S.tourTried && !matchMedia("(max-width:860px)").matches){ S.tourTried = true; setTimeout(() => startTour(false), 600); }
 }
 function pruneSel(){
   for(const id of [...S.sel]) if(!S.nodes.has(id)) S.sel.delete(id);
@@ -93,7 +93,7 @@ function renderCrumbs(){
   while(cur && S.projects.has(cur) && guard++ < 6){ chain.unshift([cur, S.projects.get(cur)]); cur = S.projects.get(cur).parent; }
   const active = document.activeElement && document.activeElement.id === "pName";
   if(active) return;
-  c.innerHTML = `<button class="crumb hide-sm" data-go="">Проєкти</button><span class="sep hide-sm">/</span>` +
+  c.innerHTML = `<button class="crumb hide-sm" data-go="">${WIKI ? "Схеми" : "Проєкти"}</button><span class="sep hide-sm">/</span>` +
     chain.map(([id,pp]) => `<button class="crumb" data-go="${esc(id)}">${esc(pp.name)}</button><span class="sep">/</span>`).join("") +
     `<input class="pname fld" id="pName" value="${esc(p.name)}" aria-label="Назва проєкту" ${S.ro ? "readonly" : ""} size="${Math.max(6, Math.min(34, (p.name || "").length + 1))}">`;
   $$("[data-go]", c).forEach(b => b.addEventListener("click", () => go(b.dataset.go || null)));

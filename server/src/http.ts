@@ -13,6 +13,7 @@ import { MCP_TOOLS, type Services } from "./contract.js";
 import { type Db, dbPoolStats } from "./db.js";
 import { markdownPool } from "./markdown.js";
 import { textPool } from "./text-ops.js";
+import { registerWorkspace } from "./agent-workspace.js";
 import { registerMcp } from "./mcp.js";
 import { COMPRESS_MIN_BYTES, ETAG_MAX_BYTES, encodeBody, encodeStream, ifNoneMatchHits, isCompressibleType, negotiateEncoding, weakEtag } from "./runtime/compress.js";
 import { InFlightLimiter, RuntimeMetrics, TokenBuckets, WaitingLimiter } from "./runtime/metrics.js";
@@ -131,7 +132,7 @@ const EXPENSIVE_ROUTES = new Set([
 ]);
 const EXPENSIVE_MCP_TOOLS = new Set(["search", "validate_content"]);
 /** MCP tools that change content or comments: every tool above read level. */
-const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set(MCP_TOOLS.filter((t) => t.level !== "read").map((t) => t.name));
+const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set(MCP_TOOLS.filter((t) => t.level !== "read" || t.name === "request_space_access").map((t) => t.name));
 /** Attachment routes that take a file from the actor (both POST): a multipart upload and a URL import. */
 const TRANSFER_ROUTES: ReadonlySet<string> = new Set(["/api/pages/:id/attachments", "/api/pages/:id/attachments/from-url"]);
 /** The route that sends one attachment (GET); its file is held in memory while it is sent. */
@@ -466,7 +467,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     registerAdminRoutes(app, ctx);
     registerDiagramRoutes(app, ctx, studio);
     registerIntegrationRoutes(app, ctx, opts.digest ?? new Digest(db));
-    await registerMcp(app, { db, services });
+    registerWorkspace(app,ctx);
+    await registerMcp(app, { db, services, studio });
 
     return app;
 }

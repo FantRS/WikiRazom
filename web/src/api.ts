@@ -404,6 +404,9 @@ export const api = {
         put<GroupDto>(`/admin/groups/${encodeURIComponent(id)}/members`, { members, expectedMembers }),
 
     // ---- admin: agents and tokens
+    pageLinks: (id: string) => get<{id:string;title:string;direction:string}[]>(`/pages/${encodeURIComponent(id)}/links`),
+    agentRequests: () => get<{id:string;agent:string;key:string;space:string|null;spaceId:string|null;requested:string;reason:string}[]>("/admin/agent-requests"),
+    decideRequest: (id:string,spaceId:string|null) => post(`/admin/agent-requests/${encodeURIComponent(id)}`,{spaceId}),
     listAgents: () => get<AgentDto[]>("/admin/agents"),
     createAgent: (input: CreateAgentInput) => post<AgentDto>("/admin/agents", input),
     updateAgent: (id: string, input: UpdateAgentInput) => patch<AgentDto>(`/admin/agents/${encodeURIComponent(id)}`, input),
