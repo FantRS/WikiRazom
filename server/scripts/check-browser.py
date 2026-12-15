@@ -166,8 +166,11 @@ def main():
                 browser.close()
         finally:
             if proc.poll() is None:
-                subprocess.run(NODE + ["scripts/stop.ts", "--data", temp],
-                               cwd=SERVER, env=env, check=True)
+                if os.name == "nt":
+                    subprocess.run(NODE + ["scripts/stop.ts", "--data", temp],
+                                   cwd=SERVER, env=env, check=True)
+                else:
+                    proc.terminate()
             proc.wait(timeout=30)
 
 
