@@ -7,6 +7,7 @@ import { ActorAvatar } from "../ActorAvatar";
 import { isValidDate } from "../../format";
 import { FeedbackBar } from "./FeedbackBar";
 import { RelatedPages } from "./RelatedPages";
+import { ArticleGraph } from "./ArticleGraph";
 
 const verifiedDate = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" });
 
@@ -44,6 +45,7 @@ export function PageFooter({ page }: { page: PageDto }) {
                 {incoming.map(item => <Link key={item.id} to={`/p/${encodeURIComponent(item.id)}`}>{item.title}</Link>)}
             </details>}
             <RelatedPages pageId={page.id} />
+            <ArticleGraph pageId={page.id} title={page.title} />
         </div>
     );
 }

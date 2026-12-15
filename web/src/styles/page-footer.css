@@ -123,6 +123,40 @@
     color: var(--app-text-faint);
 }
 
+.article-graph { container-type: inline-size; display: grid; gap: 10px; }
+.article-graph-toggle {
+    justify-self: start; min-height: 40px; padding: 8px 12px; border: 1px solid var(--app-border);
+    border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; cursor: pointer;
+}
+.article-graph-toggle:hover { background: var(--app-surface-sunken); }
+.article-graph-toggle:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.article-graph-content { display: grid; gap: 8px; min-width: 0; }
+.article-graph-content p { margin: 0; color: var(--app-text-muted); font-size: 13px; }
+.article-graph-visual { position: relative; min-height: 360px; overflow: hidden; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface-sunken); }
+.article-graph-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.article-graph-lines polyline { fill: none; stroke: var(--app-text-faint); stroke-width: .35; }
+.article-graph-lines marker path { fill: var(--app-text-faint); }
+.article-graph-node { position: absolute; z-index: 1; display: block; width: clamp(92px, 23%, 160px); padding: 7px; transform: translate(-50%, -50%); overflow: hidden; border: 1px solid var(--app-border); border-radius: 9px; background: var(--app-surface); color: var(--app-text); text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.article-graph-node span { display: none; }
+.article-graph-node b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; font-weight: inherit; }
+.article-graph-visual.compact .article-graph-node { width: 30px; height: 30px; border-radius: 50%; padding: 5px 0; }
+.article-graph-visual.compact .article-graph-node span { display: inline; }
+.article-graph-visual.compact .article-graph-node b { display: none; }
+@container (max-width: 520px) {
+    .article-graph-visual .article-graph-node { width: 30px; height: 30px; border-radius: 50%; padding: 5px 0; }
+    .article-graph-node span { display: inline; }
+    .article-graph-node b { display: none; }
+}
+.article-graph-node.depth-0 { background: var(--app-surface-sunken); border-color: var(--app-accent); font-weight: 650; }
+.article-graph-node.depth-2 { border-style: dashed; }
+.article-graph-node:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.article-graph-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.article-graph-list li { max-width: 100%; padding: 8px 12px; border: 1px solid var(--app-border); border-radius: 999px; overflow-wrap: anywhere; }
+.article-graph-list li.depth-0 { border-color: var(--app-accent); background: var(--app-surface-sunken); font-weight: 650; }
+.article-graph-list li.depth-2 { opacity: .82; }
+.article-graph-list a { color: var(--app-text); }
+.article-graph-list a:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 3px; }
+
 .related-row-text {
     display: grid;
     min-width: 0;

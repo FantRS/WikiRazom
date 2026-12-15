@@ -20,6 +20,14 @@ $env:NODE_ENV = 'development'
 if ($Action -eq 'stop') {
     node --import tsx scripts/stop.ts --data ./data/pg19
     if ($LASTEXITCODE) { exit 1 }
+    $projectPid = Join-Path $env:LOCALAPPDATA 'WikiRazom\project\server.pid'
+    if (Test-Path $projectPid) {
+        $projectProcess = (Get-Content $projectPid -Raw | ConvertFrom-Json).pid
+        if (Get-Process -Id $projectProcess -ErrorAction SilentlyContinue) {
+            Write-Host 'Keeping PostgreSQL running for the project wiki.'
+            exit 0
+        }
+    }
     & "$bin\pg_ctl.exe" status -D $cluster -s
     if (!$LASTEXITCODE) {
         & "$bin\pg_ctl.exe" stop -D $cluster -m smart -w

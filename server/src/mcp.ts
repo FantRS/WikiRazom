@@ -214,6 +214,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         toolKeys.set(name, new Set(Object.keys(opts.input)));
     };
 
+    const responseFormat = z.enum(["text", "json"]).optional().describe("Формат відповіді, типово text.");
     const id = z.string().min(1).max(120).describe("Ідентифікатор сторінки або простору.");
     const version = z.number().int().positive().describe("Номер версії зі збереженої історії.");
     const message = z.string().trim().min(1).max(500).describe("Причина запиту або опис зміни для історії.");
@@ -315,6 +316,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description: "Дерево сторінок простору у вигляді відступів: назва (id, рівень, draft/stale). Вкажіть spaceId або spaceKey.",
             input: {
+                format: responseFormat,
                 spaceId: z.string().optional().describe("id простору (UUID). Можна замість spaceKey."),
                 spaceKey: z.string().optional().describe("Короткий ключ простору, наприклад ENG. Використовується, якщо spaceId не задано."),
             },
@@ -326,6 +328,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
             const space = await svc.getSpace(me, ref);
             const nodes = await svc.getTree(me, space.id);
             const body = outline(nodes);
+            if (args.format === "json") return JSON.stringify(nodes.map(({id,title})=>({id,title})));
             return `Простір ${space.key} — ${space.name} (${space.id})\n${body || "Сторінок немає."}`;
         },
     );
@@ -369,11 +372,15 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "read_page",
         {
             description: "Прочитати сторінку: заголовок із метаданими (версія, власник, перевірка, шлях, ваш рівень) і вміст у Markdown. Версію з цього виводу передавайте як baseVersion у зміни.",
-            input: { pageId: z.string().describe("id сторінки (UUID).") },
+            input: {
+                format: responseFormat,
+                pageId: z.string().describe("id сторінки (UUID)."),
+            },
             annotations: READ,
         },
         async (args) => {
             const p = await svc.getPage(me, args.pageId);
+            if (args.format === "json") return JSON.stringify({id:p.id,spaceId:p.spaceId,title:p.title,version:p.version,contentMd:p.contentMd});
             return `${pageHeader(p)}\n\n---\n\n${p.contentMd}`;
         },
     );
@@ -544,6 +551,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description: "Змінити сторінку напряму (без пропозиції): вміст, назву, мітки, інтервал перевірки. Потрібен рівень edit. Обов'язково baseVersion з read_page; при конфлікті версій зміна відхиляється. Віддавайте перевагу propose_edit.",
             input: {
+                format: responseFormat,
                 pageId: z.string().describe("id сторінки."),
                 baseVersion: z.number().int().min(1).describe("Поточна версія сторінки з read_page."),
                 contentMd: z.string().optional().describe("Новий вміст у Markdown; без поля вміст не змінюється."),
@@ -574,6 +582,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                 ...(args.icon !== undefined ? { icon: args.icon } : {}),
                 ...(args.cover !== undefined ? { cover: args.cover } : {}),
             });
+            if (args.format === "json") return JSON.stringify({id:p.id,version:p.version});
             return `Сторінку оновлено: «${oneLine(p.title)}», тепер версія ${p.version} (id ${p.id}).`;
         },
     );
@@ -583,6 +592,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description: "Створити сторінку напряму в просторі (або під батьківською сторінкою). Потрібен рівень edit. Віддавайте перевагу propose_new_page.",
             input: {
+                format: responseFormat,
                 spaceId: z.string().describe("id простору."),
                 parentId: z.string().nullable().optional().describe("id батьківської сторінки; без нього - верхній рівень простору."),
                 title: z.string().min(1).max(300).describe("Назва сторінки."),
@@ -603,6 +613,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                 cover: args.cover,
                 message: args.message,
             });
+            if (args.format === "json") return JSON.stringify({id:p.id,version:p.version});
             return `Сторінку створено: «${oneLine(p.title)}» (id ${p.id}, версія ${p.version}).`;
         },
     );
