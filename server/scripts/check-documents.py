@@ -20,6 +20,10 @@ def check(browser, url):
             for j, value in enumerate(row):
                 table.cell(i, j).text = value
         original = directory / "document.docx"
+        import base64
+        image=directory/"figure.png"
+        image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        word.add_picture(str(image))
         word.save(original)
         ctx = browser.new_context(viewport={"width": 1360, "height": 950}, color_scheme="light")
         page = ctx.new_page()
@@ -48,6 +52,16 @@ def check(browser, url):
         expect(page.locator("html")).to_have_attribute("data-density","compact")
         expect(page.locator("html")).to_have_attribute("lang","en")
         expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme","dark")
+        extra=ctx.new_page()
+        extra.goto(url+"/admin?tab=storage")
+        expect(extra.get_by_text("Storage",exact=True).first).to_be_visible()
+        expect(extra.get_by_text("Wiki attachments",exact=False).first).to_be_visible()
+        extra.goto(url+"/studio/")
+        expect(extra.locator("html")).to_have_attribute("lang","en")
+        expect(extra.locator("#hSettings")).to_have_attribute("data-tip","Settings")
+        expect(extra.locator(".empty-home h2")).to_have_text("No projects yet")
+        extra.close()
+        print("OK English admin and Studio")
         page.get_by_role("button",name="Language and appearance").first.click()
         page.get_by_text("Українська",exact=True).click()
         print("OK preferences")
@@ -115,11 +129,24 @@ def check(browser, url):
         scan=directory/"blank.pdf"
         blank.set_content("<div style='height:180px;background:gray'></div>")
         blank.pdf(path=str(scan),print_background=True)
+        blank.set_content("<canvas width=740 height=120></canvas><script>const c=document.querySelector('canvas').getContext('2d');c.font='bold 42px Arial';c.fillText('DOCUMENT PROJECT 2026',20,80)</script>")
+        scanned=directory/"scan.pdf"
+        blank.pdf(path=str(scanned),print_background=True)
         blank.close()
         page.get_by_role("button",name="Нова сторінка в корені простору").click()
         page.get_by_role("dialog").last.locator("input[type=file]").first.set_input_files(str(scan))
         page.get_by_text("Текст не знайдено",exact=False).first.wait_for()
         print("OK scan without text")
+        dialog=page.get_by_role("dialog").last
+        dialog.locator("input[type=file]").first.set_input_files(str(scanned))
+        expect(dialog.locator("textarea").first).to_have_value(__import__("re").compile(".*PROJECT.*",__import__("re").S),timeout=45000)
+        print("OK OCR")
+        dialog.locator("input[type=file]").first.set_input_files(str(original))
+        expect(dialog.locator("textarea").first).to_have_value(__import__("re").compile(".*wrz-image-.*",__import__("re").S))
+        with page.expect_response(lambda r: "/api/pages/" in r.url and r.request.method=="PATCH",timeout=15000) as save:
+            dialog.get_by_role("button",name="Створити",exact=True).click()
+        assert save.value.ok and "/api/attachments/" in save.value.json()["contentMd"]
+        print("OK DOCX embedded PNG")
         ctx.close()
 
 

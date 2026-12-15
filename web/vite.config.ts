@@ -1,3 +1,6 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname,join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -6,6 +9,28 @@ import { precompressDir } from "../server/scripts/precompress.ts";
 const apiTarget = process.env.API_TARGET ?? "http://localhost:3000"; // API_TARGET: a mock proxy for routes the live server lacks
 
 /** After the bundle is written, adds .br and .gz siblings that the server serves with Content-Encoding. */
+const resolve=createRequire(import.meta.url).resolve;
+const localize:Plugin={name:"wrz-localize",enforce:"pre",transform(code,id){
+    if(!id.includes("/web/src/") || !/\.tsx?$/.test(id) || !/[а-яіїєґ]/i.test(code) || /\/(ai|voice|google|editor\/paste)\/|\/(plural|format|markdown|useBrowserDictation)\.ts$/.test(id))return;
+    return createRequire(import.meta.url)("../studio/client/localize.cjs").transform(code,id);
+}};
+const assets:Record<string,string>={
+    "worker.min.js":join(dirname(resolve("tesseract.js/package.json")),"dist/worker.min.js"),
+    "core.js":join(dirname(resolve("tesseract.js-core/package.json")),"tesseract-core-lstm.wasm.js"),
+    ...Object.fromEntries(["ukr","eng"].map(l=>[l+".traineddata.gz",join(dirname(resolve("@tesseract.js-data/"+l+"/package.json")),"4.0.0_best_int",l+".traineddata.gz")]))
+};
+const ocr:Plugin={name:"local-ocr",configureServer(server){
+    server.middlewares.use("/ocr",(req,res,next)=>{
+        const name=req.url?.slice(1)??"";
+        if(!Object.hasOwn(assets,name))return next();
+        res.setHeader("Content-Type",name.endsWith(".js")?"application/javascript":"application/octet-stream");
+        import("node:fs").then(fs=>fs.createReadStream(assets[name]).pipe(res));
+    });
+},writeBundle(opts){
+    const dir=join(opts.dir!,"ocr");
+    mkdirSync(dir,{recursive:true});
+    for(const [name,from] of Object.entries(assets)) copyFileSync(from,join(dir,name));
+}};
 const precompress = (): Plugin => ({
     name: "wikirazom-precompress",
     apply: "build",
@@ -18,7 +43,7 @@ const precompress = (): Plugin => ({
 });
 
 export default defineConfig({
-    plugins: [react(), precompress()],
+    plugins: [localize, ocr, react(), precompress()],
     resolve: {
         alias: [
             // @git-diff-view/lowlight registers every highlight.js language on import (~340 kB gzipped in the diff chunk).

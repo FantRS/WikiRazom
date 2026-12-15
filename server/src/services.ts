@@ -10,6 +10,7 @@
 import { syncLinks } from "./page-links.js";
 import { semanticHits } from "./semantic.js";
 import { scanFile } from "./scanner.js";
+import { storeBlob, collectBlobs } from "./storage.js";
 import { checkUpload, sha256Hex } from "./attachments.js";
 import { agentsEnabled, createAgentToken, effectiveTokenLevel, forgetAgent, forgetToken, forgetUser, hashPassword } from "./auth.js";
 import { type Db, newId } from "./db.js";
@@ -839,7 +840,8 @@ async function lockPage(t: Db, id: string): Promise<PageRow> {
  * snapshot cannot miss a child that a concurrent create just added.
  */
 async function lockSpaceTree(t: Db, spaceId: string): Promise<void> {
-    await t.one("SELECT id FROM spaces WHERE id = $1 FOR UPDATE", [spaceId]);
+    // NO KEY UPDATE серіалізує зміни дерева, але не блокує KEY SHARE зовнішнього ключа Studio.
+    await t.one("SELECT id FROM spaces WHERE id = $1 FOR NO KEY UPDATE", [spaceId]);
 }
 
 /**
@@ -1656,7 +1658,7 @@ function spaceServices(db: Db): Part<"listSpaces" | "getSpace" | "createSpace" |
             const requestedPins = i.pinnedPageIds === undefined ? undefined : checkPinnedShape(i.pinnedPageIds);
             await db.tx(async (t) => {
                 // Read under the row lock: the other columns are kept as they are now, not as they were before this call.
-                const row = await t.one<SpaceRow>("SELECT * FROM spaces WHERE id = $1 AND archived_at IS NULL FOR UPDATE", [id]);
+                const row = await t.one<SpaceRow>("SELECT * FROM spaces WHERE id = $1 AND archived_at IS NULL FOR NO KEY UPDATE", [id]);
                 if (!row) throw notFound("Простір не знайдено");
                 // Only a value that differs from the stored one is checked: a legacy value the row already holds stays as it is.
                 if (requestedName !== undefined && requestedName !== row.name) checkSpaceField("name", requestedName);
@@ -3200,9 +3202,10 @@ function adminServices(db: Db): Part<
 // Attachments
 // ---------------------------------------------------------------------------
 
-const ATTACHMENT_META = "id, page_id, file_name, mime_type, size_bytes, uploaded_by_type, uploaded_by_id, created_at";
+const ATTACHMENT_META = "sha256, id, page_id, file_name, mime_type, size_bytes, uploaded_by_type, uploaded_by_id, created_at";
 
 interface AttachmentRow {
+    sha256: string;
     id: string;
     page_id: string;
     file_name: string;
@@ -3247,10 +3250,12 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
             await scanFile(file.data);
             const id = newId();
             await db.tx(async (t) => {
+                const hash=sha256Hex(file.data);
+                await storeBlob(t,pageId,hash,file.data);
                 await t.query(
                     `INSERT INTO attachments (id, page_id, file_name, mime_type, size_bytes, sha256, data, uploaded_by_type, uploaded_by_id)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-                    [id, pageId, file.fileName, file.mimeType, file.data.length, sha256Hex(file.data), file.data, a.type, a.id],
+                    [id, pageId, file.fileName, file.mimeType, file.data.length, hash, Buffer.alloc(0), a.type, a.id],
                 );
                 // The file name is part of the page's search text. Clearing the index stamp makes the page stale in this same
                 // commit, so the sweep re-indexes it even if the queued run below is lost (a crash after the commit).
@@ -3287,7 +3292,7 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
                 throw notFound("Вкладення не знайдено");
             });
             // Live rows only: a file deleted since the metadata read is missing, not an empty download.
-            const bytes = await db.one<{ data: Uint8Array }>("SELECT data FROM attachments WHERE id = $1 AND deleted_at IS NULL", [id]);
+            const bytes = await db.one<{ data: Uint8Array }>("SELECT b.data FROM attachments a JOIN attachment_blobs b USING(sha256) WHERE id = $1 AND deleted_at IS NULL", [id]);
             if (!bytes) throw notFound("Вкладення не знайдено");
             // A view over the bytes the driver returned, not a copy: each download holds one copy of the file in memory.
             const raw = bytes.data;
@@ -3307,6 +3312,7 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
             });
             await db.tx(async (t) => {
                 await t.query("UPDATE attachments SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL", [id]);
+                await collectBlobs(t,meta.sha256);
                 // Same freshness mark as an upload: the page's stems drop the file name in the sweep even if the run below is lost.
                 await t.query("UPDATE pages SET search_indexed_at = NULL WHERE id = $1", [meta.page_id]);
                 await audit(t, a, "attachment.delete", "attachment", id, { pageId: meta.page_id, fileName: meta.file_name });

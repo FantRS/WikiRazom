@@ -30,6 +30,8 @@
     "@tabler/icons-react": "^3.49.0",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.21",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/ukr": "^1.0.0",
     "dayjs": "^1.11.23",
     "docx": "^9.16.2",
     "dompurify": "^3.4.17",
@@ -44,7 +46,8 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-router-dom": "^7.18.4",
-    "recharts": "^3.10.1"
+    "recharts": "^3.10.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@blocknote/server-util": "^0.55.0",

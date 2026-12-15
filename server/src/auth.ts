@@ -152,8 +152,8 @@ export const sessionDaysOf = (db: Db): number => settingsFor(db).get("security.s
 /** Idle limit of a session in hours (security.sessionIdleHours); 0 turns the limit off. */
 export const sessionIdleHoursOf = (db: Db): number => settingsFor(db).get("security.sessionIdleHours");
 
-export async function createSession(db: Db, userId: string): Promise<string> {
-    const token = randomBytes(32).toString("base64url");
+export async function createSession(db: Db, userId: string, mfa=false): Promise<string> {
+    const token = (mfa?"mfa.":"")+randomBytes(32).toString("base64url");
     await db.query(
         `INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at)
          VALUES ($1, $2, now() + $3::int * interval '1 day', now())`,
@@ -192,7 +192,7 @@ async function touchSession(db: Db, hash: string): Promise<void> {
  * or the user is disabled.
  */
 export async function userFromSession(db: Db, token: string | undefined): Promise<Actor | null> {
-    if (!token) return null;
+    if (!token || (process.env.WIKI_REQUIRE_MFA==="1" && !token.startsWith("mfa."))) return null;
     const hash = sha256(token);
     const cache = db.inTx ? undefined : cachesOf(db).sessions;
     const hit = cache?.get(hash);

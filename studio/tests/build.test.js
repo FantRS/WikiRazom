@@ -10,11 +10,11 @@ const made = []; test.after(() => { for(const d of made) fs.rmSync(d, {recursive
 function sandbox(){
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "studio-build-")); made.push(d);
   fs.cpSync(path.join(CLIENT, "src"), path.join(d, "src"), {recursive:true});
-  for(const f of ["build.js", "agent-docs.md"]) fs.copyFileSync(path.join(CLIENT, f), path.join(d, f));
+  for(const f of ["build.js", "localize.cjs", "en.json", "agent-docs.md"]) fs.copyFileSync(path.join(CLIENT, f), path.join(d, f));
   fs.mkdirSync(path.join(d, "server", "lib"), {recursive:true}); fs.copyFileSync(path.join(LIB, "mermaid-core.js"), path.join(d, "server", "lib", "mermaid-core.js"));
   return d;
 }
-const run = (d, ...a) => cp.spawnSync(process.execPath, [path.join(d, "build.js"), "--no-minify", ...a], {encoding:"utf8"});
+const run = (d, ...a) => cp.spawnSync(process.execPath, [path.join(d, "build.js"), "--no-minify", ...a], {encoding:"utf8",env:{...process.env,NODE_PATH:path.dirname(path.dirname(require.resolve("wrz-ts-parser/package.json",{paths:[CLIENT]})))}});
 const addModule = (d, name, text) => fs.writeFileSync(path.join(d, "src", "js", name), text);
 
 test("чиста збірка проходить і пише обидві цілі", () => {

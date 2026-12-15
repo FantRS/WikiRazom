@@ -1,3 +1,4 @@
+import { collectBlobs } from "./storage.js";
 /**
  * Retention: removes what the retention settings and the server's own bookkeeping no longer need. One pass runs when the
  * server starts and then once a day (RetentionJob). Rows go in batches of PURGE_BATCH, so that other requests are not kept
@@ -82,6 +83,7 @@ export async function purgeExpired(db: Db, settings: Settings, opts: { now?: Dat
                 await t.query("DELETE FROM grants WHERE resource_type = 'page' AND resource_id = ANY($1::text[])", [ids]);
                 // Revisions, comments, attachments, proposals and favourites cascade from the page row.
                 await t.query("DELETE FROM pages WHERE id = ANY($1::text[])", [ids]);
+                await collectBlobs(t);
             });
             return ids;
         });

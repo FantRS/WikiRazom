@@ -2,7 +2,10 @@
   "name": "wikirazom",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "setup": "npm run setup -w server",
     "stop": "npm run stop -w server",
@@ -16,5 +19,8 @@
     "restore": "npm run restore -w server --",
     "test": "npm test -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+  },
+  "devDependencies": {
+    "wrz-ts-parser": "npm:typescript@^5.9.3"
   }
 }

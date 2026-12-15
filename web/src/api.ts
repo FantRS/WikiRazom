@@ -156,12 +156,14 @@ export interface CreateDiagramInput {
 
 export type ResourceType = "space" | "page";
 
+import messages from "../../studio/client/en.json" with {type:"json"};
 export class ApiError extends Error {
     readonly status: number;
     readonly code: string;
 
     constructor(status: number, code: string, message: string) {
-        super(message);
+        super(typeof document!=="undefined" && document.documentElement.lang==="en" && Object.hasOwn(messages,message)
+            ? messages[message as keyof typeof messages] : message);
         this.name = "ApiError";
         this.status = status;
         this.code = code;

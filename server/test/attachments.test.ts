@@ -92,6 +92,28 @@ const upload = (a: Actor, pageId: string, fileName: string, mimeType: string, da
 // ---- services: permissions and round trip -----------------------------------------
 
 describe("attachments: services", () => {
+    it("ізолює однакові вкладення і серіалізує квоту простору",async()=>{
+        const p=await page((await space()).id,"A");
+        const q=await page((await space()).id,"B");
+        const a=await human("edit",p),b=await human("edit",q);
+        const file=Buffer.from("shared-test-file");
+        const add=(u:Actor,id:string)=>upload(u,id,"f.txt","text/plain",file);
+        const old=process.env.WIKI_SPACE_BYTES;
+        try{
+            process.env.WIKI_SPACE_BYTES=String(file.length);
+            const results=await Promise.allSettled([add(a,p),add(a,p)]);
+            expect(results.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+            const x=(await svc.listAttachments(a,p))[0];
+            const y=await add(b,q);
+            expect(await db.one("SELECT count(*)::int n FROM attachment_blobs WHERE data=$1",[file])).toEqual({n:1});
+            await expect(svc.getAttachment(b,x.id)).rejects.toMatchObject({status:404});
+            await expect(svc.deleteAttachment(a,y.id)).rejects.toMatchObject({status:404});
+            await svc.deleteAttachment(a,x.id);
+            expect((await svc.getAttachment(b,y.id)).data).toEqual(file);
+            await svc.deleteAttachment(b,y.id);
+            expect(await db.one("SELECT count(*)::int n FROM attachment_blobs WHERE data=$1",[file])).toEqual({n:0});
+        }finally{if(old===undefined)delete process.env.WIKI_SPACE_BYTES;else process.env.WIKI_SPACE_BYTES=old;}
+    });
     it("editor uploads, lists and downloads the same bytes; audit records the upload", async () => {
         const sp = await space();
         const pg = await page(sp.id, "Схеми");

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isProcessAlive, readPidFile } from "../src/stop-channel.js";
+import { isHolderAlive, readPidFile } from "../src/stop-channel.js";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const pg19 = process.env.WIKIRAZOM_LOCAL_SETUP === "postgres-local";
@@ -10,7 +10,7 @@ const port = 3426;
 
 function running() {
     const info = readPidFile(data);
-    return info?.port === port && isProcessAlive(info.pid);
+    return info?.port === port && isHolderAlive(info);
 }
 
 async function ready() {

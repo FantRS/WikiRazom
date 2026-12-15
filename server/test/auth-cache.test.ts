@@ -79,6 +79,19 @@ async function makeAgent(count: number): Promise<{ agentId: string; tokens: { id
     return { agentId: ag.id, tokens };
 }
 
+it("у режимі MFA не приймає старі парольні сесії навіть з кешу",async()=>{
+    const user=await makeUser();
+    const plain=await createSession(db,user);
+    const mfa=await createSession(db,user,true);
+    expect(await userFromSession(db,plain)).toBeTruthy();
+    vi.stubEnv("WIKI_REQUIRE_MFA","1");
+    try{
+        expect(await userFromSession(db,plain)).toBeNull();
+        expect(await userFromSession(db,"mfa."+plain)).toBeNull();
+        expect(await userFromSession(db,mfa)).toMatchObject({id:user});
+    }finally{vi.unstubAllEnvs();}
+});
+
 describe("expired entries leave the cache", () => {
     it("an entry past its lookup window is removed by a sweep", async () => {
         const token = await createSession(db, await makeUser());

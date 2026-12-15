@@ -14,6 +14,11 @@ interface AttachmentIdRoute {
 }
 
 export function registerAttachmentRoutes(app: FastifyInstance, { db, services }: RouteCtx): void {
+    app.get("/api/admin/storage",async req=>{
+        const a=actorOf(req);
+        if(a.type!=="user" || !a.isAdmin) throw forbidden();
+        return (await import("../storage.js")).storageUsage(db);
+    });
     app.get<PageIdRoute>("/api/pages/:id/attachments", async (req) => services.listAttachments(actorOf(req), req.params.id));
 
     app.post<PageIdRoute>("/api/pages/:id/attachments", async (req, reply) => {

@@ -34,7 +34,7 @@ export interface SeedOptions {
 }
 
 export const SEED_DEFAULTS: SeedOptions = {
-    users: 250,
+    users: 500,
     groups: 10,
     spaces: 20,
     pages: 3000,
@@ -514,10 +514,11 @@ export async function seedDatabase(db: Db, opts: SeedOptions, log: (msg: string)
     for (let i = 0; i < opts.attachments; i++) {
         const p = pick(pages);
         const data = makePng(i);
+        await db.query("INSERT INTO attachment_blobs VALUES ($1,$2) ON CONFLICT DO NOTHING",[createHash("sha256").update(data).digest("hex"),data]);
         await db.query(
             `INSERT INTO attachments (id, page_id, file_name, mime_type, size_bytes, sha256, data, uploaded_by_type, uploaded_by_id, created_at)
              VALUES ($1, $2, $3, 'image/png', $4, $5, $6, 'user', $7, $8)`,
-            [newId(), p.id, `схема-${String(i + 1).padStart(3, "0")}.png`, data.length, createHash("sha256").update(data).digest("hex"), data, pick(userIds), isoAgo(rnd(90))],
+            [newId(), p.id, `схема-${String(i + 1).padStart(3, "0")}.png`, data.length, createHash("sha256").update(data).digest("hex"), Buffer.alloc(0), pick(userIds), isoAgo(rnd(90))],
         );
     }
     step(`${opts.attachments} вкладень`);

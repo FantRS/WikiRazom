@@ -11,6 +11,7 @@
     "perf": "bash tests/run-perf.sh"
   },
   "devDependencies": {
+    "wrz-ts-parser": "npm:typescript@5.9.3",
     "esbuild": "^0.24.2"
   }
 }

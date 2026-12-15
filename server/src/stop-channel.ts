@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -143,7 +144,7 @@ export function claimPidFile(dir: string, info: ServerPidInfo): void {
         } catch {
             throw unreadableEntryError(file);
         }
-        if (holder.pid !== process.pid && isProcessAlive(holder.pid)) throw runningServerError(holder, dir);
+        if (holder.pid !== process.pid && isHolderAlive(holder)) throw runningServerError(holder, dir);
         // Stale. It is removed only while it still holds the content judged stale, so an entry a concurrent start wrote survives.
         let current: string | undefined;
         try {
@@ -160,6 +161,20 @@ export function claimPidFile(dir: string, info: ServerPidInfo): void {
  * True while a process with this pid exists. Signal 0 sends nothing and only checks. EPERM means the process exists
  * but belongs to another user.
  */
+// Windows може повторно видати старий PID після перезапуску системи.
+// За відсутності надійного часу запуску лишаємо блокування чинним.
+export function isHolderAlive(info: ServerPidInfo):boolean {
+    if(!isProcessAlive(info.pid))return false;
+    const stamp=Date.parse(info.startedAt);
+    if(process.platform!=="win32" || info.pid===process.pid || !Number.isFinite(stamp) || !Number.isSafeInteger(info.pid) || info.pid<=0)return true;
+    try{
+        const start=execFileSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+            "[DateTimeOffset]::new((Get-Process -Id "+info.pid+" -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()"],
+            {encoding:"utf8",timeout:3000,windowsHide:true,stdio:["ignore","pipe","ignore"]});
+        return !(Number(start)>stamp+60000);
+    }catch{return true;}
+}
+
 export function isProcessAlive(pid: number): boolean {
     try {
         process.kill(pid, 0);

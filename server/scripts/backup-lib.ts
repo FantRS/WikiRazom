@@ -39,7 +39,7 @@ import { pipeline } from "node:stream/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { gunzipSync, createGzip } from "node:zlib";
 import { readTar, type TarEntry, tarHeader } from "./tar.js";
-import { PID_FILE, isProcessAlive, readPidFile } from "../src/stop-channel.js";
+import { PID_FILE, isHolderAlive, readPidFile } from "../src/stop-channel.js";
 
 export type Target = { kind: "pglite"; dir: string } | { kind: "postgres"; url: string };
 export type DbFormat = "pglite-tar.gz" | "pg-custom";
@@ -459,7 +459,7 @@ function assertNoRunningServer(dir: string): void {
             `Не вдалося перевірити, чи працює сервер (${errText(err)}). Якщо сервер не запущено, видаліть ${join(dataDir, PID_FILE)}. Нічого не змінено.`,
         );
     }
-    if (info && isProcessAlive(info.pid)) {
+    if (info && isHolderAlive(info)) {
         throw new Error(
             `Сервер WikiRazom працює (pid ${info.pid}, ${join(dataDir, PID_FILE)}). Спершу зупиніть його (npm run stop) і повторіть: ` +
                 "PGlite не можна бекапити або відновлювати, поки сервер використовує каталог. Нічого не змінено.",

@@ -21,22 +21,26 @@ export function CreatePageModal({ opened, onClose, spaceId, parentId }: CreatePa
     const { bumpTree } = useSpaceContext();
     const [title, setTitle] = useState("");
     const [content,setContent]=useState("");
+    const [media,setMedia]=useState(new Map<string,File>());
+    const [progress,setProgress]=useState("");
     const [reading,setReading]=useState(false);
     async function read(file:File|null){
         if(!file)return;
         setReading(true);
         try {
             const {importText}=await import("../documents");
-            const result=await importText(file);
+            const images=new Map<string,File>();
+            const result=await importText(file,images,setProgress);
+            setMedia(images);
             setContent(result);
             setTitle(file.name.replace(/\.[^.]+$/,"").slice(0,300));
         } catch(e){notifyError(e,"Не вдалося прочитати документ");}
-        finally{setReading(false);}
+        finally{setReading(false);setProgress("");}
     }
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
-        if (!opened) {setTitle("");setContent("");}
+        if (!opened) {setTitle("");setContent("");setMedia(new Map());}
     }, [opened]);
 
     const submit = async (event: FormEvent) => {
@@ -46,6 +50,19 @@ export function CreatePageModal({ opened, onClose, spaceId, parentId }: CreatePa
         setBusy(true);
         try {
             const page = await api.createPage({ spaceId, parentId, title: trimmed, contentMd:content });
+            if(media.size){
+                let body=content;
+                try{
+                    for(const [key,file] of media){
+                        if(!body.includes("![]("+key+")"))continue;
+                        const uploaded=await api.uploadAttachment(page.id,file);
+                        body=body.replaceAll("![]("+key+")","![]("+uploaded.url+")");
+                    }
+                }catch(error){notifyError(error,ui("Частину зображень не завантажено","Some images failed to upload"));}
+                if(body!==content)try{
+                    await api.updatePage(page.id,{baseVersion:page.version,contentMd:body});
+                }catch(error){notifyError(error,ui("Додайте зображення з вкладень","Insert images from attachments"));}
+            }
             bumpTree();
             onClose();
             navigate(`/p/${page.id}?edit=1`);
@@ -72,10 +89,11 @@ export function CreatePageModal({ opened, onClose, spaceId, parentId }: CreatePa
                     <FileButton onChange={read} accept=".docx,.pdf,.md,.markdown,.txt" disabled={busy||reading}>
                         {props=><Button {...props} variant="light" loading={reading}>{ui("Імпорт з файлу · Word, PDF, MD, TXT","Import file · Word, PDF, MD, TXT")}</Button>}
                     </FileButton>
+                    {progress && <Alert>{progress}</Alert>}
                     {content && <>
-                        <Alert>{ui("Перевірте текст перед створенням. Зображення й точна верстка не переносяться. Оригінал можна додати у вкладення.","Review the text before creating a page. Images and exact layout are omitted. Attach the original separately.")}</Alert>
-                        <Textarea label={ui("Вміст у Markdown","Markdown content")} minRows={4} maxRows={9} autosize value={content} onChange={e=>setContent(e.currentTarget.value)}/>
-                        <Button variant="subtle" onClick={()=>setContent("")}>{ui("Очистити імпорт","Clear import")}</Button>
+                        <Alert>{ui("Перевірте верстку й розпізнаний текст. Зображень Word","Review the text before creating a page. Check layout and OCR. Word images")} · {media.size}</Alert>
+                        <Textarea disabled={busy} label={ui("Вміст у Markdown","Markdown content")} minRows={4} maxRows={9} autosize value={content} onChange={e=>setContent(e.currentTarget.value)}/>
+                        <Button variant="subtle" onClick={()=>{setContent("");setMedia(new Map());}}>{ui("Очистити імпорт","Clear import")}</Button>
                     </>}
                     <Group justify="space-between" gap="sm">
                         <GoogleImportButton request={{ kind: "doc-page", spaceId, parentId }} label={ui("Імпортувати з Google Drive","Import from Google Drive")} onBeforeStart={onClose} />

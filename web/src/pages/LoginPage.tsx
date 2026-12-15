@@ -39,6 +39,8 @@ export function LoginPage() {
         if (!loading && me && fromStudio) window.location.replace(from);
     }, [loading, me, fromStudio, from]);
 
+    const [required,setRequired]=useState(false);
+    useEffect(()=>{fetch("/api/identity/status",{cache:"no-store"}).then(r=>r.json()).then(r=>setRequired(!!r.required)).catch(()=>{});},[]);
     const [setup, setSetup] = useState<boolean | null>(null);
     const [options,setOptions]=useState<NonNullable<Parameters<typeof api.setup>[3]>>({
         workspaceName:"WikiRazom",spaceName:"Команда",language:"uk",colorScheme:"auto",density:"comfortable",commentsEnabled:true,attachmentsEnabled:true,
@@ -144,7 +146,7 @@ export function LoginPage() {
                             </div>
 
                             {/* No native `required`: the browser would block submit before our Mantine errors can show. */}
-                            <form onSubmit={submit}>
+                            {!required && <form onSubmit={submit}>
                                 <Stack gap="md">
                                     {error && (
                                         <Alert color="red" variant="light" radius="md" icon={<IconAlertCircle size={18} />}>
@@ -221,7 +223,7 @@ export function LoginPage() {
                                         {setup ? ui("Створити вікі","Create wiki") : ui("Увійти","Sign in")}
                                     </Button>
                                 </Stack>
-                            </form>
+                            </form>}
                             {!setup && <IdentityButton />}
                         </Stack>
                     </Paper>

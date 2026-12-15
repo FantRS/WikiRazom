@@ -236,6 +236,12 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ
 );
+CREATE TABLE IF NOT EXISTS attachment_blobs (
+    sha256 TEXT PRIMARY KEY,
+    data BYTEA NOT NULL,
+    CHECK (sha256=encode(sha256(data),'hex'))
+);
+CREATE INDEX IF NOT EXISTS attachments_digest_idx ON attachments(sha256);
 CREATE INDEX IF NOT EXISTS attachments_page_idx ON attachments(page_id);
 
 -- Studio diagrams (Студія схем): every studio project belongs to one wiki space; access follows the space.

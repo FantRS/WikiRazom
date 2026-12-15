@@ -57,7 +57,7 @@ export function registerWorkspace(app: FastifyInstance,{db}: RouteCtx) {
             const row = await t.one("SELECT * FROM agent_requests WHERE id=$1 AND status='pending' FOR UPDATE",[req.params.id]);
             if (!row) throw notFound();
             if (spaceId) {
-                const target = await t.one("SELECT id FROM spaces WHERE id=$1 AND lower(key)=lower($2) AND archived_at IS NULL FOR UPDATE",[spaceId,row.space_key]);
+                const target = await t.one("SELECT id FROM spaces WHERE id=$1 AND lower(key)=lower($2) AND archived_at IS NULL FOR NO KEY UPDATE",[spaceId,row.space_key]);
                 if (!target) throw notFound();
                 await t.query(`INSERT INTO grants(id,resource_type,resource_id,principal_type,principal_id,level)
                     VALUES($1,'space',$2,'agent',$3,$4)

@@ -176,7 +176,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
     }));
 
     // Майстер працює лише на окремо увімкненій локальній інсталяції до появи першої команди.
-    const local = (req: FastifyRequest) => localSetup && req.raw.socket.remoteAddress === "127.0.0.1"
+    const local = (req: FastifyRequest) => localSetup && process.env.WIKI_REQUIRE_MFA!=="1" && req.raw.socket.remoteAddress === "127.0.0.1"
         && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "")
         && !req.headers.forwarded && !req.headers["x-forwarded-for"];
     app.get("/api/auth/setup", { config: { public: true } }, async (req, reply) => {
@@ -194,6 +194,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
     }
 
     app.post("/api/auth/login", { config: { public: true } }, async (req, reply) => {
+        if(process.env.WIKI_REQUIRE_MFA==="1") throw forbidden("Потрібен двофакторний вхід через Keycloak");
         const body = parseWith(loginBody, req.body);
         const email = body.email.trim().normalize("NFKC").toLowerCase();
         if (guard.isBlocked(email)) refuseLocked(reply, lockWindowMs());

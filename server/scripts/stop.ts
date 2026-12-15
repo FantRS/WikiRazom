@@ -8,7 +8,7 @@
 import { parseArgs } from "node:util";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PID_FILE, SHUTDOWN_REQUEST_FILE, dataDirFromEnv, isProcessAlive, readPidFile, removePidFile } from "../src/stop-channel.js";
+import { PID_FILE, SHUTDOWN_REQUEST_FILE, dataDirFromEnv, isHolderAlive, isProcessAlive, readPidFile, removePidFile } from "../src/stop-channel.js";
 
 // The same server/.env as index.ts, because PGLITE_DIR may be set there.
 try {
@@ -44,7 +44,7 @@ async function main(): Promise<number> {
         console.log(`Сервер не запущено: немає ${PID_FILE} у каталозі ${dir}.`);
         return 0;
     }
-    if (!isProcessAlive(info.pid)) {
+    if (!isHolderAlive(info)) {
         removePidFile(dir);
         removeStopRequest(dir);
         console.log(`Сервер не запущено: ${PID_FILE} застарілий (pid ${info.pid}). Файл видалено.`);

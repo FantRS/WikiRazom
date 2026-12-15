@@ -31,6 +31,10 @@ async function main(): Promise<void> {
     const studioDir = resolveStudioDir();
     console.log(`Студія схем: ${studioDir}`);
     const result = await backup({ target, out, pgBin: process.env.PG_BIN, studioDir });
+    if(target.kind==="postgres" && process.env.WIKI_VERIFY_BACKUP!=="0"){
+        const {verifyRestore}=await import("./verify-restore.js");
+        await verifyRestore(result.path);
+    }
     console.log(`Бекап створено: ${result.path}`);
     console.log(`Розмір: ${formatBytes(result.bytes)} (${result.format}, архів ${result.archive})`);
     if (result.studio.included) console.log(`Студія схем: включено, вкладень: ${result.studio.files}`);

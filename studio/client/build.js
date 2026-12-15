@@ -166,6 +166,7 @@ function script(target, {minify = !!ESB} = {}){
   const body = mods.map(m => `/* ---- ${m.name.replace(/^shared\//, "shared: ")} ---- */\n` + m.text).join("\n").replace("__AGENT_DOCS__", () => JSON.stringify(docsFor(target)).replace(/</g, "\\u003c"));
   let js = `(function(){\n"use strict";\nconst TARGET = ${JSON.stringify(target)};\nconst ARTIFACT_URL = ${JSON.stringify(ARTIFACT_URL).replace(/</g, "\\u003c")};\n${body}\n})();`;
   const compile = (code, what) => { try{ new vm.Script(code, {filename:`${target}${what}.js`}); }catch(e){ fail(`Збірка «${target}»${what}: код не розбирається — ${e.message}\n${(e.stack || "").split("\n").slice(0, 3).join("\n")}`); } };
+  if(target==="server") js=require("./localize.cjs").studioScript(js,read("body.html")+read("head.html"));
   compile(js, "");
   if(minify && ESB){
     js = ESB.transformSync(js, {minify:true, charset:"utf8", target:"es2020", legalComments:"none"}).code.replace(/\s+$/, "").replace(/\uFFFD/g, "\\ufffd"); // charset:utf8 розкриває \ufffd у літерал — повертаємо екранування

@@ -144,7 +144,10 @@ export function ThemeBridge({ children }: { children: ReactNode }) {
     },[prefs]);
     const language=prefs.language ?? settings.general.language;
     const density=prefs.density ?? settings.appearance.density;
-    useEffect(()=>{document.documentElement.lang=language;},[language]);
+    useLayoutEffect(()=>{
+        document.documentElement.lang=language;
+        try{localStorage.setItem("wrz.lang",language);}catch{}
+    },[language]);
 
     const { accent, radius, colorScheme } = appearance;
 

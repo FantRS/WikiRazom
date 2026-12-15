@@ -346,7 +346,8 @@ async function runEmployeeOp(ctx: Ctx, e: Employee, op: EmployeeOp): Promise<voi
             if (e.editable.length === 0) return void (await fallback());
             const n = pick(e.editable);
             const form = new FormData();
-            form.append("file", new Blob([new Uint8Array(pick(ctx.png))], { type: "image/png" }), `схема-${rnd(1_000_000)}.png`);
+            if(Math.random()<0.6) form.append("file",new Blob(["Звіт проєкту\n".repeat(2048)],{type:"text/plain"}),"звіт.txt");
+            else form.append("file", new Blob([new Uint8Array(pick(ctx.png))], { type: "image/png" }), `схема-${rnd(1_000_000)}.png`);
             await api(ctx, { method: "POST", path: `/api/pages/${n.id}/attachments`, cookie: c, form, rec: { name: "POST /api/pages/:id/attachments", kind: "write" } });
             return;
         }

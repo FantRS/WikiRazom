@@ -1,0 +1,48 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:net";
+import { randomBytes } from "node:crypto";
+import pg from "pg";
+import { findPgBin, restore } from "./backup-lib.js";
+
+// Відновлення лише у власний тимчасовий кластер. Адресу робочої БД не приймаємо.
+export async function verifyRestore(archive:string) {
+    const dir=mkdtempSync(join(tmpdir(),"wrz-verify-"));
+    const data=join(dir,"pg");
+    const old=process.env.PGPASSWORD;
+    const password=randomBytes(32).toString("hex");
+    let started=false;
+    const ctl=(...args:string[])=>execFileSync(findPgBin("pg_ctl"),["-D",data,"-w",...args],{stdio:"ignore"});
+    try {
+        const listener=createServer();
+        await new Promise<void>((ok,no)=>listener.once("error",no).listen(0,"127.0.0.1",ok));
+        const port=(listener.address() as {port:number}).port;
+        await new Promise<void>(ok=>listener.close(()=>ok()));
+        const pw=join(dir,"init");
+        writeFileSync(pw,password,{mode:0o600});
+        execFileSync(findPgBin("initdb"),["-D",data,"-E","UTF8","-A","scram-sha-256","-U","verify","--pwfile",pw],{stdio:"ignore"});
+        rmSync(pw);
+        ctl("-o","-h 127.0.0.1 -p "+port,"-l",join(dir,"pg.log"),"start");
+        started=true;
+        process.env.PGPASSWORD=password;
+        const url="postgresql://verify@127.0.0.1:"+port+"/postgres";
+        const result=await restore({target:{kind:"postgres",url},in:archive,studioDir:join(dir,"studio")});
+        const client=new pg.Client({connectionString:url});
+        await client.connect();
+        try{
+            const blobs=(await client.query("SELECT to_regclass('attachment_blobs') AS t")).rows[0].t;
+            const query=blobs?"SELECT a.*,b.data AS payload FROM attachments a LEFT JOIN attachment_blobs b USING(sha256) WHERE a.deleted_at IS NULL":"SELECT *,data AS payload FROM attachments WHERE deleted_at IS NULL";
+            const stats=(await client.query("SELECT (SELECT count(*) FROM pages) pages, (SELECT count(*) FROM users) users, count(*) files, count(*) FILTER (WHERE payload IS NULL OR size_bytes<>octet_length(payload) OR sha256<>encode(sha256(payload),'hex')) broken FROM ("+query+") active")).rows[0];
+            if(Number(stats.broken))throw Error("Пошкоджені вкладення");
+            if((await client.query("SELECT to_regclass('studio_docs') AS t")).rows[0].t)
+                stats.studio=(await client.query("SELECT count(*) n FROM studio_docs")).rows[0].n;
+            console.log("Відновлення перевірено",stats,"Studio files",result.studio.files);
+        }finally{await client.end();}
+    }finally{
+        if(old===undefined)delete process.env.PGPASSWORD;else process.env.PGPASSWORD=old;
+        if(started)ctl("-m","fast","stop");
+        rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:200});
+    }
+}
