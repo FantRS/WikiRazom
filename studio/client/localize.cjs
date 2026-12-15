@@ -15,21 +15,23 @@ function transform(code,id,studio=false,lookup=k=>dict[k]){
         const jsx=ts.isJsxText(n);
         const literal=ts.isStringLiteral(n)||ts.isNoSubstitutionTemplateLiteral(n);
         const p=n.parent;
-        if(studio && (ts.isTemplateHead(n)||ts.isTemplateMiddle(n)||ts.isTemplateTail(n)) && uk.test(n.text)){
+        const gate=studio?"__wrzEnglish":'globalThis.document?.documentElement.lang==="en"';
+        if((ts.isTemplateHead(n)||ts.isTemplateMiddle(n)||ts.isTemplateTail(n)) && uk.test(n.text)){
             const raw=n.text, en=parts(raw,lookup);
             if(en!==raw){
                 const a=n.getStart(ast)+1, b=n.end-(ts.isTemplateTail(n)?1:2);
-                edits.push([a,b,"$"+"{__wrzEnglish?"+JSON.stringify(en)+":"+JSON.stringify(raw)+"}"]);
+                edits.push([a,b,"$"+"{"+gate+"?"+JSON.stringify(en)+":"+JSON.stringify(raw)+"}"]);
             }
         }
+        if(literal && n.text==="uk-UA" && (ts.isCallExpression(p)||ts.isNewExpression(p)) && /DateTimeFormat|NumberFormat|toLocale(Date|Time)?String/.test(p.expression?.getText(ast)||""))
+            edits.push([n.getStart(ast),n.end,'('+gate+'?"en-GB":"uk-UA")']);
         if((jsx||literal)&&uk.test(n.text)&&p.name!==n&&!ts.isLiteralTypeNode(p)&&!ts.isCaseClause(p)&&
             !(ts.isCallExpression(p)&&["ui","t"].includes(p.expression.getText(ast)))&&
-            !(ts.isJsxAttribute(p)&&!["title","label","aria-label","placeholder","description","alt","tooltip","error","eyebrow","nothingFoundMessage","message","caption","confirmLabel","cancelLabel"].includes(p.name.getText(ast)))) {
+            !(ts.isJsxAttribute(p)&&!["title","label","aria-label","placeholder","description","alt","tooltip","error","eyebrow","nothingFoundMessage","message","caption","confirmLabel","cancelLabel","emptyTitle","errorTitle","searchLabel","emptyDescription","searchPlaceholder","newLabel","emptyText","errorText"].includes(p.name.getText(ast)))) {
             const raw=n.text;
             const en=parts(raw,lookup);
             if(en!==raw){
                 const start=jsx?n.pos:n.getStart(ast), end=n.end;
-                const gate=studio?"__wrzEnglish":'globalThis.document?.documentElement.lang==="en"';
                 const expr="("+gate+"?"+JSON.stringify(en)+":"+JSON.stringify(raw)+")";
                 edits.push([start,end,jsx||ts.isJsxAttribute(p)?"{"+expr+"}":expr]);
             }

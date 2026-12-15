@@ -433,6 +433,7 @@ export function DataTable<TData extends RowData>({
                                         {row.getVisibleCells().map((cell) => (
                                             <div
                                                 key={cell.id}
+                                                data-label={headerLabel(cell.column)}
                                                 role="cell"
                                                 className={`dt-cell${cell.column.id === DATA_TABLE_ACTIONS_COLUMN ? " is-actions" : ""}`}
                                             >

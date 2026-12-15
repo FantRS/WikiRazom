@@ -22,7 +22,7 @@ import {
     IconSun,
     IconUser,
 } from "@tabler/icons-react";
-import { api } from "../api";
+import { api,systemLabel } from "../api";
 import { useFavorites, type FavoriteItem } from "../discovery";
 import { atLeast } from "../levels";
 import { useAsync } from "../hooks";
@@ -167,7 +167,7 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
     return (
         <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
             <div style={{ padding: "12px 12px 8px" }}>
-                <Group gap={4} wrap="nowrap">
+                <Group className="sidebar-brand" gap={4} wrap="nowrap">
                 <UnstyledButton style={{flex:1,minWidth:0}} component={Link} to="/" className="workspace-switch" aria-label={ui("На головну","Go home")} onClick={onNavigate}>
                     <Group gap={10} wrap="nowrap">
                         <BrandMark />
@@ -175,8 +175,8 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                             <Text fw={700} size="md" truncate title={settings.general.workspaceName} className="brand-title" lh={1.2}>
                                 {settings.general.workspaceName}
                             </Text>
-                            <Text size="xs" truncate title={settings.general.tagline} c="var(--app-text-faint)" lh={1.2}>
-                                {settings.general.tagline}
+                            <Text size="xs" truncate title={systemLabel(settings.general.tagline)} c="var(--app-text-faint)" lh={1.2}>
+                                {systemLabel(settings.general.tagline)}
                             </Text>
                         </div>
                     </Group>

@@ -354,6 +354,8 @@ function renderNow0(){
   if(S.loaded.n && S.loaded.e && S.nodes.size === 0){
     em.hidden = false;
     em.firstElementChild.innerHTML = S.ro ? `<strong>Полотно порожнє</strong>У цьому проєкті ще немає блоків.` :
+      window.matchMedia?.("(pointer: coarse)")?.matches ?
+      `<strong>Додайте перший блок</strong>Торкніться фігури внизу або перетягніть її на полотно.` :
       `<strong>Порожнє полотно</strong>Перетягніть фігуру з панелі фігур, двічі клікніть по полотну або натисніть <span class="kbd">1</span>–<span class="kbd">9</span>.`;
   } else if(!(S.loaded.n && S.loaded.e)){
     em.hidden = false; em.firstElementChild.innerHTML = `<strong>Відкриваю схему…</strong>`;

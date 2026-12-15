@@ -29,7 +29,7 @@ export function GroupsTab() {
                 size: 240,
                 cell: ({ row }) => (
                     <Person
-                        name={row.original.name}
+                        name={row.original.isEveryone ? "Усі" : row.original.name}
                         icon={<IconUsersGroup size={16} stroke={1.8} />}
                         tone="teal"
                         suffix={
@@ -46,8 +46,8 @@ export function GroupsTab() {
                 id: "description",
                 header: "Опис",
                 size: 260,
-                cell: ({ getValue }) => {
-                    const text = getValue();
+                cell: ({ getValue,row }) => {
+                    const text = row.original.isEveryone ? "Усі люди в системі (агенти сюди не входять)" : getValue();
                     return text ? (
                         <Text size="sm" c="var(--app-text-muted)" lineClamp={1}>
                             {text}

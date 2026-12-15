@@ -1,3 +1,5 @@
+import { systemLabel } from "../../api";
+import { usePreferences } from "../../settings/SettingsProvider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Group, Text } from "@mantine/core";
 import { useBlocker, useSearchParams } from "react-router-dom";
@@ -66,6 +68,7 @@ interface TestState {
 
 /** Admin "Налаштування": registry-driven form with search, live checks, unsaved-changes guards and a save bar. */
 export function SettingsTab() {
+    const {language}=usePreferences();
     const state = useAsync(() => settingsApi.adminSettings(), []);
     const [params, setParams] = useSearchParams();
 
@@ -77,7 +80,15 @@ export function SettingsTab() {
     const [tests, setTests] = useState<Partial<Record<TestKind, TestState>>>({});
     const [confirmOff, setConfirmOff] = useState<string | null>(null);
 
-    const sections = useMemo(() => normalizeSections(state.data), [state.data]);
+    const sections = useMemo(() => normalizeSections(state.data).map(section=>({
+        ...section, title:systemLabel(section.title || SECTION_TITLES[section.id] || section.id),
+        fields:section.fields.map(field=>({
+            ...field,label:systemLabel(field.label),help:field.help && systemLabel(field.help),
+            unit:field.unit && systemLabel(field.unit),placeholder:field.placeholder && systemLabel(field.placeholder),
+            options:field.options?.map(option=>({...option,label:systemLabel(option.label),
+                description:option.description && systemLabel(option.description)})),
+        })),
+    })), [state.data,language]);
     const fieldIndex = useMemo(() => {
         const index = new Map<string, { field: SettingField; sectionId: string }>();
         for (const section of sections) {

@@ -30,7 +30,7 @@ export function AppLayout() {
     const [navOpened, navHandlers] = useDisclosure(false);
     const [searchOpened, searchHandlers] = useDisclosure(false);
     const [helpOpened, helpHandlers] = useDisclosure(false);
-    const isMobile = useMediaQuery("(max-width: 48em)") ?? false;
+    const isMobile = useMediaQuery("(max-width: 56.24em)") ?? false;
     const location = useLocation();
     const pageMatch = useMatch("/p/:pageId");
     // The matched child route as an element. PageTransition keeps the outgoing page's element while it fades out.
@@ -66,7 +66,7 @@ export function AppLayout() {
     });
 
     // Touch screens up to the navbar breakpoint: an edge swipe opens the sidebar panel, a swipe left closes it.
-    const touchNarrow = useMediaQuery("(max-width: 768px) and (pointer: coarse)") ?? false;
+    const touchNarrow = useMediaQuery("(max-width: 56.24em) and (pointer: coarse)") ?? false;
     useEdgeSwipe({ enabled: touchNarrow, open: navOpened, onOpen: navHandlers.open, onClose: navHandlers.close });
     // Applies the saved article text size here, so a page opened straight from a link already has it.
     useReadingFontSize();
@@ -77,10 +77,10 @@ export function AppLayout() {
                 <SkipLink />
                 <AppShell
                     header={{ height: 52, collapsed: !isMobile }}
-                    navbar={{ width: density==="compact"?Math.min(240,settings.appearance.sidebarWidth):settings.appearance.sidebarWidth, breakpoint: "sm", collapsed: { mobile: !navOpened, desktop: focusActive } }}
+                    navbar={{ width: density==="compact"?Math.min(240,settings.appearance.sidebarWidth):settings.appearance.sidebarWidth, breakpoint: "56.25em", collapsed: { mobile: !navOpened, desktop: focusActive } }}
                     padding={0}
                 >
-                    <AppShell.Header className="app-mobile-header">
+                    <AppShell.Header inert={!isMobile} className="app-mobile-header">
                         <Group h="100%" px="sm" justify="space-between" wrap="nowrap">
                             <Group gap="xs" wrap="nowrap" style={{minWidth:0,flex:1}}>
                                 <Burger
@@ -108,7 +108,7 @@ export function AppLayout() {
 
                     {/* An aside, not a nav: the sidebar holds its own navigation landmarks (Sidebar, page tree), and a
                         nav around them would be a second, unnamed one. */}
-                    <AppShell.Navbar component="aside" aria-label="Бічна панель" className="app-navbar" p={0}>
+                    <AppShell.Navbar inert={isMobile && !navOpened} component="aside" aria-label="Бічна панель" className="app-navbar" p={0}>
                         <Sidebar onNavigate={closeNav} onSearch={openSearch} />
                     </AppShell.Navbar>
 

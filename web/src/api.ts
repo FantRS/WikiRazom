@@ -157,13 +157,18 @@ export interface CreateDiagramInput {
 export type ResourceType = "space" | "page";
 
 import messages from "../../studio/client/en.json" with {type:"json"};
+// Тільки для системних підписів. Дані користувача перекладати не можна.
+export function systemLabel(value:string):string {
+    return typeof document!=="undefined" && document.documentElement.lang==="en" && Object.hasOwn(messages,value)
+        ? messages[value as keyof typeof messages] : value;
+}
+
 export class ApiError extends Error {
     readonly status: number;
     readonly code: string;
 
     constructor(status: number, code: string, message: string) {
-        super(typeof document!=="undefined" && document.documentElement.lang==="en" && Object.hasOwn(messages,message)
-            ? messages[message as keyof typeof messages] : message);
+        super(systemLabel(message));
         this.name = "ApiError";
         this.status = status;
         this.code = code;

@@ -11,7 +11,7 @@ const apiTarget = process.env.API_TARGET ?? "http://localhost:3000"; // API_TARG
 /** After the bundle is written, adds .br and .gz siblings that the server serves with Content-Encoding. */
 const resolve=createRequire(import.meta.url).resolve;
 const localize:Plugin={name:"wrz-localize",enforce:"pre",transform(code,id){
-    if(!id.includes("/web/src/") || !/\.tsx?$/.test(id) || !/[а-яіїєґ]/i.test(code) || /\/(ai|voice|google|editor\/paste)\/|\/(plural|format|markdown|useBrowserDictation)\.ts$/.test(id))return;
+    if(!id.includes("/web/src/") || !/\.tsx?$/.test(id) || !/[а-яіїєґ]/i.test(code) || /\/(editor\/paste)\/|\/(markdown)\.ts$/.test(id))return;
     return createRequire(import.meta.url)("../studio/client/localize.cjs").transform(code,id);
 }};
 const assets:Record<string,string>={

@@ -1,12 +1,14 @@
-const relativeFormat = new Intl.RelativeTimeFormat("uk", { numeric: "auto" });
-const dateFormat = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "short", year: "numeric" });
-const dateTimeFormat = new Intl.DateTimeFormat("uk-UA", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-});
+const english = () => typeof document !== "undefined" && document.documentElement.lang === "en";
+function formats(locale: string) {
+    const relativeFormat = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+    const dateTimeFormat = new Intl.DateTimeFormat(locale, {
+        day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+    return { relativeFormat, dateFormat, dateTimeFormat };
+}
+const uk = formats("uk-UA"), en = formats("en-GB");
+const current = () => english() ? en : uk;
 
 /** True when the value is a parseable timestamp; missing or unparsable values are false. */
 export function isValidDate(iso: string | null | undefined): boolean {
@@ -31,23 +33,23 @@ export function formatRelative(iso: string | null | undefined): string {
     const hour = 60 * minute;
     const day = 24 * hour;
     if (abs < minute) return "щойно";
-    if (abs < hour) return relativeFormat.format(Math.round(diffMs / minute), "minute");
-    if (abs < day) return relativeFormat.format(Math.round(diffMs / hour), "hour");
-    if (abs < 30 * day) return relativeFormat.format(Math.round(diffMs / day), "day");
-    if (abs < 365 * day) return relativeFormat.format(Math.round(diffMs / (30 * day)), "month");
-    return relativeFormat.format(Math.round(diffMs / (365 * day)), "year");
+    if (abs < hour) return current().relativeFormat.format(Math.round(diffMs / minute), "minute");
+    if (abs < day) return current().relativeFormat.format(Math.round(diffMs / hour), "hour");
+    if (abs < 30 * day) return current().relativeFormat.format(Math.round(diffMs / day), "day");
+    if (abs < 365 * day) return current().relativeFormat.format(Math.round(diffMs / (30 * day)), "month");
+    return current().relativeFormat.format(Math.round(diffMs / (365 * day)), "year");
 }
 
 export function formatDate(iso: string | null | undefined): string {
     const date = parseDate(iso);
     if (!date) return "—";
-    return dateFormat.format(date);
+    return current().dateFormat.format(date);
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
     const date = parseDate(iso);
     if (!date) return "—";
-    return dateTimeFormat.format(date);
+    return current().dateTimeFormat.format(date);
 }
 
 /** Whole days from now to the given date; negative when in the future. NaN for an unparsable date. */
@@ -69,6 +71,7 @@ export function formatFileSize(bytes: number): string {
 }
 
 export function pluralUk(n: number, one: string, few: string, many: string): string {
+    if (typeof document !== "undefined" && document.documentElement.lang === "en") return Math.abs(n) === 1 ? one : many;
     const mod10 = n % 10;
     const mod100 = n % 100;
     if (mod10 === 1 && mod100 !== 11) return one;

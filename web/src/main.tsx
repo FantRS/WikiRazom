@@ -1,3 +1,4 @@
+import "./settings/initialLanguage";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";

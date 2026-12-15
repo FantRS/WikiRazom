@@ -45,7 +45,8 @@ describe("web/src static checks", () => {
 
     it("keeps no secrets in browser storage or cookies", () => {
         const storage = findings(/localStorage|sessionStorage|indexedDB|document\.cookie/);
-        expect(storage.filter((hit) => !STORAGE_ALLOWED.test(hit.split(":")[0]))).toEqual([]);
+        expect(storage.filter((hit) => !STORAGE_ALLOWED.test(hit.split(":")[0]) &&
+            hit.replace(/:\d+:/, ':') !== 'settings/initialLanguage.ts: if (localStorage.getItem("wrz.lang") === "en") document.documentElement.lang = "en";')).toEqual([]);
         expect(storage.filter((hit) => /document\.cookie|indexedDB/.test(hit))).toEqual([]);
         for (const file of files.filter((f) => STORAGE_ALLOWED.test(f.path))) {
             expect(file.text, file.path).not.toMatch(/(token|password|apiKey|api_key|secret|cookie)/i);

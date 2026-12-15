@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type AnimationEvent, type FormEvent } from
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Select, Checkbox, SimpleGrid, Alert, Button, Center, Loader, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
 import { IconAlertCircle, IconCheck, IconCircle, IconBook2 } from "@tabler/icons-react";
-import { api } from "../api";
+import { api,systemLabel } from "../api";
 import { useAuth } from "../components/AuthContext";
 import { BrandMark, BrandWordmark } from "../components/BrandMark";
 import { describeError } from "../format";
@@ -203,7 +203,7 @@ export function LoginPage() {
                                         withAsterisk
                                         data-autofocus
                                     />
-                                    <PasswordInput
+                                    <PasswordInput visibilityToggleButtonProps={{ "aria-label":ui("Показати або приховати пароль","Show or hide password") }}
                                         ref={passwordRef}
                                         size="md"
                                         label={ui("Пароль","Password")}
@@ -232,7 +232,7 @@ export function LoginPage() {
 
             <div className="login-showcase">
                 <div className="login-showcase-copy">
-                    <p className="login-tagline">{settings.appearance.loginHeadline}</p>
+                    <p className="login-tagline">{systemLabel(settings.appearance.loginHeadline)}</p>
                     <p className="login-lead">{settings.appearance.loginLead}</p>
                 </div>
                 {settings.appearance.loginShowFeatures && <LoginPreview />}

@@ -1,0 +1,90 @@
+{
+  "resetPasswordAllowed": true,
+  "otpPolicyCodeReusable": false,
+  "authenticatorConfig": [
+    {
+      "alias": "level2",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    }
+  ],
+  "resetCredentialsFlow": "Recover",
+  "authenticationFlows": [
+    {
+      "alias": "Recover",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "reset-credentials-choose-user",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticator": "reset-credential-email",
+          "priority": 20,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "priority": 30,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticator": "reset-password",
+          "priority": 40,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "alias": "Check",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        },
+        {
+          "flowAlias": "Second",
+          "priority": 20,
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL"
+        }
+      ]
+    },
+    {
+      "alias": "Second",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "authenticatorConfig": "level2"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "priority": 20,
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED"
+        }
+      ]
+    }
+  ],
+  "browserFlow": "Check"
+}
