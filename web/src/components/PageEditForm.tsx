@@ -1,3 +1,4 @@
+import { useText } from "../settings/SettingsProvider";
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Alert, Box, Button, Group, Stack, Textarea, TextInput } from "@mantine/core";
 import { IconGitPullRequest } from "@tabler/icons-react";
@@ -29,6 +30,7 @@ function formatDraftTime(savedAt: string): string {
 }
 
 export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditFormProps) {
+    const ui=useText();
     // Drafts belong to the signed-in account (see editor/drafts.ts), so every draft call is keyed by it.
     const userId = useMe().id;
     const [title, setTitle] = useState(page.title);
@@ -91,16 +93,15 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
         }}>
             <div className="page-edit-toolbar">
                 <span className={`page-edit-status${busy ? " is-busy" : ""}`} role="status" data-draft={draftStatus} aria-live="polite">
-                    {busy ? (mode === "propose" ? "Надсилаємо…" : "Зберігаємо…") : draftStatus === "failed" ? "Чернетку не збережено"
+                    {busy ? (mode === "propose" ? ui("Надсилаємо…","Sending…") : ui("Зберігаємо…","Saving…")) : draftStatus === "failed" ? ui("Чернетку не збережено","Draft not saved")
                         : draftStatus === "saved" ? "Чернетка на пристрої"
                         : mode === "propose" ? "Пропозиція змін" : "Редагування"}
                 </span>
                 <div className="page-edit-actions">
                     <Button variant="default" size="sm" onClick={onCancel} disabled={busy}>
-                        Скасувати
-                    </Button>
-                    <Button type="submit" title={isProposal ? undefined : "Зберегти (Ctrl+S / ⌘S)"} aria-keyshortcuts={isProposal ? undefined : "Control+s Meta+s"} size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending || textIsOld}>
-                        {isProposal ? "Надіслати пропозицію" : "Зберегти"}
+                        {ui("Скасувати","Cancel")}</Button>
+                    <Button type="submit" title={isProposal ? undefined : ui("Зберегти (Ctrl+S / ⌘S)","Save (Ctrl+S / ⌘S)")} aria-keyshortcuts={isProposal ? undefined : "Control+s Meta+s"} size="sm" loading={busy} disabled={!title.trim() || !editorReady || pending || textIsOld}>
+                        {isProposal ? ui("Надіслати пропозицію","Submit suggestion") : ui("Зберегти","Save")}
                     </Button>
                 </div>
             </div>
@@ -159,8 +160,8 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                     className="page-title-input"
                     value={title}
                     onChange={(event) => { setTitle(event.currentTarget.value.replace(/[\r\n]+/g, " ")); setDraftStatus("typing"); }}
-                    placeholder="Назва сторінки"
-                    aria-label="Назва сторінки"
+                    placeholder={ui("Назва сторінки","Page title")}
+                    aria-label={ui("Назва сторінки","Page title")}
                     required
                     maxLength={300}
                     size="lg"
@@ -187,8 +188,8 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                 </Box>
 
                 <TextInput
-                    label={isProposal ? "Обґрунтування" : "Коментар до зміни"}
-                    placeholder={isProposal ? "Чому варто внести цю зміну" : "Що саме змінено"}
+                    label={isProposal ? ui("Обґрунтування","Reason") : ui("Коментар до зміни","Change summary")}
+                    placeholder={isProposal ? ui("Чому варто внести цю зміну","Why this change is needed") : ui("Що саме змінено","What changed")}
                     value={message}
                     onChange={(event) => setMessage(event.currentTarget.value)}
                     maxLength={500}

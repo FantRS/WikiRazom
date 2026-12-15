@@ -1,5 +1,5 @@
 import { registerIdentity } from "./identity.js";
-import { initializeTeam, needsSetup } from "../setup.js";
+import { initializeTeam, needsSetup, setupOptions } from "../setup.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { createSession, destroySession, hashPassword, markTourSeen, tourSeen, verifyPassword } from "../auth.js";
@@ -188,7 +188,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
             if (!local(req) || req.headers.origin !== "http://" + req.headers.host || !(await needsSetup(db))) {
                 throw forbidden("Початкове налаштування недоступне. Увійдіть до своєї команди.");
             }
-            const input = parseWith(z.object({ email: z.string().max(254), name: z.string().max(160), password: z.string().max(512) }).strict(), req.body);
+            const input = parseWith(z.object({ email: z.string().max(254), name: z.string().max(160), password: z.string().max(512), options: setupOptions.optional() }).strict(), req.body);
             return initializeTeam(db, input);
         });
     }

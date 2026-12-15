@@ -1,3 +1,4 @@
+import { useText } from "../settings/SettingsProvider";
 import { Tabs } from "@mantine/core";
 import { useSearchParams } from "react-router-dom";
 import { IconAdjustments, IconHistory, IconRobot, IconUsers, IconUsersGroup } from "@tabler/icons-react";
@@ -17,6 +18,7 @@ function isAdminTab(value: string | null): value is AdminTab {
 }
 
 export function AdminPage() {
+    const ui=useText();
     const me = useMe();
     const [searchParams, setSearchParams] = useSearchParams();
     const requested = searchParams.get("tab");
@@ -32,7 +34,7 @@ export function AdminPage() {
         <AppPage width="wide">
             <PageHeader
                 eyebrow="Робочий простір"
-                title="Адміністрування"
+                title={ui("Адміністрування","Administration")}
                 description="Користувачі, групи, агенти, налаштування і журнал дій у одному місці."
             />
 
@@ -46,20 +48,16 @@ export function AdminPage() {
                 <Tabs value={tab} onChange={(value) => isAdminTab(value) && selectTab(value)} keepMounted={false} className="admin-tabs">
                     <Tabs.List className="admin-tab-list">
                         <Tabs.Tab value="users" leftSection={<IconUsers size={16} stroke={1.8} />}>
-                            Користувачі
-                        </Tabs.Tab>
+                            {ui("Користувачі","Users")}</Tabs.Tab>
                         <Tabs.Tab value="groups" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
-                            Групи
-                        </Tabs.Tab>
+                            {ui("Групи","Groups")}</Tabs.Tab>
                         <Tabs.Tab value="agents" leftSection={<IconRobot size={16} stroke={1.8} />}>
-                            Агенти
-                        </Tabs.Tab>
+                            {ui("Агенти","Agents")}</Tabs.Tab>
                         <Tabs.Tab value="audit" leftSection={<IconHistory size={16} stroke={1.8} />}>
                             Аудит
                         </Tabs.Tab>
                         <Tabs.Tab value="settings" leftSection={<IconAdjustments size={16} stroke={1.8} />}>
-                            Налаштування
-                        </Tabs.Tab>
+                            {ui("Налаштування","Settings")}</Tabs.Tab>
                     </Tabs.List>
 
                     <Tabs.Panel value="users" pt="lg">

@@ -565,3 +565,14 @@ html[data-density="compact"] .settings-row {
         animation: none;
     }
 }
+
+@media screen and (min-width: 769px) {
+    html[data-density="compact"] .page-head { padding-top: 16px; }
+    html[data-density="compact"] .page-body { margin-top: 16px; }
+    html[data-density="compact"] .page-layout { column-gap: 24px; }
+    html[data-density="compact"] .page-footer { margin-top: 24px; }
+}
+@media screen and (max-width: 768px) {
+    html[data-density="compact"] .app-page { padding: 14px 14px 40px; }
+    html[data-density="compact"] :is(.nav-item, .tree-row) { min-height: 40px; }
+}

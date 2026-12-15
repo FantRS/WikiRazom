@@ -2719,6 +2719,8 @@ function commentServices(db: Db): Part<"listComments" | "countComments" | "addCo
 
         async addComment(a, pageId, body, anchor = null) {
             requireTool(a, WRITE_TOOL.addComment);
+            await settingsFor(db).ready;
+            if (!settingsFor(db).get("content.commentsEnabled")) throw forbidden("Коментарі вимкнено адміністратором");
             const s = scope(db, a);
             await readPage(s, pageId, "comment");
             const text = requireText(body, "Коментар");
@@ -3237,6 +3239,8 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
     return {
         async uploadAttachment(a, pageId, i) {
             requireTool(a, WRITE_TOOL.uploadAttachment);
+            await settingsFor(db).ready;
+            if (!settingsFor(db).get("content.attachmentsEnabled")) throw forbidden("Вкладення вимкнено адміністратором");
             const s = scope(db, a);
             await readPage(s, pageId, "edit");
             const file = checkUpload(i);

@@ -284,7 +284,7 @@ function proposalQuery(params?: ProposalListQuery): Record<string, QueryValue> |
 export const api = {
     // ---- auth
     setupStatus: () => get<{ available: boolean }>("/auth/setup"),
-    setup: (email: string, name: string, password: string) => post<{ spaceKey: string }>("/auth/setup", { email, name, password }),
+    setup: (email: string, name: string, password: string, options?: {workspaceName:string;spaceName:string;language:"uk"|"en";colorScheme:"auto"|"light"|"dark";density:"compact"|"comfortable";attachmentsEnabled:boolean;commentsEnabled:boolean}) => post<{ spaceKey: string }>("/auth/setup", { email, name, password, options }),
     login: (email: string, password: string) => post<Me>("/auth/login", { email, password }),
     logout: () => post<void>("/auth/logout"),
     me: () => get<Me>("/auth/me"),
@@ -307,6 +307,7 @@ export const api = {
     exportSpace: (spaceId: string) => get<{ path: string; contentMd: string }[]>(`/spaces/${encodeURIComponent(spaceId)}/export`),
 
     // ---- pages
+    exportPage: (id:string) => get<{title:string;contentMd:string}>(`/pages/${encodeURIComponent(id)}/export`),
     getPage: (id: string) => get<PageDto>(`/pages/${encodeURIComponent(id)}`),
     createPage: (input: CreatePageInput) => post<PageDto>("/pages", input),
     updatePage: (id: string, input: UpdatePageInput) => patch<PageDto>(`/pages/${encodeURIComponent(id)}`, input),

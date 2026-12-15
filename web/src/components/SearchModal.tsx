@@ -1,3 +1,4 @@
+import { useText } from "../settings/SettingsProvider";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Loader, Modal, ScrollArea, Text, TextInput, VisuallyHidden, useMantineColorScheme } from "@mantine/core";
@@ -158,6 +159,7 @@ const TOP_COMMANDS = 3;
  * command matched by its start), never on the AI row or on logout.
  */
 export function SearchModal({ opened, onClose, onShortcuts }: SearchModalProps) {
+    const ui=useText();
     const navigate = useNavigate();
     const location = useLocation();
     const listId = useId();
@@ -359,7 +361,7 @@ export function SearchModal({ opened, onClose, onShortcuts }: SearchModalProps) 
         key: `${prefix}-${item.pageId}`,
         tile: item.icon ? <PageEmoji icon={item.icon} /> : fallback,
         tileClass,
-        title: item.title || "Без назви",
+        title: item.title || ui("Без назви","Untitled"),
         space: item.spaceKey,
         snippet: stripTitlePrefix(item.excerpt, item.title) || undefined,
         onRun: () => openPage(item.pageId),
@@ -427,13 +429,13 @@ export function SearchModal({ opened, onClose, onShortcuts }: SearchModalProps) 
         if (hits.length > 0) {
             draft.push({
                 key: "hits",
-                label: "Сторінки",
+                label: ui("Сторінки","Pages"),
                 count: hits.length,
                 items: hits.map((hit) => ({
                     key: `hit-${hit.pageId}`,
                     // A page with an icon shows its emoji where the document glyph would be.
                     tile: hit.icon ? <PageEmoji icon={hit.icon} /> : <IconFileText size={16} stroke={1.8} />,
-                    title: hit.title || "Без назви",
+                    title: hit.title || ui("Без назви","Untitled"),
                     space: hit.spaceKey,
                     snippet: hitSnippet(hit, term),
                     onRun: () => openPage(hit.pageId),
@@ -455,7 +457,7 @@ export function SearchModal({ opened, onClose, onShortcuts }: SearchModalProps) 
         if (favoriteItems.length > 0) {
             draft.push({
                 key: "favorites",
-                label: "Обране",
+                label: ui("Обране","Favorites"),
                 count: favoriteItems.length,
                 items: favoriteItems.map((item) => pageItem(item, "favorite", <IconStarFilled size={15} />, "is-star")),
             });

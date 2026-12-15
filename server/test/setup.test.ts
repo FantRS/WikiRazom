@@ -5,6 +5,7 @@ import { pendingIndexCount } from "../src/search/indexer.js";
 import { buildApp } from "../src/http.js";
 import { verifyPassword } from "../src/auth.js";
 import { type Db, openDb } from "../src/db.js";
+import { settingsFor } from "../src/settings/store.js";
 import { initializeTeam } from "../src/setup.js";
 
 describe("clean team setup", () => {
@@ -51,6 +52,34 @@ describe("clean team setup", () => {
             expect(result[0].title).toBe("Створіть першу інструкцію");
         } finally { await app.close(); }
     }, 60000);
+
+    it("зберігає вибір власника при першому запуску та відхиляє зайві параметри", async () => {
+        const app = await buildApp({ db, localSetup: true });
+        try {
+            const local = {method:"POST" as const, url:"/api/auth/setup",remoteAddress:"127.0.0.1",headers:{host:"127.0.0.1:3426",origin:"http://127.0.0.1:3426"}};
+            const options = {workspaceName:"Тест",spaceName:"Люди",language:"en",colorScheme:"dark",density:"compact",attachmentsEnabled:false,commentsEnabled:false};
+            expect((await app.inject({...local,payload:{...input,options:{...options,extra:true}}})).statusCode).toBe(400);
+            const res=await app.inject({...local,payload:{...input,options}});
+            expect(res.statusCode).toBe(200);
+            expect(res.json().spaceName).toBe("Люди");
+            const user=await db.one("SELECT id FROM users LIMIT 1");
+            const page=await db.one("SELECT id FROM pages LIMIT 1");
+            const owner={type:"user" as const,id:user!.id,isAdmin:true,email:input.email,name:input.name};
+            const services=createServices(db);
+            await expect(services.addComment(owner,page!.id,"Тест")).rejects.toThrow(/вимкнено/);
+            await expect(services.uploadAttachment(owner,page!.id,{fileName:"a.txt",data:Buffer.from("a"),mimeType:"text/plain"})).rejects.toThrow(/вимкнено/);
+            const login=await app.inject({method:"POST",url:"/api/auth/login",payload:{email:input.email,password:input.password}});
+            const headers={cookie:login.cookies.map(c=>c.name+"="+c.value).join("; ")};
+            const url="/api/pages/"+page!.id+"/export";
+            expect((await app.inject({url,headers})).statusCode).toBe(200);
+            await settingsFor(db).update(owner,{"content.exportEnabled":false});
+            expect((await app.inject({url,headers})).statusCode).toBe(403);
+            const space=await db.one("SELECT id FROM spaces LIMIT 1");
+            expect((await app.inject({url:"/api/spaces/"+space!.id+"/export",headers})).statusCode).toBe(403);
+            const rows=Object.fromEntries((await db.query("SELECT key,value FROM settings")).map(r=>[r.key,r.value]));
+            expect(rows).toMatchObject({"general.workspaceName":"Тест","general.language":"en","appearance.density":"compact","content.attachmentsEnabled":false});
+        } finally {await app.close();}
+    },60000);
 
     it("keeps browser setup off by default", async () => {
         const app = await buildApp({ db });

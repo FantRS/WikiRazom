@@ -19,6 +19,13 @@ const SettingsContext = createContext<SettingsContextValue>({
 });
 
 /** Loads the client settings (or the public subset) and keeps them in context. Safe defaults until they arrive. */
+export type Prefs = {language?: "uk" | "en"; density?: "comfortable" | "compact"};
+export const PrefContext = createContext({language:"uk",density:"comfortable",choose:(_next:Prefs)=>{}});
+export const usePreferences = () => useContext(PrefContext);
+export function useText(){
+    const {language}=usePreferences();
+    return (uk:string,en:string)=>language==="en"?en:uk;
+}
 export function SettingsProvider({ children }: { children: ReactNode }) {
     const [raw, setRaw] = useState<Record<string, unknown> | null>(null);
     const [status, setStatus] = useState<SettingsStatus>("loading");

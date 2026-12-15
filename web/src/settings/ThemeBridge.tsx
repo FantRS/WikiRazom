@@ -2,10 +2,10 @@
  * Applies the client settings to the look of the app: Mantine theme (accent, radius), colour scheme default,
  * and CSS variables on :root / <html> (font scale, density, reading and sidebar widths, accent tokens).
  */
-import { useEffect, useLayoutEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { MantineProvider, useMantineColorScheme, type MantineColorSchemeManager } from "@mantine/core";
 import { theme as baseTheme } from "../theme";
-import { useSettings } from "./SettingsProvider";
+import { useSettings, PrefContext, type Prefs } from "./SettingsProvider";
 import type { ColorSchemeChoice, RadiusChoice, ResolvedSettings } from "./types";
 
 type Appearance = ResolvedSettings["appearance"];
@@ -125,21 +125,40 @@ function SchemeSync({ value, ready }: { value: ColorSchemeChoice; ready: boolean
     return null;
 }
 
+const prefKey = "wrz.ui.v1";
+function readPrefs(): Prefs {
+    try {
+        const p=JSON.parse(localStorage.getItem(prefKey) || "{}");
+        return { language: ["uk","en"].includes(p.language)?p.language:undefined, density:["compact","comfortable"].includes(p.density)?p.density:undefined };
+    } catch {return {};}
+}
+
 export function ThemeBridge({ children }: { children: ReactNode }) {
     const { settings, status } = useSettings();
     const { appearance } = settings;
+    const [prefs,setPrefs]=useState(readPrefs);
+    const choose=useCallback((next:Prefs)=>{
+        const value=Object.keys(next).length?{...prefs,...next}:{};
+        setPrefs(value);
+        try {localStorage.setItem(prefKey,JSON.stringify({language:value.language,density:value.density}));} catch { /* Без сховища діє до оновлення вікна. */ }
+    },[prefs]);
+    const language=prefs.language ?? settings.general.language;
+    const density=prefs.density ?? settings.appearance.density;
+    useEffect(()=>{document.documentElement.lang=language;},[language]);
+
     const { accent, radius, colorScheme } = appearance;
 
     const theme = useMemo(() => buildTheme(accent, radius), [accent, radius]);
 
     useLayoutEffect(() => {
         applyRootSettings(appearance);
-    }, [appearance]);
+        document.documentElement.dataset.density=density;
+    }, [appearance,density]);
 
     return (
-        <MantineProvider theme={theme} defaultColorScheme="auto" colorSchemeManager={schemeManager}>
+        <MantineProvider theme={theme} defaultColorScheme={colorScheme} colorSchemeManager={schemeManager}>
             <SchemeSync value={colorScheme} ready={status === "ready"} />
-            {children}
+            <PrefContext.Provider value={{language,density,choose}}>{children}</PrefContext.Provider>
         </MantineProvider>
     );
 }

@@ -1,7 +1,9 @@
+import { useText } from "../settings/SettingsProvider";
+import { DocumentPreview } from "./DocumentPreview";
 import { useState, type ReactNode } from "react";
 import { ActionIcon, Button, FileButton, Group, Stack, Text, Tooltip } from "@mantine/core";
 import {
-    IconDownload,
+    IconEye, IconDownload,
     IconFile,
     IconFileSpreadsheet,
     IconFileText,
@@ -52,20 +54,24 @@ function fileIconFor(file: Pick<AttachmentDto, "mimeType" | "fileName">): ReactN
 }
 
 export function PageAttachmentsTab({ pageId, canEdit }: PageAttachmentsTabProps) {
+    const ui=useText();
     const files = useAsync(pageId ? () => api.listAttachments(pageId) : null, [pageId]);
+    const [preview,setPreview]=useState<AttachmentDto|null>(null);
     const [uploading, setUploading] = useState(false);
     const [target, setTarget] = useState<AttachmentDto | null>(null);
     const [deleting, setDeleting] = useState(false);
 
-    const upload = async (file: File | null) => {
-        if (!file || !pageId || uploading) return;
+    const upload = async (selection: File[]) => {
+        if (!selection.length || !pageId || uploading) return;
         setUploading(true);
         try {
-            const dto = await api.uploadAttachment(pageId, file);
-            notifySuccess(`Файл «${dto.fileName}» додано`, "Завантажено");
+            let added=0;
+            for(const file of selection){
+                try { await api.uploadAttachment(pageId,file); added++; }
+                catch(error){notifyError(error,"Не завантажено "+file.name);}
+            }
+            if(added)notifySuccess("Додано файлів — "+added);
             files.reload();
-        } catch (error) {
-            notifyError(error, "Не вдалося завантажити файл");
         } finally {
             setUploading(false);
         }
@@ -93,7 +99,7 @@ export function PageAttachmentsTab({ pageId, canEdit }: PageAttachmentsTabProps)
     } else if (pageId && files.loading && files.data === undefined) {
         content = <LoadingLines rows={3} />;
     } else if (list.length === 0) {
-        content = <EmptyState bordered title="Вкладень ще немає" icon={<IconPaperclip size={24} stroke={1.7} />} />;
+        content = <EmptyState bordered title={ui("Вкладень ще немає","No attachments yet")} icon={<IconPaperclip size={24} stroke={1.7} />} />;
     } else {
         content = (
             <Surface flush>
@@ -123,7 +129,10 @@ export function PageAttachmentsTab({ pageId, canEdit }: PageAttachmentsTabProps)
                             </div>
                         </div>
                         <div className="attachment-actions">
-                            <Tooltip label="Завантажити" withArrow>
+                            {/\.(pdf|docx|md|txt)$/i.test(file.fileName) && <Tooltip label={ui("Переглянути","Preview")}>
+                                <ActionIcon variant="subtle" aria-label={ui("Переглянути","Preview")+file.fileName} onClick={()=>setPreview(file)}><IconEye size={17}/></ActionIcon>
+                            </Tooltip>}
+                            <Tooltip label={ui("Завантажити","Download")} withArrow>
                                 <ActionIcon
                                     variant="subtle"
                                     color="gray"
@@ -136,7 +145,7 @@ export function PageAttachmentsTab({ pageId, canEdit }: PageAttachmentsTabProps)
                                 </ActionIcon>
                             </Tooltip>
                             {canEdit && (
-                                <Tooltip label="Видалити" withArrow>
+                                <Tooltip label={ui("Видалити","Delete")} withArrow>
                                     <ActionIcon
                                         variant="subtle"
                                         color="red"
@@ -163,23 +172,24 @@ export function PageAttachmentsTab({ pageId, canEdit }: PageAttachmentsTabProps)
                             ? "Зображення можна також перетягнути або вставити прямо в текст сторінки."
                             : "Спочатку збережіть сторінку, щоб додавати вкладення."}
                     </Text>
-                    <FileButton onChange={(file) => void upload(file)} disabled={!pageId || uploading}>
+                    <FileButton multiple onChange={(file) => void upload(file)} disabled={!pageId || uploading}>
                         {(props) => (
                             <Button {...props} variant="default" size="sm" leftSection={<IconUpload size={16} />} loading={uploading}>
-                                Завантажити файл
-                            </Button>
+                                {ui("Завантажити файл","Upload file")}</Button>
                         )}
                     </FileButton>
                 </Group>
             )}
 
+            {list.length>0 && <Text size="xs" c="dimmed">{ui("Файлів","Files")} · {list.length} · {formatFileSize(list.reduce((sum,f)=>sum+f.sizeBytes,0))}</Text>}
             {content}
 
+            {preview && <DocumentPreview file={preview} close={()=>setPreview(null)}/>}
             <ConfirmModal
                 opened={target !== null}
                 title="Видалити вкладення?"
                 message={`Файл «${target?.fileName ?? ""}» буде видалено. Зображення в тексті сторінки перестануть відображатися.`}
-                confirmLabel="Видалити"
+                confirmLabel={ui("Видалити","Delete")}
                 loading={deleting}
                 onConfirm={() => void remove()}
                 onClose={() => setTarget(null)}

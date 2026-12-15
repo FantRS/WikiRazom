@@ -6,7 +6,7 @@ import { Modal, useComputedColorScheme } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { SideMenuController, SuggestionMenuController, useCreateBlockNote, useEditorChange, type FloatingUIOptions } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
-import { uk } from "@blocknote/core/locales";
+import { en, uk } from "@blocknote/core/locales";
 // The editor's stylesheet ships with this chunk, not the entry. It stays ahead of the BlockNote styles below: within a chunk,
 // import order is cascade order, and the editor rules have always come before BlockNote's stylesheet.
 import "../styles/editor.css";
@@ -106,7 +106,7 @@ export function BlockEditor({
     const editor = useCreateBlockNote(
         {
             schema: editorSchema,
-            dictionary: uk,
+            dictionary: document.documentElement.lang === "en" ? en : uk,
             uploadFile: uploadPageId ? (file: File) => uploadToPage(uploadPageId, file) : undefined,
             // Code highlighting (Shiki, loaded on first use). Light and dark themes follow the colour scheme in CSS.
             extensions: [syntaxHighlighter],

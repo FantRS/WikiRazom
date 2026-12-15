@@ -1,3 +1,4 @@
+import { useText } from "../../settings/SettingsProvider";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
@@ -6,6 +7,7 @@ import { ARTICLE_GRAPH_MAX_NODES, layoutArticleGraph, type ArticleLink, type Gra
 
 /** Зв’язки поточної статті в межах доступу читача. */
 export function ArticleGraph({ pageId, title }: { pageId: string; title: string }) {
+    const ui=useText();
     const [open, setOpen] = useState(false);
     const [nodes, setNodes] = useState<GraphNode[]>([]);
     const [edges, setEdges] = useState<GraphEdge[]>([]);
@@ -35,7 +37,7 @@ export function ArticleGraph({ pageId, title }: { pageId: string; title: string 
 
     return <section className="article-graph">
         <button type="button" className="article-graph-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-            {open ? "Сховати граф зв’язків" : "Показати граф зв’язків"}
+            {open ? ui("Сховати граф зв’язків","Hide link graph") : ui("Показати граф зв’язків","Show link graph")}
         </button>
         {open && <div className="article-graph-content" aria-live="polite">
             {loading && <p>Завантаження зв’язків…</p>}

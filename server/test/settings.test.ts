@@ -613,11 +613,11 @@ describe("environment values in the admin view", () => {
         expect((await call("GET", "/api/settings/client", { cookie: adminCookie })).json().values["general.timezone"]).toBe("Europe/Kyiv");
     });
 
-    it("keeps the English language option valid but marks it as not yet available", async () => {
+    it("offers the English beta alongside Ukrainian", async () => {
         const field = (await adminView()).get("general.language");
         expect(field?.options).toEqual([
             { value: "uk", label: "Українська" },
-            { value: "en", label: "English (незабаром)" },
+            { value: "en", label: "English · beta" },
         ]);
         expect(parseFieldValue(FIELDS.find((f) => f.key === "general.language") as FieldDef, "en").ok).toBe(true);
     });

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { checkSpaceField } from "../types.js";
+import { settingsFor } from "../settings/store.js";
+import { checkSpaceField, forbidden } from "../types.js";
 import { actorOf, parseWith, type RouteCtx } from "./shared.js";
 
 const createSpaceBody = z.object({
@@ -36,7 +37,7 @@ function refuseBadSpaceFields(raw: unknown): void {
     if (typeof f.icon === "string") checkSpaceField("icon", f.icon);
 }
 
-export function registerSpaceRoutes(app: FastifyInstance, { services }: RouteCtx): void {
+export function registerSpaceRoutes(app: FastifyInstance, { db, services }: RouteCtx): void {
     app.get("/api/spaces", async (req) => services.listSpaces(actorOf(req)));
 
     app.post("/api/spaces", async (req, reply) => {
@@ -61,7 +62,18 @@ export function registerSpaceRoutes(app: FastifyInstance, { services }: RouteCtx
 
     app.get<SpaceIdRoute>("/api/spaces/:id/pages-meta", async (req) => services.getPagesMeta(actorOf(req), req.params.id));
 
-    app.get<SpaceIdRoute>("/api/spaces/:id/export", async (req) =>
-        services.exportSpace(actorOf(req), req.params.id),
-    );
+    async function requireExport() {
+        const settings = settingsFor(db);
+        await settings.ready;
+        if (!settings.get("content.exportEnabled")) throw forbidden("Експорт вимкнено адміністратором");
+    }
+    app.get<SpaceIdRoute>("/api/spaces/:id/export", async (req) => {
+        await requireExport();
+        return services.exportSpace(actorOf(req), req.params.id);
+    });
+    app.get<SpaceIdRoute>("/api/pages/:id/export", async (req) => {
+        await requireExport();
+        const page = await services.getPage(actorOf(req), req.params.id);
+        return {title:page.title,contentMd:page.contentMd};
+    });
 }

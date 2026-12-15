@@ -1,3 +1,4 @@
+import { useText } from "../settings/SettingsProvider";
 import type { ReactNode } from "react";
 import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
@@ -12,6 +13,7 @@ import { useSpaceContext } from "./SpaceContext";
 
 /** "Схеми" block of a space page: diagrams of the studio linked to this space, as compact rows. */
 export function SpaceDiagrams({ spaceId, canCreate }: { spaceId: string; canCreate: boolean }) {
+    const ui=useText();
     const { diagramRev, bumpDiagrams } = useSpaceContext();
     const diagrams = useAsync(() => api.listDiagrams(spaceId), [spaceId, diagramRev]);
     const [createOpened, createHandlers] = useDisclosure(false);
@@ -57,7 +59,7 @@ export function SpaceDiagrams({ spaceId, canCreate }: { spaceId: string; canCrea
     return (
         <>
             <Surface
-                title={<h2 className="home-block-title">Схеми</h2>}
+                title={<h2 className="home-block-title">{ui("Схеми","Diagrams")}</h2>}
                 action={
                     showCreate && list.length > 0 ? (
                         <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={createHandlers.open}>

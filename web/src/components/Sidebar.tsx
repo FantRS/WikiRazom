@@ -1,3 +1,5 @@
+import { useText } from "../settings/SettingsProvider";
+import { QuickPreferences } from "../settings/QuickPreferences";
 import { IdentityButton } from "./IdentityButton";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -62,6 +64,7 @@ const FAVORITES_LIMIT = 8;
 
 /** "Обране" section: starred pages, shared with the star button and the search palette through useFavorites. */
 function FavoritesSection({ activePageId, onNavigate }: { activePageId: string | null; onNavigate: () => void }) {
+    const ui=useText();
     const favorites = useFavorites();
     const reduce = useReducedMotion();
     const items: FavoriteItem[] = favorites.items.slice(0, FAVORITES_LIMIT);
@@ -71,7 +74,7 @@ function FavoritesSection({ activePageId, onNavigate }: { activePageId: string |
 
     return (
         <>
-            <div className="nav-section-title" id="sidebar-favorites">Обране</div>
+            <div className="nav-section-title" id="sidebar-favorites">{ui("Обране","Favorites")}</div>
             {!favorites.loaded ? (
                 <div style={{ padding: "4px 10px" }}>
                     <LoadingLines rows={2} />
@@ -81,7 +84,7 @@ function FavoritesSection({ activePageId, onNavigate }: { activePageId: string |
                     {/* Starring or unstarring fades and slides the row in or out; rows around it glide into place. */}
                     <AnimatePresence initial={false}>
                         {items.map((item) => {
-                            const title = item.title || "Без назви";
+                            const title = item.title || ui("Без назви","Untitled");
                             const active = item.pageId === activePageId;
                             return (
                                 <motion.div
@@ -117,13 +120,14 @@ function FavoritesSection({ activePageId, onNavigate }: { activePageId: string |
 
 /** Compact "Схеми" group under the page tree; links stay in the workspace. Hidden when empty or studio is off. */
 function SidebarDiagrams({ spaceId, onNavigate }: { spaceId: string; onNavigate: () => void }) {
+    const ui=useText();
     const { diagramRev } = useSpaceContext();
     const diagrams = useAsync(() => api.listDiagrams(spaceId), [spaceId, diagramRev]);
     if (!diagrams.data || diagrams.data.length === 0) return null;
 
     return (
         <>
-            <div className="nav-section-title">Схеми</div>
+            <div className="nav-section-title">{ui("Схеми","Diagrams")}</div>
             {diagrams.data.map((diagram) => (
                 <a key={diagram.id} href={diagram.url} className="nav-item" onClick={onNavigate} title={diagram.name}>
                     <span className="nav-item-icon">
@@ -137,6 +141,7 @@ function SidebarDiagrams({ spaceId, onNavigate }: { spaceId: string; onNavigate:
 }
 
 export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: () => void }) {
+    const ui=useText();
     const me = useMe();
     const { settings } = useSettings();
     const { space, treeRev, proposalRev } = useSpaceContext();
@@ -162,34 +167,36 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
     return (
         <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
             <div style={{ padding: "12px 12px 8px" }}>
-                <UnstyledButton component={Link} to="/" className="workspace-switch" aria-label="На головну" onClick={onNavigate}>
+                <Group gap={4} wrap="nowrap">
+                <UnstyledButton style={{flex:1,minWidth:0}} component={Link} to="/" className="workspace-switch" aria-label={ui("На головну","Go home")} onClick={onNavigate}>
                     <Group gap={10} wrap="nowrap">
                         <BrandMark />
                         <div style={{ minWidth: 0 }}>
-                            <Text fw={700} size="md" className="brand-title" lh={1.2}>
+                            <Text fw={700} size="md" truncate title={settings.general.workspaceName} className="brand-title" lh={1.2}>
                                 {settings.general.workspaceName}
                             </Text>
-                            <Text size="xs" c="var(--app-text-faint)" lh={1.2}>
+                            <Text size="xs" truncate title={settings.general.tagline} c="var(--app-text-faint)" lh={1.2}>
                                 {settings.general.tagline}
                             </Text>
                         </div>
                     </Group>
                 </UnstyledButton>
 
-                <UnstyledButton onClick={onSearch} className="search-trigger" aria-label="Пошук (Ctrl+K)" mt={10} data-tour="search">
+                <QuickPreferences />
+                </Group>
+                <UnstyledButton onClick={onSearch} className="search-trigger" aria-label={ui("Пошук (Ctrl+K)","Search (Ctrl+K)")} mt={10} data-tour="search">
                     <Group gap={8} wrap="nowrap" justify="space-between">
                         <Group gap={8} wrap="nowrap">
                             <IconSearch size={15} />
                             <Text size="sm" c="inherit">
-                                Пошук
-                            </Text>
+                                {ui("Пошук","Search")}</Text>
                         </Group>
                         <span className="kbd-hint">Ctrl K</span>
                     </Group>
                 </UnstyledButton>
 
-                <nav aria-label="Основна навігація" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 1 }}>
-                    <NavItem to="/" label="Головна" icon={<IconHome size={17} />} active={location.pathname === "/"} onNavigate={onNavigate} />
+                <nav aria-label={ui("Основна навігація","Main navigation")} style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 1 }}>
+                    <NavItem to="/" label={ui("Головна","Home")} icon={<IconHome size={17} />} active={location.pathname === "/"} onNavigate={onNavigate} />
                     {aiStatus.enabled && aiPanel && (
                         <button
                             type="button"
@@ -207,11 +214,11 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                     )}
                     <a className="nav-item" href="/studio/" onClick={onNavigate}>
                         <span className="nav-item-icon"><IconSchema size={17} /></span>
-                        <span className="nav-item-label">Студія схем</span>
+                        <span className="nav-item-label">{ui("Студія схем","Diagram studio")}</span>
                     </a>
                     <NavItem
                         to="/proposals"
-                        label="Пропозиції"
+                        label={ui("Пропозиції","Suggestions")}
                         tour="proposals"
                         icon={<IconGitPullRequest size={17} />}
                         active={section("/proposals")}
@@ -220,7 +227,7 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                     />
                     <NavItem
                         to="/stale"
-                        label="Актуалізація"
+                        label={ui("Актуалізація","Review queue")}
                         tour="stale"
                         icon={<IconClockExclamation size={17} />}
                         active={section("/stale")}
@@ -229,21 +236,21 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                         quietCount
                     />
                     {me.isAdmin && (
-                        <NavItem to="/admin" label="Адміністрування" icon={<IconSettings size={17} />} active={section("/admin")} onNavigate={onNavigate} />
+                        <NavItem to="/admin" label={ui("Адміністрування","Administration")} icon={<IconSettings size={17} />} active={section("/admin")} onNavigate={onNavigate} />
                     )}
                 </nav>
             </div>
 
             <ScrollArea style={{ flex: 1, minHeight: 0 }} type="hover" scrollbarSize={6} px={12} viewportRef={scrollRef}>
                 <FavoritesSection activePageId={activePageId} onNavigate={onNavigate} />
-                <div className="nav-section-title" id="sidebar-spaces">Простори</div>
+                <div className="nav-section-title" id="sidebar-spaces">{ui("Простори","Spaces")}</div>
                 {spaces.loading && spaces.data === undefined ? (
                     <div style={{ padding: "4px 10px" }}>
                         <LoadingLines rows={3} />
                     </div>
                 ) : spaces.error !== undefined && spaces.data === undefined ? (
                     <Text size="xs" c="red" px={10}>
-                        Не вдалося завантажити простори
+                        {ui("Не вдалося завантажити простори","Could not load spaces")}
                     </Text>
                 ) : (
                     <div data-tour="spaces" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -267,8 +274,8 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
                                 {space.name}
                             </div>
                             {canCreateRoot && (
-                                <Tooltip label="Нова сторінка">
-                                    <ActionIcon size="sm" onClick={() => setCreateOpened(true)} aria-label="Нова сторінка в корені простору">
+                                <Tooltip label={ui("Нова сторінка","New page")}>
+                                    <ActionIcon size="sm" onClick={() => setCreateOpened(true)} aria-label={ui("Нова сторінка в корені простору","New top-level page")}>
                                         <IconPlus size={14} />
                                     </ActionIcon>
                                 </Tooltip>
@@ -291,6 +298,7 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
 }
 
 function UserMenu() {
+    const ui=useText();
     const me = useMe();
     const { logout } = useAuth();
     const navigate = useNavigate();
@@ -316,7 +324,7 @@ function UserMenu() {
     return (
         <Menu position="top-start" width={248} offset={6}>
             <Menu.Target>
-                <UnstyledButton className="workspace-switch" aria-label="Меню користувача" data-tour="user-menu">
+                <UnstyledButton className="workspace-switch" aria-label={ui("Меню користувача","User menu")} data-tour="user-menu">
                     <Group gap={10} wrap="nowrap">
                         <Avatar size={30} radius="xl" variant="gradient" gradient={{ from: "brand.5", to: "violet.6", deg: 135 }}>
                             {initials || <IconUser size={14} />}
@@ -326,7 +334,7 @@ function UserMenu() {
                                 {me.name}
                             </Text>
                             <Text size="xs" c="var(--app-text-faint)" truncate lh={1.25}>
-                                {me.isAdmin ? "Адміністратор" : me.email}
+                                {me.isAdmin ? ui("Адміністратор","Administrator") : me.email}
                             </Text>
                         </div>
                         <IconChevronRight size={14} style={{ opacity: 0.45, transform: "rotate(-90deg)" }} />
@@ -340,15 +348,13 @@ function UserMenu() {
                     leftSection={isDark ? <IconSun size={16} /> : <IconMoon size={16} />}
                     onClick={() => setColorScheme(isDark ? "light" : "dark")}
                 >
-                    {isDark ? "Світла тема" : "Темна тема"}
+                    {isDark ? ui("Світла тема","Light theme") : ui("Темна тема","Dark theme")}
                 </Menu.Item>
                 <Menu.Item component={Link} to="/help" leftSection={<IconBook size={16} />}>
-                    Інструкція
-                </Menu.Item>
+                    {ui("Інструкція","Help")}</Menu.Item>
                 <Menu.Divider />
                 <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={handleLogout}>
-                    Вийти
-                </Menu.Item>
+                    {ui("Вийти","Sign out")}</Menu.Item>
             </Menu.Dropdown>
         </Menu>
     );

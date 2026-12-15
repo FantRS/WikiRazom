@@ -943,13 +943,18 @@ describe("studio bridge (adversarial)", () => {
             expect(JSON.stringify(called.json)).not.toContain("Схема A");
         });
 
-        it("a token whose allowlist names add_comment may comment over REST, but still cannot change blocks", async () => {
+        it("Studio comments require studio.add_comment and do not grant block edits", async () => {
             const seed = await call(`/studio/api/db/projects/${diagramA}/nodes/${uid("cn")}`, { method: "PUT", headers: { cookie: cookies.editor }, body: node("Блок для коментаря") });
             expect(seed.status).toBeLessThan(300);
             const nodeId = seed.json?.id ?? "";
             const ag = await svc.createAgent(admin, { name: uid("Коментатор") });
             await svc.setGrant(admin, { resourceType: "space", resourceId: spaceA, principalType: "agent", principalId: ag.id, level: "comment" });
-            const { token } = await svc.createToken(admin, ag.id, { name: "коментар", maxLevel: "comment", tools: ["add_comment"] });
+            const wiki = await svc.createToken(admin, ag.id, { name: "коментар вікі", maxLevel: "comment", tools: ["add_comment"] });
+            const denied = await call(`/studio/api/db/projects/${diagramA}/comments/${uid("wiki")}`, {
+                method:"PUT",headers:bearer(wiki.token),body:{node:nodeId || "cn",text:"Коментар вікі",at:Date.now()},
+            });
+            expect(denied.status).toBe(403);
+            const { token } = await svc.createToken(admin, ag.id, { name: "коментар", maxLevel: "comment", tools: ["studio.add_comment"] });
             const commentId = uid("c");
             const comment = await call(`/studio/api/db/projects/${diagramA}/comments/${commentId}`, {
                 method: "PUT",

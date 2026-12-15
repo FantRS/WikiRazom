@@ -1,6 +1,7 @@
+import { useText } from "../settings/SettingsProvider";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Button, SegmentedControl } from "@mantine/core";
+import { Button, Modal, Stack, Text, SegmentedControl } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconDownload, IconFileText, IconKey, IconPencil, IconPlus } from "@tabler/icons-react";
 import { api, ApiError, type PageMetaDto, type SpaceDto, type TreeNode } from "../api";
@@ -39,6 +40,7 @@ const RECENT_LIMIT = 30;
 const SIDE_RECENT_COUNT = 5;
 
 export function SpacePage() {
+    const ui=useText();
     const { spaceKey = "" } = useParams();
     const me = useMe();
     const { setSpace, treeRev, bumpTree } = useSpaceContext();
@@ -60,6 +62,7 @@ export function SpacePage() {
     const [editOpened, editHandlers] = useDisclosure(false);
     const [permsOpened, permsHandlers] = useDisclosure(false);
     const [exporting, setExporting] = useState(false);
+    const [exportOpened,exportHandlers]=useDisclosure(false);
     const [view, setView] = useState<PagesView>("tree");
 
     if (spaceState.error !== undefined && space === undefined) {
@@ -73,8 +76,7 @@ export function SpacePage() {
                         description="Можливо, ключ простору змінено або у вас немає доступу."
                         action={
                             <Button variant="default" component={Link} to="/">
-                                На головну
-                            </Button>
+                                {ui("На головну","Go home")}</Button>
                         }
                     />
                 </AppPage>
@@ -102,10 +104,30 @@ export function SpacePage() {
     const canCreate = atLeast(space.level, "edit");
     const canManagePerms = space.level === "admin" || me.isAdmin;
 
-    const exportSpace = async () => {
+    const exportSpace = async (format:"zip"|"docx"|"md"="md") => {
         setExporting(true);
         try {
             const files = await api.exportSpace(space.id);
+            if(format==="docx"){
+                const {wordExport}=await import("../wordExport");
+                const blob=await wordExport(space.name,files.map(f=>f.contentMd).join("\n\n---\n\n"));
+                const a=document.createElement("a");
+                a.download=space.key+".docx";
+                a.href=URL.createObjectURL(blob);
+                a.click();
+                setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+                return;
+            }
+            if(format==="zip"){
+                const {zipSync,strToU8}=await import("fflate");
+                const records=Object.fromEntries(files.map((f,i)=>[String(i+1).padStart(4,"0")+"-"+f.path.replace(/[^\p{L}\p{N}_. -]/gu,"_").slice(0,150).replace(/\.md$/i,"")+".md",strToU8(f.contentMd)]));
+                const a=document.createElement("a");
+                a.download=space.key+".zip";
+                a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(records))],{type:"application/zip"}));
+                a.click();
+                setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+                return;
+            }
             downloadMarkdownBundle(`${space.key}.md`, files);
         } catch (error) {
             notifyError(error, "Не вдалося експортувати простір");
@@ -126,16 +148,15 @@ export function SpacePage() {
         <>
             {canCreate && (
                 <Button leftSection={<IconPlus size={16} />} onClick={createHandlers.open} data-tour="new-page">
-                    Нова сторінка
-                </Button>
+                    {ui("Нова сторінка","New page")}</Button>
             )}
             {canCreate && <GoogleImportButton request={{ kind: "space", spaceId: space.id }} label="Імпорт з Google Drive" />}
         </>
     );
     const tools: SpaceHeroTool[] = [];
-    if (me.isAdmin) tools.push({ key: "edit", label: "Редагувати простір", Icon: IconPencil, onClick: editHandlers.open });
-    if (canManagePerms) tools.push({ key: "perms", label: "Права доступу", Icon: IconKey, onClick: permsHandlers.open });
-    tools.push({ key: "export", label: "Експорт у Markdown (.md)", Icon: IconDownload, onClick: () => void exportSpace(), loading: exporting });
+    if (me.isAdmin) tools.push({ key: "edit", label: ui("Редагувати простір","Edit space"), Icon: IconPencil, onClick: editHandlers.open });
+    if (canManagePerms) tools.push({ key: "perms", label: ui("Права доступу","Permissions"), Icon: IconKey, onClick: permsHandlers.open });
+    tools.push({ key: "export", label: ui("Експорт простору","Export space"), Icon: IconDownload, onClick:exportHandlers.open, loading:exporting });
 
     let treeBody: ReactNode;
     if (failed(tree)) {
@@ -150,13 +171,12 @@ export function SpacePage() {
         treeBody = (
             <EmptyState
                 illustration={<EmptySpaceIllustration size={144} />}
-                title="У просторі ще немає сторінок"
+                title={ui("У просторі ще немає сторінок","No pages in this space yet")}
                 description={canCreate ? "Створіть першу сторінку, щоб почати." : "Сторінки з'являться тут, щойно їх створять."}
                 action={
                     canCreate ? (
                         <Button variant="default" leftSection={<IconPlus size={16} />} onClick={createHandlers.open}>
-                            Нова сторінка
-                        </Button>
+                            {ui("Нова сторінка","New page")}</Button>
                     ) : undefined
                 }
             />
@@ -173,6 +193,14 @@ export function SpacePage() {
 
     return (
         <AppPage>
+            <Modal title={ui("Експорт простору","Export space")} opened={exportOpened} onClose={exportHandlers.close} centered size="sm">
+                <Stack>
+                    <Text size="sm">{ui("Лише доступні вам статті. Вкладення та історія не входять до експорту.","Only pages you can read. Attachments and revision history are excluded.")}</Text>
+                    <Button variant="light" loading={exporting} onClick={()=>void exportSpace("docx")}>{ui("Простір у Word (.docx)","Space as Word (.docx)")}</Button>
+                    <Button variant="default" loading={exporting} onClick={()=>void exportSpace("zip")}>{ui("Архів статей (.zip)","Page archive (.zip)")}</Button>
+                    <Button variant="default" loading={exporting} onClick={()=>void exportSpace()}>{ui("Експорт у Markdown (.md)","Export Markdown (.md)")}</Button>
+                </Stack>
+            </Modal>
             <SpaceHero
                 space={space}
                 primaryActions={primaryActions}
@@ -197,7 +225,7 @@ export function SpacePage() {
             <div className="page-split">
                 <div className="page-split-main">
                     <Surface
-                        title={blockTitle("Сторінки")}
+                        title={blockTitle(ui("Сторінки","Pages"))}
                         action={
                             <div className="segment-scroll">
                                 <SegmentedControl
@@ -216,7 +244,7 @@ export function SpacePage() {
                 </div>
 
                 <div className="page-split-side">
-                    {view === "tree" && (tree.data?.length ?? 2) > 1 && <Surface title={blockTitle("Нещодавні зміни")} flush>
+                    {view === "tree" && (tree.data?.length ?? 2) > 1 && <Surface title={blockTitle(ui("Нещодавні зміни","Recent changes"))} flush>
                         <RecentBody recent={recent} limit={SIDE_RECENT_COUNT} />
                     </Surface>}
 
@@ -260,16 +288,17 @@ function failed<T>(state: AsyncState<T>): boolean {
 }
 
 function TopLevelRow({ node, childCount, meta }: { node: TreeNode; childCount: number; meta?: PageMetaDto }) {
+    const ui=useText();
     return (
         <CompactRow
             to={`/p/${node.id}`}
             roomy
             icon={node.icon ? <PageEmoji icon={node.icon} /> : <IconFileText size={16} stroke={1.6} />}
-            title={node.title || "Без назви"}
+            title={node.title || ui("Без назви","Untitled")}
             meta={<StructureMeta meta={meta} />}
             end={
                 <>
-                    {node.status === "draft" && <span className="home-draft">Чернетка</span>}
+                    {node.status === "draft" && <span className="home-draft">{ui("Чернетка","Draft")}</span>}
                     {childCount > 0 && (
                         <span className="home-count-chip" title={`${childCount} ${pluralUk(childCount, "підсторінка", "підсторінки", "підсторінок")}`}>
                             {childCount}
@@ -302,10 +331,11 @@ function StructureMeta({ meta }: { meta?: PageMetaDto }) {
 
 /** Latest changes in the space: who and when on the right. */
 function RecentBody({ recent, limit, roomy }: { recent: AsyncState<DiscoveryItem[]>; limit?: number; roomy?: boolean }) {
+    const ui=useText();
     if (failed(recent)) return <QuietEmpty icon={<IconFileText size={16} stroke={1.6} />}>Нещодавні зміни поки недоступні.</QuietEmpty>;
     if (recent.data === undefined) return <CompactRowsSkeleton rows={limit ?? 4} roomy={roomy} />;
     const items = limit ? recent.data.slice(0, limit) : recent.data;
-    if (items.length === 0) return <QuietEmpty icon={<IconFileText size={16} stroke={1.6} />}>У просторі ще немає змін.</QuietEmpty>;
+    if (items.length === 0) return <QuietEmpty icon={<IconFileText size={16} stroke={1.6} />}>{ui("У просторі ще немає змін.","No changes in this space yet.")}</QuietEmpty>;
     return (
         <div className="home-rows">
             {items.map((item) => {
@@ -316,7 +346,7 @@ function RecentBody({ recent, limit, roomy }: { recent: AsyncState<DiscoveryItem
                         to={`/p/${item.pageId}`}
                         roomy={roomy}
                         icon={<IconFileText size={16} stroke={1.6} />}
-                        title={item.title || "Без назви"}
+                        title={item.title || ui("Без назви","Untitled")}
                         meta={
                             item.updatedBy ? (
                                 <>

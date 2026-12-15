@@ -59,7 +59,7 @@
     .editor-block-tools,
     .editor-chart-tools,
     .editor-diagram-foot,
-    .readmode-table-tools,
+    .readmode-table-tools { display: none !important; }
 
     /* The shell's own offsets (sidebar, paddings) would push the article aside. */
     .app-shell-main,

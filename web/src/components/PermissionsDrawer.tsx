@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { ActionIcon, Button, Drawer, Select, Stack, Text, Tooltip } from "@mantine/core";
+import { useText } from "../settings/SettingsProvider";
+import { useEffect, useState, type ReactNode } from "react";
+import { ActionIcon, Button, Drawer, TextInput, Select, Stack, Text, Tooltip } from "@mantine/core";
 import { IconGitBranch, IconInfoCircle, IconPlus, IconRobot, IconTrash, IconUser, IconUsers } from "@tabler/icons-react";
 import { api, type GrantDto, type Level, type ResourceType } from "../api";
 import { LEVEL_LABELS, LEVEL_ORDER, levelSelectData } from "../levels";
@@ -42,12 +43,21 @@ const RULES: ReactNode[] = [
 ];
 
 export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, title }: PermissionsDrawerProps) {
+    const ui=useText();
     const grants = useAsync(
         opened ? () => api.listGrants(resourceType, resourceId) : null,
         [opened, resourceType, resourceId],
     );
     const directory = useAsync(opened ? () => api.directory() : null, [opened]);
 
+    const labels:Record<Level,string>={none:ui("Заборонено","Denied"),read:ui("Читання","Read"),comment:ui("Коментування","Comment"),propose:ui("Пропозиції","Suggest"),edit:ui("Редагування","Edit"),admin:ui("Адміністрування","Admin")};
+    const [filter,setFilter]=useState("");
+    const [subject,setSubject]=useState<string|null>(null);
+    const [revision,setRevision]=useState(0);
+    useEffect(()=>{setFilter("");setSubject(null);setPrincipal(null);setAgentId(null);setNewLevel("read");setAgentLevel("read");},[opened,resourceId,resourceType]);
+    const effective=useAsync(opened && subject ? ()=>api.effectiveLevel({
+        resourceType,resourceId,principalType:subject.startsWith("agent:")?"agent":"user",principalId:subject.split(":")[1],
+    }):null,[opened,subject,resourceType,resourceId,revision]);
     const [principal, setPrincipal] = useState<string | null>(null);
     const [newLevel, setNewLevel] = useState<string>("read");
     const [agentId, setAgentId] = useState<string | null>(null);
@@ -57,11 +67,11 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
     const principalData = directory.data
         ? [
               {
-                  group: "Люди",
+                  group: ui("Люди","People"),
                   items: directory.data.users.map((u) => ({ value: `user:${u.id}`, label: u.name })),
               },
               {
-                  group: "Групи",
+                  group: ui("Групи","Groups"),
                   items: directory.data.groups.map((g) => ({ value: `group:${g.id}`, label: g.name })),
               },
           ].filter((section) => section.items.length > 0)
@@ -72,6 +82,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
         try {
             await api.setGrant({ resourceType, resourceId, principalType, principalId, level });
             grants.reload();
+            setRevision(n=>n+1);
             return true;
         } catch (error) {
             notifyError(error, "Не вдалося змінити права");
@@ -99,11 +110,13 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
     };
 
     const removeGrant = async (grant: GrantDto) => {
+        if(!window.confirm("Прибрати явне правило для «"+grant.principalName+"»? Після цього діятимуть успадковані права."))return;
         setBusy(true);
         try {
             await api.removeGrant(grant.id);
             notifySuccess(`Право для «${grant.principalName}» видалено`);
             grants.reload();
+            setRevision(n=>n+1);
         } catch (error) {
             notifyError(error, "Не вдалося видалити право");
         } finally {
@@ -111,7 +124,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
         }
     };
 
-    const all = grants.data ?? [];
+    const all = (grants.data ?? []).filter(g=>g.principalName.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
     // Agents have their own section: their grants never mix with people and groups here.
     const list = all.filter((grant) => grant.principalType !== "agent");
     const agentList = all.filter((grant) => grant.principalType === "agent");
@@ -125,34 +138,76 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
             size="lg"
             padding="lg"
             radius="lg"
-            title={`Права доступу: ${title}`}
+            title={ui("Права доступу","Permissions")+" · "+title}
             className="perm-drawer"
         >
             <Stack gap="lg">
-                <section className="perm-explain" aria-labelledby="perm-explain-title">
-                    <div className="perm-explain-head">
+                <section className="grant-add" aria-label={ui("Додати право","Grant access")}>
+                    <Text fw={650} size="sm" mb={8}>
+                        {ui("Додати право","Grant access")}</Text>
+                    <div className="grant-add-form">
+                        <Select
+                            className="grant-add-principal"
+                            size="sm"
+                            placeholder={directory.loading ? "Завантаження…" : ui("Людина або група","Person or group")}
+                            data={principalData}
+                            value={principal}
+                            onChange={setPrincipal}
+                            searchable
+                            nothingFoundMessage="Нікого не знайдено"
+                            aria-label="Кому надати право"
+                        />
+                        <Select
+                            className="grant-add-level"
+                            size="sm"
+                            data={LEVEL_DATA.map(item=>({...item,label:labels[item.value]}))}
+                            value={newLevel}
+                            onChange={(value) => value && setNewLevel(value)}
+                            allowDeselect={false}
+                            aria-label={ui("Рівень доступу","Access level")}
+                        />
+                        <Button
+                            size="sm"
+                            leftSection={<IconPlus size={16} />}
+                            disabled={!principal || busy}
+                            onClick={() => void addGrant()}
+                        >
+                            {ui("Додати","Add")}</Button>
+                    </div>
+                    {directory.error !== undefined && (
+                        <Text size="xs" c="red" mt={8}>
+                            Не вдалося завантажити список користувачів
+                        </Text>
+                    )}
+                </section>
+                <Select searchable clearable label={ui("Перевірити фактичний доступ","Check effective access")} placeholder={ui("Знайти людину або агента","Find a person or agent")}
+                    value={subject} onChange={setSubject} data={[
+                        ...(directory.data?.users??[]).map(u=>({value:"user:"+u.id,label:u.name})),
+                        ...(directory.data?.agents??[]).map(a=>({value:"agent:"+a.id,label:a.name+" · агент"})),
+                    ]}/>
+                {subject && <Text size="sm" role="status">{effective.loading?ui("Перевіряємо…","Checking…"):effective.error||!effective.data?ui("Не вдалося визначити доступ","Unable to check access"):ui("Поточний рівень з урахуванням успадкування — ","Effective access including inherited permissions — ")+labels[effective.data.level]}</Text>}
+                <details className="perm-explain" aria-labelledby="perm-explain-title">
+                    <summary className="perm-explain-head" style={{cursor:"pointer"}}>
                         <IconInfoCircle size={18} stroke={1.8} aria-hidden />
                         <Text id="perm-explain-title" fw={650} size="sm" component="h3">
-                            Як діють права
-                        </Text>
-                    </div>
+                            {ui("Як діють права","How permissions work")}</Text>
+                    </summary>
                     <ol className="perm-rules">
                         {RULES.map((rule, index) => (
                             <li key={index}>{rule}</li>
                         ))}
                     </ol>
-                </section>
-
+                </details>
+                {(grants.data?.length??0)>4 && <TextInput label="Фільтр правил" placeholder="Ім’я або назва групи" value={filter} onChange={e=>setFilter(e.currentTarget.value)}/>}
                 {grants.error !== undefined && grants.data === undefined ? (
                     <ErrorAlert error={grants.error} title="Не вдалося завантажити права" />
                 ) : grants.loading && grants.data === undefined ? (
                     <LoadingLines rows={3} />
                 ) : (
-                    <section className="perm-section" aria-label="Явні права">
+                    <section className="perm-section" aria-label={ui("Явні права","Explicit permissions")}>
                         <div className="perm-section-head">
                             <Text fw={650} size="sm">
-                                Явні права
-                            </Text>
+                                {ui("Явні права","Explicit permissions")}</Text>
                             <Text size="xs" c="var(--app-text-faint)">
                                 {list.length === 0 ? "немає" : `${list.length}`}
                             </Text>
@@ -162,7 +217,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                             <div className="perm-inherit">
                                 <IconGitBranch size={16} stroke={1.8} aria-hidden />
                                 <Text size="sm" c="var(--app-text-muted)">
-                                    Явних прав ще немає. Діють успадковані права батьківських сторінок і простору.
+                                    {filter?"Немає збігів":"Явних правил немає. Перевірте успадковані права."}
                                 </Text>
                             </div>
                         ) : (
@@ -178,7 +233,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                                         </div>
                                         <Select
                                             size="sm"
-                                            data={LEVEL_DATA}
+                                            data={LEVEL_DATA.map(item=>({...item,label:labels[item.value]}))}
                                             value={grant.level}
                                             allowDeselect={false}
                                             disabled={busy}
@@ -190,7 +245,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                                             }}
                                             className="grant-level"
                                         />
-                                        <Tooltip label="Видалити право" withArrow>
+                                        <Tooltip label={ui("Видалити право","Remove permission")} withArrow>
                                             <ActionIcon
                                                 className="grant-remove"
                                                 variant="subtle"
@@ -226,7 +281,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                         <div className="perm-inherit">
                             <IconRobot size={16} stroke={1.8} aria-hidden />
                             <Text size="sm" c="var(--app-text-muted)">
-                                Жодному агенту право не надано. Без нього агенти тут нічого не бачать.
+                                {filter?"Немає збігів":"Немає явних правил для агентів. Перевірте успадковані права."}
                             </Text>
                         </div>
                     ) : (
@@ -254,7 +309,7 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                                         }}
                                         className="grant-level"
                                     />
-                                    <Tooltip label="Видалити право" withArrow>
+                                    <Tooltip label={ui("Видалити право","Remove permission")} withArrow>
                                         <ActionIcon
                                             className="grant-remove"
                                             variant="subtle"
@@ -298,51 +353,11 @@ export function PermissionsDrawer({ opened, onClose, resourceType, resourceId, t
                             disabled={!agentId || busy}
                             onClick={() => void addAgentGrant()}
                         >
-                            Додати
-                        </Button>
+                            {ui("Додати","Add")}</Button>
                     </div>
                 </section>
 
-                <section className="grant-add" aria-label="Додати право">
-                    <Text fw={650} size="sm" mb={8}>
-                        Додати право
-                    </Text>
-                    <div className="grant-add-form">
-                        <Select
-                            className="grant-add-principal"
-                            size="sm"
-                            placeholder={directory.loading ? "Завантаження…" : "Людина або група"}
-                            data={principalData}
-                            value={principal}
-                            onChange={setPrincipal}
-                            searchable
-                            nothingFoundMessage="Нікого не знайдено"
-                            aria-label="Кому надати право"
-                        />
-                        <Select
-                            className="grant-add-level"
-                            size="sm"
-                            data={LEVEL_DATA}
-                            value={newLevel}
-                            onChange={(value) => value && setNewLevel(value)}
-                            allowDeselect={false}
-                            aria-label="Рівень доступу"
-                        />
-                        <Button
-                            size="sm"
-                            leftSection={<IconPlus size={16} />}
-                            disabled={!principal || busy}
-                            onClick={() => void addGrant()}
-                        >
-                            Додати
-                        </Button>
-                    </div>
-                    {directory.error !== undefined && (
-                        <Text size="xs" c="red" mt={8}>
-                            Не вдалося завантажити список користувачів
-                        </Text>
-                    )}
-                </section>
+
             </Stack>
         </Drawer>
     );

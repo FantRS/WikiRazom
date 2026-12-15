@@ -1,4 +1,6 @@
 /** First-run setup for one team. No HTTP registration and no demo content. */
+import { z } from "zod";
+import { settingsFor } from "./settings/store.js";
 import { badRequest, conflict } from "./types.js";
 import { normalizeMarkdown } from "./markdown.js";
 import { existsSync, mkdirSync } from "node:fs";
@@ -9,7 +11,16 @@ import { normalizeEmail } from "./identity.js";
 import { indexPage } from "./search/store.js";
 import { claimPidFile, dataDirFromEnv, removePidFile, usesPgliteFiles } from "./stop-channel.js";
 
-export interface SetupInput { email: string; name: string; password: string }
+export const setupOptions = z.object({
+    workspaceName: z.string().trim().min(1).max(80),
+    spaceName: z.string().trim().min(1).max(100),
+    language: z.enum(["uk", "en"]),
+    colorScheme: z.enum(["auto", "light", "dark"]),
+    density: z.enum(["comfortable", "compact"]),
+    attachmentsEnabled: z.boolean(),
+    commentsEnabled: z.boolean(),
+}).strict();
+export interface SetupInput { options?: z.infer<typeof setupOptions>; email: string; name: string; password: string }
 export interface SetupResult { email: string; spaceKey: string; spaceName: string; pageTitle: string }
 
 const MIN_PASSWORD_LENGTH = 16;
@@ -44,7 +55,7 @@ function validate(input: SetupInput): SetupInput {
     if (!name || name.length > 160) throw badRequest("Ім’я не може бути порожнім і має вміщатися у 160 символів.");
     if (input.password.length > 512) throw badRequest("Пароль задовгий. Максимум 512 символів.");
     if (input.password.trim().length < MIN_PASSWORD_LENGTH) throw badRequest(`Пароль має містити щонайменше ${MIN_PASSWORD_LENGTH} символів.`);
-    return { email, name, password: input.password };
+    return { email, name, password: input.password, options: setupOptions.optional().parse(input.options) };
 }
 
 /** All initial records commit together; the transaction lock makes two simultaneous setup attempts serialize. */
@@ -53,12 +64,23 @@ export async function initializeTeam(db: Db, raw: SetupInput): Promise<SetupResu
     const passwordHash = await hashPassword(input.password);
     const content = await normalizeMarkdown(GUIDE);
     const userId = newId(), spaceId = newId(), pageId = newId();
-    return db.tx(async (tx) => {
+    const result = await db.tx(async (tx) => {
         await tx.query("SELECT pg_advisory_xact_lock($1)", [SETUP_LOCK]);
         if (!(await needsSetup(tx))) throw conflict("Початкове налаштування доступне лише для порожньої бази.");
         const actorId = userId;
-        const spaceKey = "team", spaceName = "Команда", pageTitle = "Створіть першу інструкцію";
+        const spaceKey = "team", spaceName = input.options?.spaceName ?? "Команда", pageTitle = "Створіть першу інструкцію";
         await tx.query("INSERT INTO users (id,email,name,password_hash,is_admin) VALUES ($1,$2,$3,$4,TRUE)", [userId,input.email,input.name,passwordHash]);
+        if (input.options) {
+            const o = input.options;
+            const values = {
+                "general.workspaceName": o.workspaceName, "general.language": o.language,
+                "appearance.colorScheme": o.colorScheme, "appearance.density": o.density,
+                "content.attachmentsEnabled": o.attachmentsEnabled, "content.commentsEnabled": o.commentsEnabled,
+            };
+            for (const [key,value] of Object.entries(values)) {
+                await tx.query("INSERT INTO settings (key,value,updated_at,updated_by) VALUES ($1,$2::jsonb,now(),$3) ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_at=now(),updated_by=excluded.updated_by",[key,JSON.stringify(value),userId]);
+            }
+        }
         await tx.query("INSERT INTO spaces (id,key,name,description,icon,created_by) VALUES ($1,$2,$3,$4,$5,$6)", [spaceId,spaceKey,spaceName,"Знання й робочі інструкції команди","📘",userId]);
         await tx.query(
             `INSERT INTO pages (id,space_id,title,content_md,version,position,status,owner_id,tags,created_by_type,created_by_id,updated_by_type,updated_by_id)
@@ -71,6 +93,8 @@ export async function initializeTeam(db: Db, raw: SetupInput): Promise<SetupResu
         await tx.query("INSERT INTO audit_log (actor_type,actor_id,action,resource_type,resource_id,detail) VALUES ('user',$1,'setup.complete','space',$2,$3::jsonb)", [userId,spaceId,JSON.stringify({key:spaceKey})]);
         return { email: input.email, spaceKey, spaceName, pageTitle };
     });
+    if (input.options) await settingsFor(db).reload();
+    return result;
 }
 
 export async function needsSetup(db: Db): Promise<boolean> {

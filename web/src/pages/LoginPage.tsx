@@ -1,7 +1,9 @@
+import { useText } from "../settings/SettingsProvider";
+import { QuickPreferences } from "../settings/QuickPreferences";
 import { IdentityButton } from "../components/IdentityButton";
 import { useEffect, useRef, useState, type AnimationEvent, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Alert, Button, Center, Loader, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Select, Checkbox, SimpleGrid, Alert, Button, Center, Loader, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
 import { IconAlertCircle, IconCheck, IconCircle, IconBook2 } from "@tabler/icons-react";
 import { api } from "../api";
 import { useAuth } from "../components/AuthContext";
@@ -22,6 +24,7 @@ function syncAutofilled(event: AnimationEvent<HTMLInputElement>, setValue: (valu
 }
 
 export function LoginPage() {
+    const ui=useText();
     const { me, loading, setMe } = useAuth();
     const { settings, refresh } = useSettings();
     const navigate = useNavigate();
@@ -37,6 +40,9 @@ export function LoginPage() {
     }, [loading, me, fromStudio, from]);
 
     const [setup, setSetup] = useState<boolean | null>(null);
+    const [options,setOptions]=useState<NonNullable<Parameters<typeof api.setup>[3]>>({
+        workspaceName:"WikiRazom",spaceName:"Команда",language:"uk",colorScheme:"auto",density:"comfortable",commentsEnabled:true,attachmentsEnabled:true,
+    });
     const [owner, setOwner] = useState("");
     const [ownerError, setOwnerError] = useState<string | null>(null);
     useEffect(() => {
@@ -78,11 +84,11 @@ export function LoginPage() {
         const nextOwner = (typeof formOwner === "string" ? formOwner : owner).trim();
         const ownerMissing = setup && nextOwner.length === 0;
         const tooShort = setup && nextPassword.trim().length < 16;
-        setOwnerError(ownerMissing ? "Введіть ваше ім’я" : null);
+        setOwnerError(ownerMissing ? ui("Введіть ваше ім’я","Enter your name") : null);
         const emailMissing = address === "";
         const passwordMissing = nextPassword === "";
-        setEmailError(emailMissing ? "Введіть email" : null);
-        setPasswordError(passwordMissing ? "Введіть пароль" : tooShort ? "Використайте щонайменше 16 символів" : null);
+        setEmailError(emailMissing ? ui("Введіть email","Enter your email") : null);
+        setPasswordError(passwordMissing ? ui("Введіть пароль","Enter your password") : tooShort ? ui("Використайте щонайменше 16 символів","Use at least 16 characters") : null);
         if (ownerMissing || emailMissing || passwordMissing || tooShort) {
             if (ownerMissing) ownerRef.current?.focus();
             else if (emailMissing) emailRef.current?.focus();
@@ -95,7 +101,7 @@ export function LoginPage() {
         try {
             let newSpace: string | undefined;
             if (setup) {
-                const team = await api.setup(address, nextOwner, nextPassword);
+                const team = await api.setup(address, nextOwner, nextPassword, options);
                 setSetup(false);
                 newSpace = "/s/" + team.spaceKey;
             }
@@ -122,18 +128,18 @@ export function LoginPage() {
             <main className="login-form-pane">
                 <div className="login-brand-head">
                     <BrandMark size={32} />
-                    <BrandWordmark name={settings.general.workspaceName} />
+                    <BrandWordmark name={settings.general.workspaceName} /><div style={{marginLeft:"auto"}}><QuickPreferences/></div>
                 </div>
 
                 <div className="login-form-body">
-                    <Paper withBorder radius="lg" p="xl" className="login-card">
+                    <Paper withBorder radius="lg" p={setup?"md":"xl"} className="login-card">
                         <Stack gap="lg">
                             <div>
                                 <Title order={1} className="login-card-title">
-                                    {setup ? "Створіть свою вікі" : "Вхід"}
+                                    {setup ? ui("Створіть свою вікі","Create your wiki") : ui("Вхід","Sign in")}
                                 </Title>
                                 <Text size="sm" c="var(--app-text-muted)" mt={4}>
-                                    {setup ? "Ви станете адміністратором. Дані зберігатимуться на цьому комп’ютері." : "Увійдіть, щоб продовжити роботу з базою знань"}
+                                    {setup ? ui("Ви станете адміністратором. Дані зберігатимуться на цьому комп’ютері.","You will be the administrator. Data stays on this computer.") : ui("Увійдіть, щоб продовжити роботу з базою знань","Sign in to your knowledge base")}
                                 </Text>
                             </div>
 
@@ -145,11 +151,27 @@ export function LoginPage() {
                                             {error}
                                         </Alert>
                                     )}
+                                    {setup && <>
+                                        <TextInput required label={ui("Назва вікі","Wiki name")} maxLength={80} value={options.workspaceName} onChange={e=>setOptions({...options,workspaceName:e.currentTarget.value})}/>
+                                        <TextInput required label={ui("Перший простір","First space")} maxLength={100} value={options.spaceName} onChange={e=>setOptions({...options,spaceName:e.currentTarget.value})}/>
+                                        <details>
+                                            <summary style={{cursor:"pointer",fontWeight:600}}>{ui("Налаштування команди","Team preferences")}</summary>
+                                            <Stack mt="sm" gap="xs">
+                                                <Select label={ui("Мова інтерфейсу","Interface language")} allowDeselect={false} data={[{value:"uk",label:"Українська"},{value:"en",label:"English · beta"}]} value={options.language} onChange={v=>setOptions({...options,language:v==="en"?"en":"uk"})}/>
+                                                <SimpleGrid type="container" cols={{base:1,"292px":2}} spacing="xs">
+                                                    <Select label={ui("Тема","Theme")} allowDeselect={false} data={[{value:"auto",label:ui("Системна","System")},{value:"light",label:ui("Світла","Light")},{value:"dark",label:ui("Темна","Dark")}]} value={options.colorScheme} onChange={v=>setOptions({...options,colorScheme:v==="dark"||v==="light"?v:"auto"})}/>
+                                                    <Select label={ui("Відступи","Spacing")} allowDeselect={false} data={[{value:"comfortable",label:ui("Вільні","Comfortable")},{value:"compact",label:ui("Компактні","Compact")}]} value={options.density} onChange={v=>setOptions({...options,density:v==="compact"?v:"comfortable"})}/>
+                                                </SimpleGrid>
+                                                <Checkbox label={ui("Дозволити коментарі","Allow comments")} checked={options.commentsEnabled} onChange={e=>setOptions({...options,commentsEnabled:e.currentTarget.checked})}/>
+                                                <Checkbox label={ui("Дозволити вкладення","Allow attachments")} checked={options.attachmentsEnabled} onChange={e=>setOptions({...options,attachmentsEnabled:e.currentTarget.checked})}/>
+                                            </Stack>
+                                        </details>
+                                    </>}
                                     {setup && (
                                         <TextInput
                                             ref={ownerRef}
                                             size="md"
-                                            label="Ваше ім’я"
+                                            label={ui("Ваше ім’я","Your name")}
                                             name="owner"
                                             autoComplete="name"
                                             value={owner}
@@ -182,10 +204,10 @@ export function LoginPage() {
                                     <PasswordInput
                                         ref={passwordRef}
                                         size="md"
-                                        label="Пароль"
+                                        label={ui("Пароль","Password")}
                                         name="password"
                                         autoComplete={setup ? "new-password" : "current-password"}
-                                        description={setup ? "Щонайменше 16 символів. Можна використати довгу фразу." : undefined}
+                                        description={setup ? ui("Щонайменше 16 символів. Можна використати довгу фразу.","Use at least 16 characters. A long passphrase works well.") : undefined}
                                         value={password}
                                         onChange={(event) => {
                                             setPassword(event.currentTarget.value);
@@ -196,7 +218,7 @@ export function LoginPage() {
                                         withAsterisk
                                     />
                                     <Button type="submit" fullWidth size="md" mt="xs" loading={busy} disabled={busy}>
-                                        {setup ? "Створити вікі" : "Увійти"}
+                                        {setup ? ui("Створити вікі","Create wiki") : ui("Увійти","Sign in")}
                                     </Button>
                                 </Stack>
                             </form>
@@ -219,16 +241,17 @@ export function LoginPage() {
 
 /** Приклад короткої інструкції на екрані входу. */
 function LoginPreview() {
+    const ui=useText();
     return (
         <div className="login-preview" aria-hidden="true">
             <div className="guide-cover" />
             <div className="guide-content">
-                <div className="guide-label"><IconBook2 size={17} /> Команда / Адаптація</div>
-                <h2>Перший день у команді</h2>
-                <p>Почніть із трьох простих кроків. Якщо щось незрозуміло, залиште коментар прямо в інструкції.</p>
-                <div className="guide-step"><IconCheck size={18} /> Познайомтеся з наставником</div>
-                <div className="guide-step"><IconCheck size={18} /> Перевірте доступ до робочих файлів</div>
-                <div className="guide-step"><IconCircle size={16} /> Заплануйте першу зустріч із командою</div>
+                <div className="guide-label"><IconBook2 size={17} /> {ui("Команда / Адаптація","Team / Onboarding")}</div>
+                <h2>{ui("Перший день у команді","Your first day")}</h2>
+                <p>{ui("Почніть із трьох простих кроків. Якщо щось незрозуміло, залиште коментар прямо в інструкції.","Start with three steps. If you have questions, comment directly on the guide.")}</p>
+                <div className="guide-step"><IconCheck size={18} /> {ui("Познайомтеся з наставником","Meet your mentor")}</div>
+                <div className="guide-step"><IconCheck size={18} /> {ui("Перевірте доступ до робочих файлів","Check access to your files")}</div>
+                <div className="guide-step"><IconCircle size={16} /> {ui("Заплануйте першу зустріч із командою","Schedule your first team meeting")}</div>
             </div>
         </div>
     );

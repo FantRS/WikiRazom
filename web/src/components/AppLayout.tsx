@@ -13,7 +13,8 @@ import { OnboardingHost } from "./onboarding/OnboardingHost";
 import { SpaceProvider } from "./SpaceContext";
 import { AppPage, LoadingLines } from "./Common";
 import { AiPanelProvider } from "../ai";
-import { useSettings } from "../settings/SettingsProvider";
+import { QuickPreferences } from "../settings/QuickPreferences";
+import { usePreferences, useSettings } from "../settings/SettingsProvider";
 import { EDIT_PAGE_EVENT, useShortcuts } from "../hooks/useShortcuts";
 import { useEdgeSwipe } from "../hooks/useEdgeSwipe";
 import { useReadingFontSize } from "../hooks/useReadingFontSize";
@@ -24,6 +25,7 @@ import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
 export function AppLayout() {
     const { settings } = useSettings();
+    const { density }=usePreferences();
     const navigate = useNavigate();
     const [navOpened, navHandlers] = useDisclosure(false);
     const [searchOpened, searchHandlers] = useDisclosure(false);
@@ -75,12 +77,12 @@ export function AppLayout() {
                 <SkipLink />
                 <AppShell
                     header={{ height: 52, collapsed: !isMobile }}
-                    navbar={{ width: settings.appearance.sidebarWidth, breakpoint: "sm", collapsed: { mobile: !navOpened, desktop: focusActive } }}
+                    navbar={{ width: density==="compact"?Math.min(240,settings.appearance.sidebarWidth):settings.appearance.sidebarWidth, breakpoint: "sm", collapsed: { mobile: !navOpened, desktop: focusActive } }}
                     padding={0}
                 >
                     <AppShell.Header className="app-mobile-header">
                         <Group h="100%" px="sm" justify="space-between" wrap="nowrap">
-                            <Group gap="xs" wrap="nowrap">
+                            <Group gap="xs" wrap="nowrap" style={{minWidth:0,flex:1}}>
                                 <Burger
                                     opened={navOpened}
                                     onClick={navHandlers.toggle}
@@ -88,15 +90,16 @@ export function AppLayout() {
                                     aria-label="Меню"
                                     aria-expanded={navOpened}
                                 />
-                                <UnstyledButton component={Link} to="/" aria-label="На головну">
+                                <UnstyledButton component={Link} to="/" style={{minWidth:0}} aria-label="На головну">
                                     <Group gap={8} wrap="nowrap">
                                         <BrandMark size={26} />
-                                        <Text fw={700} className="brand-title">
+                                        <Text fw={700} truncate className="brand-title">
                                             {settings.general.workspaceName}
                                         </Text>
                                     </Group>
                                 </UnstyledButton>
                             </Group>
+                            {isMobile && <QuickPreferences/>}
                             <ActionIcon size="lg" onClick={openSearch} aria-label="Пошук" data-tour="search-header">
                                 <IconSearch size={18} />
                             </ActionIcon>

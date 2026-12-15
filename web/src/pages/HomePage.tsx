@@ -1,3 +1,4 @@
+import { useText } from "../settings/SettingsProvider";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Anchor, Badge, Button, Skeleton } from "@mantine/core";
@@ -43,6 +44,7 @@ const CONTINUE_LIMIT = 4;
 const PROPOSALS_FETCH = 100;
 
 export function HomePage() {
+    const ui=useText();
     const me = useMe();
     const { bumpTree } = useSpaceContext();
     const spaces = useAsync(() => api.listSpaces(), []);
@@ -80,7 +82,7 @@ export function HomePage() {
                     actions={
                         me.isAdmin ? (
                             <Button size="sm" variant="default" leftSection={<IconFolderPlus size={16} />} onClick={createHandlers.open}>
-                                Новий простір
+                                {ui("Новий простір","New space")}
                             </Button>
                         ) : undefined
                     }
@@ -90,23 +92,23 @@ export function HomePage() {
             {me.isAdmin && (
                 <div className="home-stats">
                     <StatTile
-                        label="Простори"
+                        label={ui("Простори","Spaces")}
                         icon={<IconLayoutGrid size={18} stroke={1.7} />}
                         value={countValue(spaces, (list) => list.length)}
                     />
                     <StatTile
-                        label="Сторінки"
+                        label={ui("Сторінки","Pages")}
                         icon={<IconFileText size={18} stroke={1.7} />}
                         value={countValue(spaces, (list) => list.reduce((sum, space) => sum + space.pageCount, 0))}
                     />
                     <StatTile
-                        label="Відкриті пропозиції"
+                        label={ui("Відкриті пропозиції","Open suggestions")}
                         icon={<IconGitPullRequest size={18} stroke={1.7} />}
                         value={countValue(proposalCount, (n) => n)}
                         to="/proposals"
                     />
                     <StatTile
-                        label="Потребують перевірки"
+                        label={ui("Потребують перевірки","Review due")}
                         icon={<IconClockExclamation size={18} stroke={1.7} />}
                         value={countValue(staleCount, (n) => n)}
                         to="/stale"
@@ -119,19 +121,19 @@ export function HomePage() {
                     <section className="home-block--continue" aria-labelledby="home-continue">
                         <div className="home-section-head">
                             <h2 id="home-continue" className="home-section-title">
-                                Продовжити читання
+                                {ui("Продовжити читання","Continue reading")}
                             </h2>
                         </div>
                         <ContinueBody viewed={viewed} />
                     </section>
 
                     {hasRows(drafts) && (
-                        <Surface className="home-block--drafts" title={blockTitle("Мої чернетки")} flush>
+                        <Surface className="home-block--drafts" title={blockTitle(ui("Мої чернетки","My drafts"))} flush>
                             <DraftsBody items={drafts.data ?? []} />
                         </Surface>
                     )}
 
-                    <Surface className="home-block--feed" title={blockTitle("Нове в моїх просторах")} flush>
+                    <Surface className="home-block--feed" title={blockTitle(ui("Нове в моїх просторах","Updates in my spaces"))} flush>
                         <FeedBody feed={feed} />
                         {feed.data !== undefined && feed.data.length > 0 && (
                             <FeedMore
@@ -146,12 +148,12 @@ export function HomePage() {
                 </div>
 
                 <div className="home-side">
-                    <Surface className="home-block--favorites" title={blockTitle("Обране")} flush>
+                    <Surface className="home-block--favorites" title={blockTitle(ui("Обране","Favorites"))} flush>
                         <FavoritesBody favorites={favorites} />
                     </Surface>
 
                     {hasRows(myStale) && (
-                        <Surface className="home-block--stale" title={blockTitle("Мої сторінки, що потребують перевірки")} flush>
+                        <Surface className="home-block--stale" title={blockTitle(ui("Мої сторінки, що потребують перевірки","My pages due for review"))} flush>
                             <MineStaleBody items={myStale.data ?? []} />
                         </Surface>
                     )}
@@ -162,7 +164,7 @@ export function HomePage() {
                             title={blockTitle("Пропозиції на розгляд")}
                             action={
                                 <Anchor component={Link} to="/proposals" size="sm">
-                                    Усі
+                                    {ui("Усі","All")}
                                 </Anchor>
                             }
                             flush
@@ -253,6 +255,7 @@ function ContinueBody({ viewed }: { viewed: AsyncState<ViewedItem[]> }) {
 
 /** The block is drawn only with rows (see hasRows), so this gets the loaded items. */
 function DraftsBody({ items }: { items: DiscoveryItem[] }) {
+    const ui=useText();
     return (
         <AnimatedRows>
             {items.slice(0, PREVIEW_COUNT).map((item) => (
@@ -264,8 +267,7 @@ function DraftsBody({ items }: { items: DiscoveryItem[] }) {
                     meta={formatShortTime(item.updatedAt)}
                     end={
                         <Badge variant="light" color="gray" size="sm">
-                            Чернетка
-                        </Badge>
+                            {ui("Чернетка","Draft")}</Badge>
                     }
                 />
             ))}
@@ -350,18 +352,20 @@ function FeedMore({
     canMore: boolean;
     onMore: () => void;
 }) {
+    const ui=useText();
     if (failed) return <QuietEmpty>Не вдалося завантажити більше змін.</QuietEmpty>;
     if (!canMore || (expanded && !loading)) return null;
     return (
         <div className="home-feed-more">
             <Button size="xs" variant="subtle" color="gray" loading={loading} onClick={onMore}>
-                Показати ще
+                {ui("Показати ще","Show more")}
             </Button>
         </div>
     );
 }
 
 function FavoritesBody({ favorites }: { favorites: ReturnType<typeof useFavorites> }) {
+    const ui=useText();
     if (favorites.items.length === 0) {
         if (!favorites.loaded) return <CompactRowsSkeleton rows={3} />;
         if (favorites.error) return <QuietEmpty icon={<IconStar size={16} stroke={1.6} />}>Обране поки недоступне.</QuietEmpty>;
@@ -382,7 +386,7 @@ function FavoritesBody({ favorites }: { favorites: ReturnType<typeof useFavorite
                     key={item.pageId}
                     to={`/p/${item.pageId}`}
                     icon={<IconStarFilled size={16} className="home-star" />}
-                    title={item.title || "Без назви"}
+                    title={item.title || ui("Без назви","Untitled")}
                     meta={item.spaceName}
                 />
             ))}
@@ -398,6 +402,7 @@ function ProposalsBody({
     proposals: AsyncState<ProposalSummaryDto[]>;
     reviewable: ProposalSummaryDto[] | undefined;
 }) {
+    const ui=useText();
     if (failed(proposals)) {
         return (
             <div className="home-pad">
@@ -424,7 +429,7 @@ function ProposalsBody({
                     key={proposal.id}
                     to={`/proposals/${proposal.id}`}
                     icon={<IconGitPullRequest size={16} stroke={1.6} />}
-                    title={proposal.title || "Без назви"}
+                    title={proposal.title || ui("Без назви","Untitled")}
                     meta={isOutdated(proposal) ? <span className="home-meta-warn">Застаріла</span> : formatShortTime(proposal.createdAt)}
                 />
             ))}

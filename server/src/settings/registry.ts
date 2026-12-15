@@ -323,8 +323,7 @@ export const FIELDS = [
         scope: "client",
         options: [
             { value: "uk", label: "Українська" },
-            // Kept as a valid value; the interface has no English text yet.
-            { value: "en", label: "English (незабаром)" },
+            { value: "en", label: "English · beta" },
         ],
         default: "uk",
     },
