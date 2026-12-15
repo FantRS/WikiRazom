@@ -169,7 +169,7 @@ export function isHolderAlive(info: ServerPidInfo):boolean {
     if(process.platform!=="win32" || info.pid===process.pid || !Number.isFinite(stamp) || !Number.isSafeInteger(info.pid) || info.pid<=0)return true;
     try{
         const start=execFileSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
-            "[DateTimeOffset]::new((Get-Process -Id "+info.pid+" -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()"],
+            "$p=Get-Process -Id "+info.pid+" -ErrorAction Stop; if($p.ProcessName -and $p.ProcessName -notin @('node','nodejs','bun','deno')){[DateTimeOffset]::new($p.StartTime).ToUnixTimeMilliseconds()}"],
             {encoding:"utf8",timeout:3000,windowsHide:true,stdio:["ignore","pipe","ignore"]});
         return !(Number(start)>stamp+60000);
     }catch{return true;}
