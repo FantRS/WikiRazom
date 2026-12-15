@@ -805,7 +805,16 @@ async function spaceFor(s: Scope, spaceId: string, need?: Level): Promise<SpaceV
     return view;
 }
 
-const PAGE_SQL = "SELECT p.*, s.key AS space_key FROM pages p JOIN spaces s ON s.id = p.space_id";
+// Пошукові вектори й основи слів не входять у DTO сторінки.
+const PAGE_SQL = `SELECT p.id, p.space_id, s.key AS space_key, p.parent_id, p.title, p.content_md,
+    p.version, p.position, p.icon, p.cover, p.status, p.owner_id, p.tags, p.review_interval_days,
+    p.verified_at, p.verified_by, p.created_by_type, p.created_by_id, p.updated_by_type,
+    p.updated_by_id, p.created_at, p.updated_at, p.deleted_at FROM pages p JOIN spaces s ON s.id = p.space_id`;
+
+async function requireReadablePage(s: Scope, id: string) {
+    const view = await s.access.pageView(id);
+    if (!view || !atLeast(view.levels.get(id) ?? "none", "read")) throw notFound("Сторінку не знайдено");
+}
 
 /** Ids are opaque strings from the URL: anything implausible is simply "not found", never a database error. */
 const plausibleId = (id: unknown): id is string =>
@@ -2091,7 +2100,7 @@ function revisionServices(db: Db): Part<"listRevisions" | "getRevision" | "diff"
     return {
         async listRevisions(a, pageId, i = {}) {
             const s = scope(db, a);
-            await readPage(s, pageId);
+            await requireReadablePage(s, pageId);
             // Metadata only (the bodies are read by getRevision), newest first, and at most `limit` rows when one is given.
             const limit = i.limit === undefined ? null : clampLimit(i.limit, 20, 100);
             const rows = await db.query<RevisionMeta>(
@@ -2107,7 +2116,7 @@ function revisionServices(db: Db): Part<"listRevisions" | "getRevision" | "diff"
 
         async getRevision(a, pageId, version) {
             const s = scope(db, a);
-            await readPage(s, pageId);
+            await requireReadablePage(s, pageId);
             return revisionDto(s, await revisionRow(db, pageId, version), true);
         },
 
@@ -2697,14 +2706,14 @@ function commentServices(db: Db): Part<"listComments" | "countComments" | "addCo
     return {
         async countComments(a, pageId) {
             const s = scope(db, a);
-            await readPage(s, pageId);
+            await requireReadablePage(s, pageId);
             const row = await db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM comments WHERE page_id = $1", [pageId]);
             return Number(row?.n ?? 0);
         },
 
         async listComments(a, pageId, i = {}) {
             const s = scope(db, a);
-            await readPage(s, pageId);
+            await requireReadablePage(s, pageId);
             // Oldest first; the cursor is the id of the last comment of the previous page (keyset on created_at, id).
             const after = decodeCursor(i.cursor, 1)?.[0] ?? null;
             const rows = await db.query<CommentRow>(
@@ -3273,7 +3282,7 @@ function attachmentServices(db: Db): Part<"uploadAttachment" | "listAttachments"
 
         async listAttachments(a, pageId) {
             const s = scope(db, a);
-            await readPage(s, pageId);
+            await requireReadablePage(s, pageId);
             const rows = await db.query<AttachmentRow>(
                 `SELECT ${ATTACHMENT_META} FROM attachments WHERE page_id = $1 AND deleted_at IS NULL ORDER BY created_at, id`,
                 [pageId],

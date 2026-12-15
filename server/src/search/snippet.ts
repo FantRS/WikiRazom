@@ -57,10 +57,34 @@ function termKeysOf(highlightTerms: readonly string[]): TermKey[] {
     return keys;
 }
 
-function matchTerm(raw: string, keys: TermKey[]): number {
-    const word = normalize(raw);
-    const atom = isAtom(word);
-    const text = atom ? word : stem(word);
+// Індекс лише за точним текстом уже дозволеної сторінки. Без ідентифікаторів і прав.
+type Span = {start:number; end:number; text:string; atom:boolean};
+const prepared = new Map<string,{plain:string; spans:Span[]; cost:number}>();
+let used = 0;
+function prepare(markdown:string) {
+    const hit = prepared.get(markdown);
+    if (hit) return hit;
+    const plain = markdownToPlain(markdown);
+    const spans = scanTokens(plain).map(({text:raw,start,end}) => {
+        const word = normalize(raw);
+        const atom = isAtom(word);
+        return {start,end,atom,text:atom ? word : stem(word)};
+    });
+    const cost = 256 + 4*(markdown.length + plain.length) + spans.length*128;
+    const result = {plain,spans,cost};
+    if (cost <= 256*1024) {
+        while (used + cost > 32*1024*1024) {
+            const first = prepared.keys().next().value!;
+            used -= prepared.get(first)!.cost;
+            prepared.delete(first);
+        }
+        prepared.set(markdown,result);
+        used += cost;
+    }
+    return result;
+}
+
+function matchTerm({text,atom}: Span, keys: TermKey[]): number {
     for (let k = 0; k < keys.length; k++) {
         if (sameFamily(keys[k], text, atom)) return k;
     }
@@ -106,13 +130,13 @@ function beginningWindow(plain: string, limit: number): Snippet {
  */
 export function bestSnippet(markdown: string, highlightTerms: readonly string[], maxLen = DEFAULT_MAX_LEN): Snippet {
     const limit = Math.max(20, Math.floor(Number.isFinite(maxLen) ? maxLen : DEFAULT_MAX_LEN));
-    const plain = markdownToPlain(typeof markdown === "string" ? markdown : "");
+    const {plain,spans} = prepare(typeof markdown === "string" ? markdown : "");
     const keys = termKeysOf(Array.isArray(highlightTerms) ? highlightTerms : []);
 
     const matches: Match[] = [];
     if (keys.length > 0) {
-        for (const span of scanTokens(plain)) {
-            const term = matchTerm(span.text, keys);
+        for (const span of spans) {
+            const term = matchTerm(span, keys);
             if (term >= 0) matches.push({ start: span.start, end: span.end, term });
         }
     }

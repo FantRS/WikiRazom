@@ -478,7 +478,15 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
 
     // The readable ids of every space where a clause matches. Each later check looks only inside these spaces, or in
     // the spaces of its own typo candidates, which are collected before the check.
-    await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
+    // На невеликій вікі дешевше отримати простори напряму. Фільтри й права
+    // залишаються в запитах перевірки збігів та остаточного ранжування.
+    if (!req.admin && req.spaceId) {
+        await readable.collect([req.spaceId]);
+    } else if (!req.admin && req.readableIdsMany && pages > 0 && pages <= 5000) {
+        const spaces = await db.query<{id:string}>("SELECT id FROM spaces WHERE archived_at IS NULL LIMIT 33");
+        if (spaces.length <= 32) await readable.collect(spaces.map(s=>s.id));
+        else await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
+    } else await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
 
     // A word clause is absent when the dictionary has none of its stems, and (non-admins) also when the actor can read
     // no page that matches it: its pages are hidden, so the actor must see it as an unknown word.

@@ -180,8 +180,27 @@ export function dbPoolStats(): DbPoolStats | undefined {
 async function openPostgres(url: string): Promise<Db> {
     const { default: pg } = await import("pg");
     const settings = poolSettingsFromEnv();
+    const timestamps = new Map<string,number>();
     const pool = new pg.Pool({
         connectionString: url,
+        // Повторні мітки часу дерева сторінок. Повертаємо незалежні Date,
+        // нестандартні значення PostgreSQL обробляє штатний парсер.
+        types: {
+            getTypeParser(oid: number, format?: "text" | "binary") {
+                const parse = pg.types.getTypeParser(oid, format);
+                if (oid !== 1184 || format === "binary") return parse;
+                return (raw: string) => {
+                    const known = timestamps.get(raw);
+                    if (known !== undefined) return new Date(known);
+                    const value = parse(raw);
+                    if (value instanceof Date) {
+                        if (timestamps.size >= 16384) timestamps.clear();
+                        timestamps.set(raw, value.getTime());
+                    }
+                    return value;
+                };
+            },
+        },
         max: settings.max,
         idleTimeoutMillis: settings.idleTimeoutMillis,
         connectionTimeoutMillis: settings.connectionTimeoutMillis,

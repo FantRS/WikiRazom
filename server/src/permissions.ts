@@ -263,8 +263,7 @@ async function spaceAccessWith(db: Db, c: AccessCache | undefined, actor: Actor,
     }
     const principals = p ?? (await principalsOf(db, c, actor));
     const level = rootLevelOf(actor, spaceId, false, acl.grants, principals);
-    for (const [id, l] of computeLevels(actor, acl.pages, acl.grants, principals, spaceId)) levels.set(id, l);
-    return { archived: false, level, levels };
+    return { archived: false, level, levels: computeLevels(actor, acl.pages, acl.grants, principals, spaceId) };
 }
 
 /** Access of one actor on one space, with one access-version check. */
@@ -381,7 +380,7 @@ export function computeLevels(
             byPage.set(g.resource_id, list);
         }
     }
-    const nodes = new Map(pages.map((pg) => [pg.id, pg]));
+    const nodes = byPage.size || (actor.type === "agent" && actor.token?.pageIds) ? new Map(pages.map((pg) => [pg.id, pg])) : new Map<string, PageNode>();
     const spaceDecision = decide(spaceGrants, p);
     type Res = { level: Level; decided: boolean };
     const atRootRes: Res = { level: spaceDecision ?? "none", decided: spaceDecision !== undefined };
@@ -414,7 +413,7 @@ export function computeLevels(
 
     const out = new Map<string, Level>();
     for (const pg of pages) {
-        const r = resolveUp<Res>(pg.id, memo, ownRes, parentOf, atRootRes, cycleRes);
+        const r = byPage.size ? resolveUp<Res>(pg.id, memo, ownRes, parentOf, atRootRes, cycleRes) : atRootRes;
         let level = r.level;
         const denied = r.decided && level === "none";
         // Creator-owner keeps edit; an owner who did not create the page gets nothing from ownership.
@@ -452,12 +451,17 @@ async function recursiveChain(db: Db, pageId: string): Promise<ChainNode[]> {
  * The same chain from the cached page list of the page's space (ids and parents, no titles): a walk in memory, then one
  * query for the titles. Titles are not cached because an edit changes them without changing access.
  */
+const nodeIndexes = new WeakMap<SpaceAcl, Map<string, PageNode>>();
 async function cachedChain(db: Db, c: AccessCache, pageId: string, spaceHint?: string): Promise<ChainNode[] | undefined> {
     // The caller usually holds the page row already and passes its space; the page is still re-checked below.
     const at = spaceHint ? { space_id: spaceHint } : await db.one<{ space_id: string }>("SELECT space_id FROM pages WHERE id = $1 AND deleted_at IS NULL", [pageId]);
     if (!at) return undefined;
     const acl = await spaceAclOf(db, c, at.space_id);
-    const byId = new Map(acl.pages.map((p) => [p.id, p] as const));
+    let byId = nodeIndexes.get(acl);
+    if (!byId) {
+        byId = new Map(acl.pages.map((p) => [p.id, p] as const));
+        nodeIndexes.set(acl, byId);
+    }
     const chain: PageNode[] = [];
     const seen = new Set<string>();
     let cur: string | null | undefined = pageId;
