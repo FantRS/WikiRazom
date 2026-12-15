@@ -24,6 +24,10 @@ export function layoutArticleGraph(rootId: string, rootTitle: string, links: Map
         }
     }
     const nodes: GraphNode[] = [...depths].map(([id, depth]) => {
+        if (depths.size === 4 && ![...depths.values()].includes(2)) {
+            const i = [...depths.keys()].indexOf(id);
+            return { id, title: titles.get(id)!, depth, x: [50, 50, 82, 18][i], y: [53, 18, 79, 79][i] };
+        }
         if (depths.size === 3 && ![...depths.values()].includes(2)) {
             const i = [...depths.keys()].indexOf(id);
             return { id, title: titles.get(id)!, depth, x: [50, 23, 77][i], y: [21, 73, 73][i] };

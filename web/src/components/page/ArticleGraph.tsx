@@ -43,7 +43,7 @@ export function ArticleGraph({ pageId, title }: { pageId: string; title: string 
             {!loading && !error && nodes.length < 2 && <p>Пов’язаних сторінок не знайдено.</p>}
             {!loading && !error && nodes.length > 1 && <>
                     <p className="article-graph-hint">Зв’язки на відстані до двох переходів · до {ARTICLE_GRAPH_MAX_NODES} доступних сторінок</p>
-                <div className={nodes.length > 5 ? "article-graph-visual compact" : "article-graph-visual"} role="group" aria-label={`Граф із ${nodes.length} статей та ${edges.length} спрямованих зв’язків`}>
+                <div className={nodes.length > 4 ? "article-graph-visual compact" : "article-graph-visual"} role="group" aria-label={`Граф із ${nodes.length} статей та ${edges.length} спрямованих зв’язків`}>
                     <svg className="article-graph-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                         <defs><marker id="article-graph-arrow" markerWidth="5" markerHeight="5" refX="2.5" refY="2.5" orient="auto"><path d="M0,0 L5,2.5 L0,5 z" /></marker></defs>
                         {edges.map(edge => {
