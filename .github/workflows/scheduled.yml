@@ -1,0 +1,46 @@
+name: Планові перевірки
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      users:
+        description: Кількість користувачів для навантаження
+        type: choice
+        options: ['100', '500']
+        default: '100'
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 2 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+      - run: npm run test -w server -- test/backup.test.ts
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm ci --prefix studio
+      - name: Навантаження та SLO
+        env:
+          USERS: ${{ inputs.users || '100' }}
+        run: |
+          npm run loadtest -w server -- --users "$USERS" --agents 40 --duration 40 --ramp 25
+      - name: Показати агрегований звіт
+        if: always()
+        run: |
+          file=$(find server/scripts/loadtest/out -name 'report-*.md' -print -quit)
+          if [ -n "$file" ]; then cat "$file" >> "$GITHUB_STEP_SUMMARY"; fi
