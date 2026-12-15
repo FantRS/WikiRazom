@@ -1,0 +1,46 @@
+name: Перевірка проєкту
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm ci --prefix studio
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node server/scripts/check-guides.mjs
+      - run: npm run test -w server
+      - run: npm test --prefix studio
+      - run: npm audit --omit=dev
+      - run: npm audit --omit=dev --prefix studio
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm ci --prefix studio
+      - run: npm run build
+      - run: pip install playwright python-docx pypdf
+      - run: python server/scripts/check-browser.py
+      - run: python server/scripts/check-mobile.py
+      - run: python server/scripts/check-documents.py
