@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "npm run setup -w server",
     "stop": "npm run stop -w server",
+    "quickstart": "npm ci && npm run build -w web && npm run local",
     "local": "npm run local -w server",
     "dev": "npm run dev -w server",
     "dev:web": "npm run dev -w web",

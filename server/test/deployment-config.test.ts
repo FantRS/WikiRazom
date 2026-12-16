@@ -17,7 +17,7 @@ const repoFile = (path: string): string => readFileSync(new URL(`../../${path}`,
 
 /** Text of one level-2 section of the README: from its heading up to the next level-2 heading. */
 function readmeSection(heading: string): string {
-    const readme = repoFile("README.md");
+    const readme = repoFile("README.uk.md");
     const head = new RegExp(`^## ${heading}\\s*$`, "m").exec(readme);
     if (!head) throw new Error(`README has no section «${heading}»`);
     const rest = readme.slice(head.index + head[0].length);

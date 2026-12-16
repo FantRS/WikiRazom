@@ -78,6 +78,8 @@ describe(".dockerignore keeps load-test output out of the image", () => {
 describe(".dockerignore leaves runtime sources in the build context", () => {
     it.each([
         "Dockerfile",
+        "studio/client/en.json",
+        "studio/client/localize.cjs",
         "package.json",
         "server/src/index.ts",
         "server/scripts/loadtest/seed.ts",

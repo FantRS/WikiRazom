@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIELDS } from "../src/settings/registry.js";
 
-const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+const README = readFileSync(new URL("../../README.uk.md", import.meta.url), "utf8");
 
 /** Text of the «Обмеження (чесно)» section: from its heading up to the next level-2 heading (or the end). */
 function limitationsSection(): string {

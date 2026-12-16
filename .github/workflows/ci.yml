@@ -1,6 +1,8 @@
 name: Перевірка проєкту
 on:
   push:
+    branches: ["**"]
+  workflow_call:
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,6 +28,7 @@ jobs:
       - run: node server/scripts/check-guides.mjs
       - name: Знайти утиліти резервного копіювання PostgreSQL
         run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+      - run: node --test server/scripts/git-*.test.mjs
       - run: npm run test -w server
       - run: npm test --prefix studio
       - run: npm audit --omit=dev
@@ -71,4 +74,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --tag wikirazom:ci .
+      - name: Перевірити перший запуск Compose і повторний старт
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)" PUBLIC_URL=http://127.0.0.1:3000
+          export WIKIRAZOM_ADMIN_EMAIL=ci@example.org WIKIRAZOM_ADMIN_NAME=CI WIKIRAZOM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          bash scripts/deploy.sh
+          curl -fsS "$PUBLIC_URL/api/health"
+          docker compose restart app
+          docker compose up -d --wait
+          curl -fsS "$PUBLIC_URL/api/health"
+          docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT count(*) FROM users WHERE is_admin' | grep -x 1

@@ -11,7 +11,7 @@ import { type Db, openDb } from "../src/db.js";
 import { createSettingsStore } from "../src/settings/index.js";
 
 const COMPOSE = readFileSync(new URL("../../docker-compose.yml", import.meta.url), "utf8");
-const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+const README = readFileSync(new URL("../../README.uk.md", import.meta.url), "utf8");
 const INDEX = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 
 /** The `environment:` entries of one compose service as written: `NAME: value` lines, comments and blank lines skipped. */

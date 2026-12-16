@@ -16,7 +16,13 @@ studio/Dockerfile
 studio/docker-compose.yml
 studio/deploy
 studio/tests
-studio/client
+studio/client/*
+!studio/client/en.json
+!studio/client/localize.cjs
+.github
+**/*.pem
+**/*.key
+**/*.pfx
 studio/data
 studio/.env*
 studio/backups
