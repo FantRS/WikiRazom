@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentFromToken, createAgentToken, hashPassword } from "../src/auth.js";
 import { type Db, newId, openDb } from "../src/db.js";
-import { spaceAccess, spaceCounts } from "../src/permissions.js";
+import { spaceAccess, spaceCounts, readablePagesBatch } from "../src/permissions.js";
 import type { Actor, Level } from "../src/types.js";
 
 /** Deterministic PRNG (mulberry32): a failing scenario reproduces from its seed. */
@@ -154,10 +154,14 @@ describe("spaceCounts (SQL) agrees with spaceAccess (in memory)", () => {
             const pooled = { ...db, pooled: true };
             for (const id of sc.spaceIds) await spaceAccess(pooled, sc.actors[0], id);
             for (const actor of sc.actors) {
+                const visible = await readablePagesBatch(pooled, actor, sc.spaceIds);
                 const counts = await spaceCounts(db, actor, sc.spaceIds);
                 expect(await spaceCounts(pooled, actor, sc.spaceIds)).toEqual(counts);
                 for (const spaceId of sc.spaceIds) {
                     const expected = await spaceAccess(db, actor, spaceId);
+                    expect(new Set(visible.get(spaceId) ?? [])).toEqual(
+                        new Set([...expected.levels].filter(([,level]) => level !== "none").map(([id]) => id)),
+                    );
                     const readable = [...expected.levels.values()].filter((l) => l !== "none").length;
                     const where = `seed ${seed}, ${actor.type} ${actor.id}, space ${spaceId}`;
                     const got = counts.get(spaceId);

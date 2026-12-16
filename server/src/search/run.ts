@@ -75,6 +75,14 @@ export interface SearchOutcome {
     total: number;
 }
 
+// Лише після перевірки прав, ранжування і вибору результатів. Зберігаємо
+// тільки короткі фрагменти. Версія рядка змінюється і при фоновій індексації.
+type Excerpt = ReturnType<typeof bestSnippet>;
+const excerpts = new WeakMap<Db, Map<string, Excerpt>>();
+function copyExcerpt(s: Excerpt): Excerpt {
+    return {text: s.text, highlights: s.highlights.map(([a,b]) => [a,b])};
+}
+
 const emptyOutcome = (): SearchOutcome => ({ hits: [], suggestion: null, total: 0 });
 
 /** Collects query parameters and returns their placeholders in order. */
@@ -321,6 +329,7 @@ function tagStems(tags: unknown): Set<string> {
 
 /** Columns of a candidate that do not depend on the query text: the page and its metadata. */
 interface WideRow {
+    row_stamp?: string;
     id: string;
     space_id: string;
     space_key: string;
@@ -423,7 +432,17 @@ class Readable {
         this.req = req;
     }
 
+    private encoded?: string;
+    parameter(db: Db): string[] | string {
+        if (!db.pooled || this.ids.length < 64) return this.ids;
+        if (this.encoded) return this.encoded;
+        // Тільки UUID без спецсимволів. Для довільних id кодування лишається драйверу.
+        if (!this.ids.every(id => /^[a-f0-9-]{36}$/i.test(id))) return this.ids;
+        return this.encoded = "{" + this.ids.join(",") + "}";
+    }
+
     async collect(spaceIds: string[]): Promise<void> {
+        this.encoded = undefined;
         if (this.req.admin) return;
         const fresh = [...new Set(spaceIds)].filter((id) => !this.asked.has(id));
         if (fresh.length === 0) return;
@@ -455,7 +474,7 @@ async function readableMatches(db: Db, req: SearchRequest, parsed: ParsedQuery, 
     if (!req.admin && readable.ids.length === 0) return conds.map(() => false);
     const params = new Params();
     const base = baseConditions(params, req, parsed);
-    if (!req.admin) base.push(`p.id = ANY(${params.add(readable.ids)}::text[])`);
+    if (!req.admin) base.push(`p.id = ANY(${params.add(readable.parameter(db))}::text[])`);
     const probes = conds.map((cond, i) => `EXISTS (SELECT 1 ${BASE_FROM} WHERE ${[...base, cond(params)].join(" AND ")}) AS c${i}`);
     const rows = await db.query<Record<string, unknown>>(`SELECT ${probes.join(", ")}`, params.values);
     return conds.map((_cond, i) => rows[0]?.[`c${i}`] === true);
@@ -522,15 +541,19 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     // The matching pages: base conditions, the clause alternatives (corrected ones included), and the readable ids.
     const params = new Params();
     const where = baseConditions(params, req, parsed);
-    const clauseConds = parsed.clauses.map((c) => clauseCond(c, col, f.inTitle, params));
-    if (clauseConds.length > 0) where.push(`(${clauseConds.join(req.mode === "any" ? " OR " : " AND ")})`);
-    if (!req.admin) where.push(`p.id = ANY(${params.add(readable.ids)}::text[])`);
-
-    // Phase 1 ranks every match from narrow rows. The rank expression is the last placeholder of this phase, so the
-    // phase sends exactly the values it references.
-    const clauseTsqs = parsed.clauses.map((c) => clauseTsquery(c.lexemes)).filter((t) => t !== "");
-    const rankTsq = clauseTsqs.length === 0 ? "" : clauseTsqs.map((t) => `(${t})`).join(req.mode === "any" ? " | " : " & ");
-    const bodyRank = rankTsq === "" ? "0::float8" : `ts_rank(p.${col}, ${tsqueryOf(params, rankTsq)})`;
+    const clauseTsqs = parsed.clauses.map(c => clauseTsquery(c.lexemes));
+    const rankTsq = clauseTsqs.filter(Boolean).map(t => `(${t})`).join(req.mode === "any" ? " | " : " & ");
+    const rankQuery = rankTsq && tsqueryOf(params, rankTsq);
+    // Для звичайних слів синтаксис tsquery вже об’єднує всі альтернативи.
+    // Фрази та ідентифікатори потребують додаткової дослівної перевірки.
+    if (rankQuery && clauseTsqs.every(Boolean) && parsed.clauses.every(c => c.lexemes.every(l => l.origin !== "atom" && l.origin !== "phrase"))) {
+        where.push(`p.${col} @@ ${rankQuery}`);
+    } else {
+        const conds = parsed.clauses.map(c => clauseCond(c, col, f.inTitle, params));
+        if (conds.length) where.push(`(${conds.join(req.mode === "any" ? " OR " : " AND ")})`);
+    }
+    if (!req.admin) where.push(`p.id = ANY(${params.add(readable.parameter(db))}::text[])`);
+    const bodyRank = !rankQuery ? "0::float8" : `ts_rank(p.${col}, ${rankQuery})`;
     const sqlRank =
         `SELECT p.id, ${bodyRank} AS body_rank, p.updated_at, count(*) OVER () AS total ${BASE_FROM}` +
         ` WHERE ${where.join(" AND ")} ORDER BY body_rank DESC, p.updated_at DESC, p.id LIMIT ${CANDIDATE_CAP}`;
@@ -550,8 +573,9 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         `(${titleConds[i]}) AS t${i}`,
         `(${primaryConds[i]}) AS p${i}`,
     ]);
+    const stamp = db.pooled && !db.inTx ? ", p.xmin::text || p.ctid::text AS row_stamp" : "";
     const sqlWide =
-        "SELECT p.id, p.space_id, s.key AS space_key, p.title, p.icon, p.status, p.review_interval_days, p.verified_at, p.tags" +
+        "SELECT p.id, p.space_id, s.key AS space_key, p.title, p.icon, p.status, p.review_interval_days, p.verified_at, p.tags" + stamp +
         clauseCols.map((c) => `, ${c}`).join("") +
         ` ${BASE_FROM} WHERE p.id = ANY(${idsParam}::text[])`;
     const wide = await db.query<WideRow>(sqlWide, p2.values);
@@ -584,6 +608,8 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     };
     const freeText = normalize(parsed.freeText);
 
+    const correctedIndices = [...correctedClause];
+    const rarityByClause = parsed.clauses.map((_, i) => rarityOf(i));
     const ranked = rows.map((r) => {
         let nTitle = 0;
         let nBody = 0;
@@ -600,12 +626,12 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
             if (!inBody) continue;
             nBody++;
             if (!inTitle) bodyOnly++;
-            rarity += rarityOf(i);
+            rarity += rarityByClause[i];
             if (parsed.clauses[i].lexemes.some((l) => l.terms.length === 1 && tags.has(l.terms[0]))) tagHits++;
             if (correctedClause.has(i)) typoPenalty++;
             else if (r[`p${i}`] !== true) layoutPenalty++;
         }
-        const typoSim = Math.max(0, ...[...correctedClause].filter((i) => r[`f${i}`] === true).map((i) => bestSim.get(i) ?? 0));
+        const typoSim = correctedIndices.length === 0 ? 0 : Math.max(0, ...correctedIndices.filter((i) => r[`f${i}`] === true).map((i) => bestSim.get(i) ?? 0));
         const titleNorm = normalize(r.title);
         const features: RankFeatures = {
             titleCoverage: C === 0 ? 0 : nTitle / C,
@@ -637,17 +663,38 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     ranked.sort((a, b) => b.score - a.score || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0));
     const top = ranked.slice(0, req.limit);
 
-    // Text of the returned hits only, for snippets.
-    const texts = new Map<string, string>();
-    if (top.length > 0) {
-        const bodies = await db.query<{ id: string; content_md: string }>("SELECT id, content_md FROM pages WHERE id = ANY($1::text[])", [
-            top.map((t) => t.row.id),
-        ]);
-        for (const b of bodies) texts.set(b.id, b.content_md);
-    }
     const highlightTerms = [...parsed.highlightTerms, ...corrections.map((c) => c.to)];
+    const termsKey = JSON.stringify(highlightTerms);
+    const cacheable = !!stamp && termsKey.length <= 256;
+    const cache = excerpts.get(db) ?? new Map<string, Excerpt>();
+    if (cacheable) excerpts.set(db, cache);
+    const found = new Map<string, Excerpt>();
+    const missing = new Map<string, CandidateRow>();
+    const key = (row: CandidateRow) => JSON.stringify([row.id, row.row_stamp, termsKey]);
+    for (const {row} of top) {
+        const hit = cacheable && row.row_stamp && cache.get(key(row));
+        if (hit) found.set(row.id, copyExcerpt(hit));
+        else missing.set(row.id, row);
+    }
+    if (missing.size) {
+        const bodies = await db.query<{id: string; content_md: string; row_stamp?: string}>(
+            `SELECT p.id, p.content_md${stamp} FROM pages p WHERE p.id = ANY($1::text[])`, [[...missing.keys()]]);
+        for (const b of bodies) {
+            const row = missing.get(b.id);
+            if (!row || row.row_stamp !== b.row_stamp) continue;
+            const excerpt = bestSnippet(b.content_md, highlightTerms, SNIPPET_CHARS);
+            found.set(b.id, excerpt);
+            if (cacheable && row.row_stamp && row.id.length <= 128 && excerpt.highlights.length <= 32) {
+                if (cache.size >= 4096) cache.delete(cache.keys().next().value!);
+                // Зріз JS-рядка може утримувати весь текст сторінки.
+                const stored = copyExcerpt(excerpt);
+                stored.text = stored.text.split("").join("");
+                cache.set(key(row), stored);
+            }
+        }
+    }
     const hits: SearchRow[] = top.map(({ row, score, matchedIn }) => {
-        const snippet = bestSnippet(texts.get(row.id) ?? "", highlightTerms, SNIPPET_CHARS);
+        const snippet = found.get(row.id) ?? { text: "", highlights: [] };
         return {
             pageId: row.id,
             spaceId: row.space_id,

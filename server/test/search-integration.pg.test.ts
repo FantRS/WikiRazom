@@ -4,7 +4,9 @@
  * binaries; skip with SKIP_PG=1.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type SearchCorpus, queryCounts, startSearchCorpus } from "./helpers/search-pg.js";
+import { flushSearchIndex } from "../src/search/indexer.js";
+import { newId } from "../src/db.js";
+import { type SearchCorpus, countQueries, queryCounts, startSearchCorpus } from "./helpers/search-pg.js";
 
 const skip = process.env.SKIP_PG === "1";
 const itLong = (name: string, fn: () => Promise<void>): void => it(name, fn, 300_000);
@@ -20,6 +22,31 @@ describe.skipIf(skip)("search on PostgreSQL with 3000 pages", () => {
     afterAll(async () => {
         await corpus?.close();
     }, 120_000);
+
+    itLong("Повторний пошук пропускає читання тексту, нова версія та заборона діють одразу", async () => {
+        const {db, svc, reader} = corpus;
+        const spaceId = (await db.one("SELECT id FROM spaces WHERE key='PUBPG'")).id;
+        const {id} = await svc.createPage(corpus.admin, {spaceId, title:"Тест", contentMd:"перевіркафрагмента старий"});
+        await flushSearchIndex();
+        const search = () => svc.search(reader, "перевіркафрагмента", {limit: 1, spaceId});
+        try {
+            // Відокремити прогрів карти прав від вимірювання запитів.
+            await svc.search(reader, "навантаження", {limit: 1, spaceId});
+            const cold = await countQueries(search);
+            expect(cold.value[0].snippet).toContain("старий");
+            cold.value[0].highlights.length = 0;
+            const hot = await countQueries(search);
+            expect(hot.queries).toBeLessThan(cold.queries);
+            expect(hot.value[0].highlights.length).toBeGreaterThan(0);
+            await db.query("UPDATE pages SET content_md='перевіркафрагмента новий' WHERE id=$1",[id]);
+            expect((await search())[0].snippet).toContain("новий");
+            await db.query("INSERT INTO grants(id,resource_type,resource_id,principal_type,principal_id,level) VALUES($1,'page',$2,'user',$3,'none')", [newId(),id,reader.id]);
+            expect(await search()).toEqual([]);
+        } finally {
+            await db.query("DELETE FROM grants WHERE resource_type='page' AND resource_id=$1",[id]);
+            await db.query("DELETE FROM pages WHERE id=$1",[id]);
+        }
+    });
 
     itLong("the backfill filled every raw row and the typo dictionary holds the corpus words", async () => {
         const left = await corpus.db.one<{ n: number }>("SELECT count(*)::int AS n FROM pages WHERE search_stems IS NULL");

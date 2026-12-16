@@ -25,7 +25,7 @@ import { IN_PROCESS_MAX_CHARS, lineDiffAsync, mergeResultAsync, type MergeResult
 import { countChangedLines, proposalLines } from "./proposal-stats.js";
 import { runSearch } from "./search/run.js";
 import { scheduleIndex, startSearchIndexer } from "./search/indexer.js";
-import { computeLevels, pageChainLevels, type PageNode, pageLevel, type Principals, type SpaceAccess, spaceAccess, spaceAccessMap, spaceCounts, spaceLevel, spacesAccessBatch, toolAllowed } from "./permissions.js";
+import { computeLevels, pageChainLevels, type PageNode, pageLevel, type Principals, type SpaceAccess, spaceAccess, spaceAccessMap, spaceCounts, spaceLevel, spacesAccessBatch, readablePagesBatch, toolAllowed } from "./permissions.js";
 import { DEFAULT_PAGE, decodeCursor, MAX_PAGE } from "./cursor.js";
 import { EXCERPT_SOURCE_CHARS, excerptOf } from "./discovery.js";
 import { pluralUk } from "./plural.js";
@@ -2812,14 +2812,8 @@ function searchServices(db: Db): Part<"search" | "searchDetailed"> {
             readableIds: (spaceId) => readableIdsOnce(spaceId),
             // All matching spaces at once: one access check instead of one per space.
             readableIdsMany: async (spaceIds) => {
-                const out = new Map<string, string[]>();
-                if (a.type === "agent" && !(await s.access.alive())) return out;
-                const maps = await spacesAccessBatch(db, a, spaceIds);
-                for (const [spaceId, acc] of maps) {
-                    if (acc.archived) continue;
-                    out.set(spaceId, [...acc.levels].filter(([, l]) => atLeast(l, "read")).map(([id]) => id));
-                }
-                return out;
+                if (a.type === "agent" && !(await s.access.alive())) return new Map<string, string[]>();
+                return readablePagesBatch(db, a, spaceIds);
             },
         });
         const limit = clampLimit(i.limit,20,50);

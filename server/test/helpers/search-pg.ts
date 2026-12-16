@@ -63,6 +63,7 @@ function meter(inner: Db): Db {
         if (box) box.n++;
     };
     const wrap = (d: Db): Db => ({
+        pooled: d.pooled, inTx: d.inTx,
         query: (s, p) => {
             bump();
             return d.query(s, p);

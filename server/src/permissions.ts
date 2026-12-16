@@ -313,6 +313,36 @@ export async function spaceLevels(db: Db, actor: Actor, spaceIds: string[]): Pro
     return out;
 }
 
+function hasPageDeny(acl: SpaceAcl, p: Principals): boolean {
+    return acl.grants.some(g => g.resource_type === "page" && g.level === "none" &&
+        (g.principal_type === "group" ? p.groups.has(g.principal_id)
+            : g.principal_type === p.direct.type && g.principal_id === p.direct.id));
+}
+
+// Для пошуку потрібен тільки перелік дозволених id. Не будуємо карту всіх
+// рівнів, коли корінь дає читання і жодна сторінка не може його звузити.
+export async function readablePagesBatch(db: Db, actor: Actor, ids: string[]) {
+    const c = await accessCache(db);
+    const p = await principalsOf(db, c, actor);
+    const out = new Map<string, string[]>();
+    for (const id of new Set(ids)) {
+        if (!tokenAllowsSpace(actor, id)) continue;
+        const acl = await spaceAclOf(db, c, id);
+        if (acl.archived) continue;
+        if (rootLevelOf(actor, id, false, acl.grants, p) !== "none" && !hasPageDeny(acl, p)) {
+            out.set(id, acl.pages.map(page => page.id));
+            continue;
+        }
+        const visible: string[] = [];
+        const levels = actor.type === "user" && actor.isAdmin ? null : computeLevels(actor, acl.pages, acl.grants, p, id);
+        for (const page of acl.pages) {
+            if (!levels || (levels.get(page.id) ?? "none") !== "none") visible.push(page.id);
+        }
+        out.set(id, visible);
+    }
+    return out;
+}
+
 /** Access of several spaces for one actor, with one access-version check and one principal lookup. */
 export async function spacesAccessBatch(db: Db, actor: Actor, spaceIds: string[]): Promise<Map<string, SpaceAccess>> {
     const c = await accessCache(db);
@@ -580,10 +610,7 @@ export async function spaceCounts(db: Db, actor: Actor, spaceIds: string[]): Pro
             const acl = await hit.load;
             if (acl.archived) continue;
             const level = rootLevelOf(actor, id, false, acl.grants, p);
-            const denied = acl.grants.some(g => g.resource_type === "page" && g.level === "none" &&
-                (g.principal_type === "group" ? p.groups.has(g.principal_id)
-                    : g.principal_type === p.direct.type && g.principal_id === p.direct.id));
-            if (level !== "none" && !denied) {
+            if (level !== "none" && !hasPageDeny(acl, p)) {
                 out.set(id, { level, readable: acl.pages.length });
             } else {
                 missing.push(id);
