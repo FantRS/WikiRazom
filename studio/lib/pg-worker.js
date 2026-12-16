@@ -36,6 +36,29 @@ async function revisions(rows) {
   if(rows.length) await sql("INSERT INTO studio_revs SELECT * FROM unnest($1::text[],$2::bigint[]) ON CONFLICT(pid) DO UPDATE SET seq=excluded.seq",[rows.map(r=>r[0]),rows.map(r=>r[1])]);
 }
 async function write({seq, count, rows, revs, link}) {
+  // Одне атомарне звернення для запису документів. Усі зміни залежать від
+  // успішної перевірки версії, помилка будь-якого INSERT відкочує весь запит.
+  if (rows.every(row => row.body !== undefined)) {
+    const result = await sql(`WITH changed AS (
+      UPDATE studio_state SET seq=seq+$1 WHERE seq=$2 RETURNING seq
+    ), docs AS (
+      INSERT INTO studio_docs(col,id,body)
+      SELECT r.col,r.id,r.body FROM changed CROSS JOIN jsonb_to_recordset($3) AS r(col text,id text,body jsonb)
+      ON CONFLICT(col,id) DO UPDATE SET body=excluded.body
+    ), revisions AS (
+      INSERT INTO studio_revs(pid,seq)
+      SELECT r.pid,r.rev FROM changed CROSS JOIN unnest($4::text[],$5::bigint[]) AS r(pid,rev)
+      ON CONFLICT(pid) DO UPDATE SET seq=excluded.seq
+    ), linked AS (
+      INSERT INTO studio_projects(project_id,space_id,created_by)
+      SELECT $6::text,$7::text,$8::text FROM changed WHERE $6::text IS NOT NULL
+    ) SELECT seq FROM changed`, [
+      count,seq,JSON.stringify(rows),revs.map(r=>r[0]),revs.map(r=>r[1]),
+      link?.id,link?.spaceId,link?.createdBy
+    ]);
+    if (!result.rowCount) throw Error("Версія сховища Studio змінилася");
+    return;
+  }
   await sql("BEGIN");
   const updated = await sql("UPDATE studio_state SET seq=seq+$1 WHERE seq=$2 RETURNING seq",[count,seq]);
   if (!updated.rowCount) throw Error("Версія сховища Studio змінилася");

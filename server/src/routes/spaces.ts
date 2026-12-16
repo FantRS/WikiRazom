@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { spaceExport } from "../services.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { settingsFor } from "../settings/store.js";
@@ -67,9 +69,18 @@ export function registerSpaceRoutes(app: FastifyInstance, { db, services }: Rout
         await settings.ready;
         if (!settings.get("content.exportEnabled")) throw forbidden("Експорт вимкнено адміністратором");
     }
-    app.get<SpaceIdRoute>("/api/spaces/:id/export", async (req) => {
+    app.get<SpaceIdRoute>("/api/spaces/:id/export", async (req, reply) => {
         await requireExport();
-        return services.exportSpace(actorOf(req), req.params.id);
+        const files = await spaceExport(db, actorOf(req), req.params.id, 16);
+        async function* json() {
+            let separator = "[";
+            for await (const file of files) {
+                yield separator + JSON.stringify(file);
+                separator = ",";
+            }
+            yield separator === "[" ? "[]" : "]";
+        }
+        return reply.type("application/json; charset=utf-8").send(Readable.from(json(), { objectMode: false }));
     });
     app.get<SpaceIdRoute>("/api/pages/:id/export", async (req) => {
         await requireExport();

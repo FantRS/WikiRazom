@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { startEmbeddedPostgres } from "./loadtest/seed.ts";
+import { PgStore } from "../../studio/lib/pg-store.js";
 import { openDb } from "../src/db.ts";
 import { backup } from "./backup-lib.ts";
 import { verifyRestore } from "./verify-restore.ts";
@@ -30,15 +31,22 @@ try{
     }
     await db.query("INSERT INTO revisions(id,page_id,version,title,content_md,actor_type) VALUES('r','p',1,'P','Історія','user')");
     await db.query("INSERT INTO grants(id,resource_type,resource_id,principal_type,principal_id,level) VALUES('g','page','p','user','u','none')");
-    await db.query("CREATE TABLE studio_docs(col text NOT NULL,id text NOT NULL,body jsonb NOT NULL,PRIMARY KEY(col,id))");
-    await db.query("INSERT INTO studio_docs VALUES('projects','d',$1::jsonb)", [JSON.stringify({title:"Схема"})]);
-    await db.query("INSERT INTO studio_projects(project_id,space_id) VALUES('d','s')");
+    const store = new PgStore(temp,url,false);
+    try {
+        assert.throws(() => store.set("projects","bad",{title:"Помилка"},{wikiLink:{spaceId:"missing"}}));
+        assert.equal((await db.one("SELECT seq FROM studio_state")).seq,"0");
+        assert.equal((await db.one("SELECT count(*)::int n FROM studio_docs")).n,0);
+        store.set("projects","d",{title:"Перша версія"},{wikiLink:{spaceId:"s"}});
+        store.update("projects","d",{title:"Схема"});
+        assert.equal((await db.one("SELECT seq FROM studio_state")).seq,"2");
+    } finally { store.close(); }
     const out=join(temp,"test.dump");
     await backup({target:{kind:"postgres",url},out,studioDir:null});
     await verifyRestore(out, async client => {
         const rows = async sql => (await client.query(sql)).rows;
         assert.deepEqual(await rows("SELECT content_md FROM revisions WHERE page_id='p' AND version=1"), [{content_md:"Історія"}]);
         assert.deepEqual(await rows("SELECT level FROM grants WHERE resource_id='p' AND principal_id='u'"), [{level:"none"}]);
+        assert.deepEqual(await rows("SELECT seq FROM studio_state"), [{seq:"2"}]);
         assert.deepEqual(await rows("SELECT body FROM studio_docs JOIN studio_projects ON project_id=id WHERE space_id='s'"), [{body:{title:"Схема"}}]);
         assert.deepEqual(await rows("SELECT b.data FROM attachments a JOIN attachment_blobs b USING(sha256) WHERE page_id='p'"), [{data:bytes},{data:bytes}]);
         assert.deepEqual(await rows("SELECT count(*)::int n FROM attachment_blobs"), [{n:1}]);

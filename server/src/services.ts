@@ -812,7 +812,9 @@ const PAGE_SQL = `SELECT p.id, p.space_id, s.key AS space_key, p.parent_id, p.ti
     p.updated_by_id, p.created_at, p.updated_at, p.deleted_at FROM pages p JOIN spaces s ON s.id = p.space_id`;
 
 async function requireReadablePage(s: Scope, id: string) {
-    const view = await s.access.pageView(id);
+    // Списки коментарів, вкладень та історія не показують заголовки предків.
+    if (!plausibleId(id) || !(await s.access.alive())) throw notFound("Сторінку не знайдено");
+    const view = await pageChainLevels(s.db, s.actor, id, undefined, false);
     if (!view || !atLeast(view.levels.get(id) ?? "none", "read")) throw notFound("Сторінку не знайдено");
 }
 
@@ -1867,6 +1869,38 @@ function staleSummaryDto(o: StaleItem): PageSummaryDto {
     };
 }
 
+// Перевіряємо доступ до відкриття HTTP-потоку. Внутрішній API зберігає одну вибірку.
+export async function spaceExport(db: Db, a: Actor, spaceId: string, batchSize = Infinity) {
+    if (batchSize !== Infinity && (!Number.isSafeInteger(batchSize) || batchSize < 1)) throw new RangeError("batchSize");
+    const view = await spaceFor(scope(db, a), spaceId);
+    const readable = sortPages(view.pages).filter(p => atLeast(view.levels.get(p.id) ?? "none", "read"));
+    return (async function* () {
+        const used = new Set<string>();
+        for (let i = 0; i < readable.length; i += batchSize) {
+            const batch = readable.slice(i, i + batchSize);
+            const current = i === 0 ? view : await new Access(db, a).levels(spaceId);
+            if (!current) throw forbidden();
+            for (const p of batch) {
+                if (!atLeast(current.levels.get(p.id) ?? "none", "read")) throw forbidden();
+            }
+            const rows = await db.query<{ id: string; content_md: string }>(
+                "SELECT id, content_md FROM pages WHERE id = ANY($1::text[]) AND space_id = $2 AND deleted_at IS NULL",
+                [batch.map(p => p.id), spaceId],
+            );
+            const bodies = new Map(rows.map(r => [r.id, r.content_md]));
+            for (const p of batch) {
+                const ancestors = ancestorsOf(view, p);
+                if (ancestors.some(parent => !atLeast(current.levels.get(parent.id) ?? "none", "read"))) throw forbidden();
+                const trail = exportTrail([...ancestors.map((x) => x.title), p.title].map(sanitizeSegment));
+                let path = `${trail}.md`;
+                if (used.has(path)) path = `${trail} (${p.id.slice(0, 8)}).md`;
+                used.add(path);
+                if (bodies.has(p.id)) yield { path, contentMd: `# ${p.title}\n\n${bodies.get(p.id)}` };
+            }
+        }
+    })();
+}
+
 function pageServices(db: Db): Part<
     "getPage" | "visiblePageIds" | "createPage" | "updatePage" | "movePage" | "deletePage" | "verifyPage" | "listStale" | "countStale" | "exportSpace"
 > {
@@ -2068,25 +2102,8 @@ function pageServices(db: Db): Part<
         },
 
         async exportSpace(a, spaceId) {
-            const view = await spaceFor(scope(db, a), spaceId);
-            const readable = sortPages(view.pages).filter((p) => atLeast(view.levels.get(p.id) ?? "none", "read"));
-            // Bodies of the readable pages only, in one query (the access view carries no text).
-            const bodies = new Map<string, string>();
-            if (readable.length) {
-                const rows = await db.query<{ id: string; content_md: string }>("SELECT id, content_md FROM pages WHERE id = ANY($1::text[])", [
-                    readable.map((p) => p.id),
-                ]);
-                for (const r of rows) bodies.set(r.id, r.content_md);
-            }
-            const used = new Set<string>();
-            const files: { path: string; contentMd: string }[] = [];
-            for (const p of readable) {
-                const trail = exportTrail([...ancestorsOf(view, p).map((x) => x.title), p.title].map(sanitizeSegment));
-                let path = `${trail}.md`;
-                if (used.has(path)) path = `${trail} (${p.id.slice(0, 8)}).md`;
-                used.add(path);
-                files.push({ path, contentMd: `# ${p.title}\n\n${bodies.get(p.id) ?? ""}` });
-            }
+            const files = [];
+            for await (const file of await spaceExport(db, a, spaceId)) files.push(file);
             return files;
         },
     };

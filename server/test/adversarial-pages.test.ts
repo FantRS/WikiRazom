@@ -17,7 +17,7 @@ import { hashPassword } from "../src/auth.js";
 import type { PageDto, Services, SpaceDto } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
 import { normalizeMarkdown } from "../src/markdown.js";
-import { createServices, mergeProposal } from "../src/services.js";
+import { createServices, mergeProposal, spaceExport } from "../src/services.js";
 import type { Actor, Level } from "../src/types.js";
 
 const SLOW = 60_000;
@@ -534,6 +534,18 @@ describe("search", () => {
 // ---- export and stale ----------------------------------------------------------
 
 describe("export", () => {
+    slow("Відкликання доступу зупиняє наступну порцію експорту", async () => {
+        const sp = await space();
+        const reader = await human();
+        await grant("space", sp.id, reader, "read");
+        await page(sp.id, "A", "one");
+        await page(sp.id, "B", "two");
+        const files = await spaceExport(db, reader, sp.id, 1);
+        expect((await files.next()).done).toBe(false);
+        await grant("space", sp.id, reader, "none");
+        await expect(files.next()).rejects.toMatchObject({ status: 403 });
+    });
+
     slow("export never produces a path with a parent-directory segment", async () => {
         const sp = await space();
         const parent = await page(sp.id, "..", "p");

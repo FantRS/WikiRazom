@@ -472,7 +472,7 @@ async function recursiveChain(db: Db, pageId: string): Promise<ChainNode[]> {
  * query for the titles. Titles are not cached because an edit changes them without changing access.
  */
 const nodeIndexes = new WeakMap<SpaceAcl, Map<string, PageNode>>();
-async function cachedChain(db: Db, c: AccessCache, pageId: string, spaceHint?: string): Promise<ChainNode[] | undefined> {
+async function cachedChain(db: Db, c: AccessCache, pageId: string, spaceHint?: string, titlesNeeded = true): Promise<ChainNode[] | undefined> {
     // The caller usually holds the page row already and passes its space; the page is still re-checked below.
     const at = spaceHint ? { space_id: spaceHint } : await db.one<{ space_id: string }>("SELECT space_id FROM pages WHERE id = $1 AND deleted_at IS NULL", [pageId]);
     if (!at) return undefined;
@@ -493,7 +493,7 @@ async function cachedChain(db: Db, c: AccessCache, pageId: string, spaceHint?: s
         cur = node.parent_id;
     }
     if (chain.length === 0) return undefined;
-    const titles = await db.query<{ id: string; title: string }>("SELECT id, title FROM pages WHERE id = ANY($1::text[])", [chain.map((n) => n.id)]);
+    const titles = !titlesNeeded ? [] : await db.query<{ id: string; title: string }>("SELECT id, title FROM pages WHERE id = ANY($1::text[])", [chain.map((n) => n.id)]);
     const title = new Map(titles.map((t) => [t.id, t.title] as const));
     return chain.map((n) => ({
         id: n.id,
@@ -516,11 +516,12 @@ export async function pageChainLevels(
     actor: Actor,
     pageId: string,
     spaceHint?: string,
+    titlesNeeded = true,
 ): Promise<{ spaceId: string; nodes: ChainNode[]; levels: Map<string, Level> } | undefined> {
     const c = await accessCache(db);
     // With the cache, the chain is walked in memory over the cached page list; inside a transaction it is read with
     // one recursive query (the cache must not be used there).
-    const nodes = c ? await cachedChain(db, c, pageId, spaceHint) : await recursiveChain(db, pageId);
+    const nodes = c ? await cachedChain(db, c, pageId, spaceHint, titlesNeeded) : await recursiveChain(db, pageId);
     const start = nodes?.find((n) => n.id === pageId);
     if (!nodes || !start) return undefined;
     const spaceId = start.space_id;
