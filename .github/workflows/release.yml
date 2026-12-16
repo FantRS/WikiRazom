@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/ci.yml
   package:
     needs: verify
@@ -39,7 +39,7 @@ jobs:
           tar -tzf WikiRazom-Linux.tar.gz > /dev/null
           gzip -t WikiRazom-Docker.tar.gz
       - name: Опублікувати реліз для версійного тегу
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

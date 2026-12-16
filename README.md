@@ -2,7 +2,7 @@
 
 A self-hosted wiki for teams and AI agents. Keep articles, diagrams and files in one workspace. People can edit in the browser, while agents use MCP to search, propose changes and link related pages. Permissions and revision history let teams review and recover changes.
 
-[Українська документація](README.uk.md) · [MCP guide](docs/git-guides/agents.json) · [Performance roadmap](docs/performance-plan.md) · [CI runs](https://github.com/artempopov199812345-cpu/WikiRazom/actions)
+[Українська документація](README.uk.md) · [MCP guide](docs/agents.md) · [Performance roadmap](docs/performance-plan.md) · [CI runs](https://github.com/artempopov199812345-cpu/WikiRazom/actions)
 
 ## Try it locally
 
@@ -34,5 +34,9 @@ npm run build
 npm test
 npm test --prefix studio
 ```
+
+GitHub Actions runs the build, unit tests, browser checks, secret scan and Docker Compose startup on pushes and pull requests. The nightly workflow checks dependencies, backup recovery and a 100-user workload. Select 500 users manually for a heavier run. Both include 40 agents.
+
+A version tag such as `v1.0.0` runs CI before publishing a GitHub Release. The Windows ZIP and Linux tarball contain source files and require Node.js. Load the Linux container image with `docker load -i WikiRazom-Docker.tar.gz`. The release workflow's manual run checks the packages without publishing them.
 
 The [load test guide](server/scripts/loadtest/README.md) explains how to measure performance on disposable data. The 500-user target is still under evaluation.
