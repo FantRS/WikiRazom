@@ -37,6 +37,8 @@ export async function bumpTerms(t: Db, counts: ReadonlyMap<string, number>): Pro
     );
 }
 
+type IndexRow = { id: string; title: string; content_md: string; tags: unknown };
+
 /**
  * Recomputes the stem columns of a batch of pages in one transaction, stamping search_indexed_at with each page's own
  * updated_at (in SQL, so no millisecond rounding). The rows are locked with FOR UPDATE SKIP LOCKED: a page that another
@@ -46,12 +48,18 @@ export async function bumpTerms(t: Db, counts: ReadonlyMap<string, number>): Pro
  * yet committed, or held by another transaction); the caller decides whether to retry them.
  */
 export async function indexBatch(t: Db, ids: string[]): Promise<{ missing: string[]; counts: Map<string, number> }> {
-    const rows = await t.query<{ id: string; title: string; content_md: string; tags: unknown }>(
+    const rows = await t.query<IndexRow>(
         "SELECT id, title, content_md, tags FROM pages WHERE id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE SKIP LOCKED",
         [ids],
     );
+    const counts = await indexRows(t, rows);
+    const found = new Set(rows.map(r => r.id));
+    return { missing: ids.filter((id) => !found.has(id)), counts };
+}
+
+async function indexRows(t: Db, rows: IndexRow[]): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
-    if (rows.length === 0) return { missing: ids, counts };
+    if (rows.length === 0) return counts;
     const files = await attachmentNames(t, rows.map((r) => r.id));
     const outIds: string[] = [];
     const stems: string[] = [];
@@ -69,8 +77,7 @@ export async function indexBatch(t: Db, ids: string[]): Promise<{ missing: strin
          WHERE p.id = u.id`,
         [outIds, stems, titles],
     );
-    const found = new Set(outIds);
-    return { missing: ids.filter((id) => !found.has(id)), counts };
+    return counts;
 }
 
 /** Live attachment file names of pages, grouped by page id. */
@@ -110,39 +117,25 @@ export async function refreshSearchIndex(t: Db, pageId: string): Promise<void> {
 }
 
 /**
- * Fills the stem columns of every page where they are NULL (rows from before the migration). Batches of
+ * Fills the stem columns of every live page where they are NULL (rows from before the migration). Batches of
  * BACKFILL_BATCH pages, each in its own transaction. Idempotent: a finished row is never touched again. Returns the
  * number of pages filled.
  */
 export async function backfillSearchIndex(db: Db, batch = BACKFILL_BATCH): Promise<number> {
     let filled = 0;
     for (;;) {
-        const rows = await db.query<{ id: string; title: string; content_md: string; tags: unknown }>(
-            "SELECT id, title, content_md, tags FROM pages WHERE search_stems IS NULL LIMIT $1",
-            [batch],
-        );
-        if (rows.length === 0) return filled;
-        await db.tx(async (t) => {
-            const ids = rows.map((r) => r.id);
-            const files = await attachmentNames(t, ids);
-            const stems: string[] = [];
-            const titles: string[] = [];
-            const counts = new Map<string, number>();
-            for (const r of rows) {
-                const doc = searchDocument(r.title, r.content_md, extraText(tagList(r.tags), files.get(r.id) ?? []));
-                stems.push(doc.stems);
-                titles.push(doc.titleStems);
-                for (const w of doc.terms) counts.set(w, (counts.get(w) ?? 0) + 1);
-            }
-            await t.query(
-                `UPDATE pages p SET search_stems = u.s, title_stems = u.t, search_indexed_at = p.updated_at
-                 FROM (SELECT unnest($1::text[]) AS id, unnest($2::text[]) AS s, unnest($3::text[]) AS t) u
-                 WHERE p.id = u.id`,
-                [ids, stems, titles],
+        // Блокування до запису індексу захищає від паралельного редагування.
+        const n = await db.tx(async (t) => {
+            const rows = await t.query<IndexRow>(
+                `SELECT id, title, content_md, tags FROM pages
+                 WHERE search_stems IS NULL AND deleted_at IS NULL ORDER BY id LIMIT $1 FOR UPDATE`,
+                [batch],
             );
-            await bumpTerms(t, counts);
+            await bumpTerms(t, await indexRows(t, rows));
+            return rows.length;
         });
-        filled += rows.length;
+        if (!n) return filled;
+        filled += n;
     }
 }
 

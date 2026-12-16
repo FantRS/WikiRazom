@@ -550,6 +550,21 @@ describe("backfill of rows written before the stem columns", () => {
         }
     }, 120_000);
 
+    it("не повертає слова видаленої сторінки в словник до її відновлення", async () => {
+        const sp = await space();
+        const p = await svc.createPage(admin, { spaceId: sp.id, title: "Archive", contentMd: "archiveduniqueword" });
+        await flushSearchIndex();
+        const word = () => db.query("SELECT term FROM search_terms WHERE term = 'archiveduniqueword'");
+        expect(await word()).toHaveLength(1);
+        await db.query("UPDATE pages SET deleted_at = now() WHERE id = $1", [p.id]);
+        await rebuildSearchIndex(db);
+        expect(await word()).toHaveLength(0);
+        await db.query("UPDATE pages SET deleted_at = NULL WHERE id = $1", [p.id]);
+        expect(await backfillSearchIndex(db)).toBe(1);
+        expect(await word()).toHaveLength(1);
+        expect(await backfillSearchIndex(db)).toBe(0);
+    });
+
     it("rebuildSearchIndex repopulates the dictionary and keeps the search working", async () => {
         const sp = await space();
         const reader = await human();
