@@ -831,6 +831,7 @@ describe("studio bridge (adversarial)", () => {
         const u = await svc.createUser(admin, { email, name: `Людина ${key}`, password: "password-123" });
         await svc.setGrant(admin, { resourceType: "space", resourceId: spaceA, principalType: "user", principalId: u.id, level });
         const res = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "password-123" }) });
+        await res.arrayBuffer();
         expect(res.status).toBe(200);
         cookies[key] = (res.headers.get("set-cookie") ?? "").split(";")[0];
     }
@@ -894,7 +895,10 @@ describe("studio bridge (adversarial)", () => {
     }, 120_000);
 
     afterAll(async () => {
-        await app?.close();
+        // Після всіх перевірок закриваємо також сокети тестових SSE-клієнтів.
+        const closing = app?.close();
+        app?.server.closeAllConnections();
+        await closing;
         await studio?.close();
         await db?.close();
         rmSync(dir, { recursive: true, force: true });
@@ -1047,6 +1051,7 @@ describe("studio bridge (adversarial)", () => {
             await svc.setGroupMembers(admin, group.id, [{ type: "user", id: u.id }]);
             await svc.setGrant(admin, { resourceType: "space", resourceId: spaceA, principalType: "group", principalId: group.id, level: "read" });
             const login = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "grp@adv-studio.test", password: "password-123" }) });
+            await login.arrayBuffer();
             const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
             const ctrl = new AbortController();
             try {
@@ -1088,6 +1093,7 @@ describe("studio bridge (adversarial)", () => {
             });
             expect(up.status).toBe(201);
             const get = await fetch(`${base}/studio/api/files/${diagramA}/${up.json.id}`, { headers: { cookie: cookies.editor } });
+            await get.arrayBuffer();
             expect(get.headers.get("set-cookie")).toBeNull();
             expect(String(get.headers.get("content-disposition"))).not.toMatch(/\r|\n/);
         });
