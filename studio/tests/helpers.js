@@ -4,10 +4,10 @@ const os = require("os");
 const path = require("path");
 const {createApp} = require("../app");
 
-async function startApp(env = {}) {
+async function startApp(env = {}, scanFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-test-"));
   const quiet = {log() {}, error() {}};
-  const app = createApp({dataDir: dir, env: {NODE_ENV: "production", BACKUP_HOUR: "off", STORE: process.env.STORE || "", ...env}, log: quiet});
+  const app = createApp({scanFile, dataDir: dir, env: {NODE_ENV: "production", BACKUP_HOUR: "off", STORE: process.env.STORE || "", ...env}, log: quiet});
   await app.init();
   await new Promise(r => app.server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${app.server.address().port}`;

@@ -24,6 +24,12 @@ With Docker Compose and Bash, run `bash scripts/deploy.sh` from the repository r
 
 Compose uses PostgreSQL 17 for both the wiki and Studio. Keep the database volume and the application volume together when backing up. Back up the settings encryption key separately. Restoring the database without it prevents signing deliveries for newly created or rotated webhooks. Existing plaintext webhook secrets remain readable until rotation. For network access, configure HTTPS and forward the original Host header. Review the [deployment and recovery guide](README.uk.md) and [release checklist](docs/release-check.md) before opening access.
 
+## Optional file scanning and sign-in
+
+For ClamAV on Linux, set `WIKI_SCAN=clamav` in the private `.env`. Set `COMPOSE_FILE=docker-compose.yml:compose.clamav.yaml` there too (on Windows use a semicolon between the filenames). Compose starts the scanner on a separate network without publishing its port. The first start downloads the scanner image and initializes signatures. Scanning is **off by default**. When enabled, uploads to the wiki and integrated Studio fail if the scanner cannot confirm a clean result.
+
+Set `WIKI_STORAGE_BYTES` and `WIKI_SPACE_BYTES` to cap wiki attachment storage. For Keycloak, configure `WIKI_OIDC_ISSUER` and `WIKI_OIDC_CLIENT` with HTTPS, link and test the administrator first, then enable `WIKI_REQUIRE_MFA=1`. Read the [recovery checklist](docs/release-check.md) before enforcing MFA.
+
 ## Development
 
 Run `npm ci` and `npm ci --prefix studio` before the development checks.

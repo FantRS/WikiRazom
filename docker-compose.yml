@@ -37,6 +37,12 @@ services:
       # а не TZ: TZ з оболонки хоста перебила б це типове значення.
       TZ: ${APP_TZ:-Europe/Kyiv}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
+      WIKI_OIDC_ISSUER: ${WIKI_OIDC_ISSUER:-}
+      WIKI_OIDC_CLIENT: ${WIKI_OIDC_CLIENT:-}
+      WIKI_REQUIRE_MFA: ${WIKI_REQUIRE_MFA:-}
+      WIKI_STORAGE_BYTES: ${WIKI_STORAGE_BYTES:-}
+      WIKI_SPACE_BYTES: ${WIKI_SPACE_BYTES:-}
+      WIKI_SCAN: ${WIKI_SCAN:-}
       # Ключ шифрування секретів налаштувань (необов'язково). Порожнє значення означає «ключ з settings.key у томі».
       # Перенесіть наявний ключ у .env, щоб він не жив лише в томі (див. «Резервне копіювання» у README).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}

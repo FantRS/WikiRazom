@@ -9,6 +9,10 @@ on:
         type: choice
         options: ['100', '250', '500']
         default: '100'
+      scanner:
+        description: Інтеграційна перевірка ClamAV у Docker
+        type: boolean
+        default: false
       sustained:
         description: Прогрів 60 секунд і 5 хвилин вимірювання
         type: boolean
@@ -40,6 +44,24 @@ jobs:
       - run: npm run test -w server -- test/backup.test.ts test/backup-studio.test.ts
       - run: node --import tsx scripts/check-storage.mjs
         working-directory: server
+  scanner:
+    if: inputs.scanner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Перевірити протокол на справжньому ClamAV
+        run: |
+          export PUBLIC_URL=http://127.0.0.1:3000 POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export COMPOSE_FILE=docker-compose.yml:compose.clamav.yaml
+          docker compose config --quiet
+          docker compose up -d --wait --wait-timeout 480 clamav
+          docker compose build app
+          docker compose run --rm -T --no-deps app node --import tsx --input-type=module -e '
+            import { scanFile } from "./server/src/scanner.ts";
+            if (process.env.WIKI_SCAN !== "clamav") throw Error("Scanner configuration missing");
+            await scanFile(Buffer.from("WikiRazom scanner test"));
+          '
   load:
     runs-on: ubuntu-latest
     timeout-minutes: 35

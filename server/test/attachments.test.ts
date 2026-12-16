@@ -92,6 +92,21 @@ const upload = (a: Actor, pageId: string, fileName: string, mimeType: string, da
 // ---- services: permissions and round trip -----------------------------------------
 
 describe("attachments: services", () => {
+    it("Відмова сканера блокує і метадані, і вміст вкладення", async () => {
+        const id = await page((await space()).id,"Scan");
+        const editor = await human("edit",id);
+        const old = process.env.WIKI_SCAN;
+        const bytes = Buffer.from("unsaved attachment");
+        try {
+            process.env.WIKI_SCAN = "unavailable";
+            await expect(upload(editor,id,"file.txt","text/plain",bytes)).rejects.toMatchObject({status:503});
+            expect(await svc.listAttachments(editor,id)).toHaveLength(0);
+            expect(await db.one("SELECT count(*)::int n FROM attachment_blobs WHERE data=$1",[bytes])).toEqual({n:0});
+        } finally {
+            if (old === undefined) delete process.env.WIKI_SCAN;
+            else process.env.WIKI_SCAN = old;
+        }
+    });
     it("ізолює однакові вкладення і серіалізує квоту простору",async()=>{
         const p=await page((await space()).id,"A");
         const q=await page((await space()).id,"B");

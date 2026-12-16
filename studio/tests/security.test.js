@@ -127,6 +127,22 @@ test("__proto__, constructor у шляхах та тілі не забрудню
   await t.stop();
 });
 
+test("Studio не зберігає вкладення за недоступності сканера", async () => {
+  let scanned = false;
+  const t = await startApp({}, async bytes => {
+    scanned = bytes.toString() === "scan me";
+    throw Object.assign(new Error("Unavailable"), {status:503});
+  });
+  try {
+    const admin = await setupAdmin(t);
+    await admin.post("/api/projects", {id:"P",name:"P"});
+    const r = await admin.post("/api/files/P?name=test.txt", Buffer.from("scan me"), {headers:{"content-type":"text/plain"}});
+    assert.equal(r.status,503);
+    assert.ok(scanned);
+    assert.equal(t.app.store.count("projects/P/files"),0);
+  } finally { await t.stop(); }
+});
+
 test("непідтримуваний Content-Type на кшталт constructor не проходить у вкладення", async () => {
   const t = await startApp();
   const admin = await setupAdmin(t);

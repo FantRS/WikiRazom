@@ -1,0 +1,25 @@
+services:
+  app:
+    environment:
+      WIKI_SCAN: clamav
+      WIKI_CLAMD_HOST: clamav
+    depends_on:
+      clamav:
+        condition: service_healthy
+    networks: [default, scanner]
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - signatures:/var/lib/clamav
+    networks: [scanner]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping=1"]
+      interval: 15s
+      timeout: 10s
+      start_period: 4m
+      retries: 8
+networks:
+  scanner: {}
+volumes:
+  signatures: {}
