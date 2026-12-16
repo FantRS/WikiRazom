@@ -42,6 +42,7 @@ export function GoogleImportHost() {
 
     // The latest settings and user, read by the request handler without re-subscribing.
     const latest = useRef({ config, isAdmin: me.isAdmin });
+    const active = useRef(false);
     const opening = useRef(false);
     const counter = useRef(0);
 
@@ -52,7 +53,7 @@ export function GoogleImportHost() {
     useEffect(() => {
         const open = async (request: ImportRequest) => {
             const current = latest.current;
-            if (!current.config.enabled || opening.current) return;
+            if (!current.config.enabled || opening.current || active.current) return;
             if (!current.config.configured) {
                 notifyError(new Error(setupMessage(current.config, current.isAdmin)), "Google Drive");
                 return;
@@ -63,6 +64,7 @@ export function GoogleImportHost() {
                 const files = await pickFromDrive(current.config, token, pickKindFor(request));
                 if (files.length > 0) {
                     counter.current += 1;
+                    active.current = true;
                     setSession({ id: counter.current, request, files });
                 }
             } catch (error) {
@@ -78,7 +80,7 @@ export function GoogleImportHost() {
 
     // Dialogs ask for tokens of the scopes they need. A token that expired is renewed silently by the token module.
     const getToken = useCallback((scopes: readonly string[]) => getAccessToken(latest.current.config, scopes, { interactive: true }), []);
-    const close = useCallback(() => setSession(null), []);
+    const close = useCallback(() => { active.current = false; setSession(null); }, []);
 
     if (!config.enabled || !session) return null;
 

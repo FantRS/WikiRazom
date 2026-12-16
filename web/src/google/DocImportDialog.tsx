@@ -222,7 +222,7 @@ export function DocImportDialog({ request, files, getToken, onFinished, onClose 
             size="xl"
             centered
             closeOnClickOutside={!busy}
-            closeOnEscape={!busy}
+            withCloseButton={!busy} closeOnEscape={!busy}
         >
             <Stack gap="md">
                 {files.length > 1 && (

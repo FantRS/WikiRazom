@@ -22,7 +22,7 @@ Use `npm run local` for subsequent starts and `npm run stop` from another termin
 
 With Docker Compose and Bash, run `bash scripts/deploy.sh` from the repository root. Set `POSTGRES_PASSWORD` and `PUBLIC_URL` in your environment or a private, untracked `.env` first. Use a long random alphanumeric database password and the exact external origin without a trailing slash. The script prompts for the initial administrator and starts the app on 127.0.0.1:3000. For subsequent starts use `docker compose up -d --wait`.
 
-Compose uses PostgreSQL 17 for both the wiki and Studio. Keep the database volume and the application volume together when backing up. Preserve the settings encryption key. For network access, configure HTTPS and forward the original Host header. Review the [deployment and recovery guide](README.uk.md) and [release checklist](docs/release-check.md) before opening access.
+Compose uses PostgreSQL 17 for both the wiki and Studio. Keep the database volume and the application volume together when backing up. Back up the settings encryption key separately. Restoring the database without it prevents signing deliveries for newly created or rotated webhooks. Existing plaintext webhook secrets remain readable until rotation. For network access, configure HTTPS and forward the original Host header. Review the [deployment and recovery guide](README.uk.md) and [release checklist](docs/release-check.md) before opening access.
 
 ## Development
 
@@ -35,7 +35,7 @@ npm test
 npm test --prefix studio
 ```
 
-GitHub Actions runs the build, unit tests, browser checks, secret scan and Docker Compose startup on pushes and pull requests. The nightly workflow checks dependencies, backup recovery and a 100-user workload. Select 500 users manually for a heavier run. Both include 40 agents.
+GitHub Actions runs the build, unit tests, browser checks, secret scan and Docker Compose startup on pushes and pull requests. The nightly workflow checks dependencies, backup recovery and a 100-user workload. Select 250 or 500 users manually for a heavier run. Both include 40 agents.
 
 A version tag such as `v1.0.0` runs CI before publishing a GitHub Release. The Windows ZIP and Linux tarball contain source files and require Node.js. Load the Linux container image with `docker load -i WikiRazom-Docker.tar.gz`. The release workflow's manual run checks the packages without publishing them.
 

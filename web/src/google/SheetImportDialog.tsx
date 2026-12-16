@@ -133,7 +133,7 @@ export function SheetImportDialog({ request, files, getToken, onClose }: SheetIm
     const hasData = values !== null && values.length > 0 && values[0].length > 0;
 
     return (
-        <Modal opened onClose={onClose} title="Таблиця з Google Таблиць" size="xl" centered closeOnClickOutside={!busy} closeOnEscape={!busy}>
+        <Modal opened onClose={onClose} title="Таблиця з Google Таблиць" size="xl" centered closeOnClickOutside={!busy} withCloseButton={!busy} closeOnEscape={!busy}>
             <Stack gap="md">
                 {files.length > 1 && (
                     <Text size="sm" c="var(--app-text-muted)">

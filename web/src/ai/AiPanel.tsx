@@ -317,6 +317,11 @@ export function AiPanel({ opened, onClose, mode, onModeChange, page, request }: 
     };
 
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === "Escape" && event.currentTarget.value) {
+            event.stopPropagation();
+            event.currentTarget.blur();
+            return;
+        }
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             submit();
