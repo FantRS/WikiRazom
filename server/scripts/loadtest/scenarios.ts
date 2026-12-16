@@ -18,6 +18,7 @@ export interface StepPlan {
     think: number;
     rampMs: number;
     durationMs: number;
+    warmupMs?: number;
     fixture: Fixture;
     /** Shared array the VUs push into; the sampler reads it live. */
     sink: Sample[];
@@ -30,6 +31,7 @@ export interface StepHooks {
 
 export interface StepOutcome {
     samples: Sample[];
+    warmupFrom: number;
     measureFrom: number;
     measureTo: number;
     failedVirtualUsers: number;
@@ -56,9 +58,11 @@ const PROPOSE_LEVELS = new Set(["propose", "edit", "admin"]);
 const REQUEST_TIMEOUT_MS = 30_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const rnd = (n: number): number => Math.floor(Math.random() * n);
+import { randomStream } from "./random.js";
+const random = randomStream(1);
+const rnd = (n: number): number => Math.floor(random() * n);
 const pick = <T>(a: readonly T[]): T => a[rnd(a.length)]!;
-const between = (min: number, max: number) => min + Math.random() * (max - min);
+const between = (min: number, max: number) => min + random() * (max - min);
 
 // ---- HTTP -----------------------------------------------------------------------------------------------------------
 
@@ -220,7 +224,7 @@ async function bootstrapEmployee(ctx: Ctx, cookie: string, isAdmin: boolean): Pr
     const spacesRes = await api(ctx, { method: "GET", path: "/api/spaces", cookie, rec: null });
     if (!ok(spacesRes)) return null;
     const readable = (spacesRes.json as { id: string; key: string; level: string }[]).filter((s) => s.level !== "none");
-    const sample = [...readable].sort(() => Math.random() - 0.5).slice(0, 5);
+    const sample = [...readable].sort(() => random() - 0.5).slice(0, 5);
     const trees = await Promise.all(sample.map((s) => api(ctx, { method: "GET", path: `/api/spaces/${s.id}/tree`, cookie, rec: null })));
     const nodes: Node[] = [];
     trees.forEach((t, i) => {
@@ -239,7 +243,7 @@ async function bootstrapEmployee(ctx: Ctx, cookie: string, isAdmin: boolean): Pr
 
 /** Editing favours the first few editable nodes of the tree: several employees then compete for the same pages. */
 function editTarget(e: Employee): Node {
-    return Math.random() < 0.4 ? pick(e.editable.slice(0, 10)) : pick(e.editable);
+    return random() < 0.4 ? pick(e.editable.slice(0, 10)) : pick(e.editable);
 }
 
 type EmployeeOp = "diagram" | "open" | "search" | "home" | "edit" | "comment" | "create" | "upload" | "history" | "audit";
@@ -250,7 +254,7 @@ const EMPLOYEE_MIX: [EmployeeOp, number][] = [
 function chooseOp(e: Employee): EmployeeOp {
     const mix = EMPLOYEE_MIX.filter(([op]) => !(op === "audit" && !e.isAdmin));
     const total = mix.reduce((n, [, w]) => n + w, 0);
-    let r = Math.random() * total;
+    let r = random() * total;
     for (const [op, w] of mix) {
         r -= w;
         if (r < 0) return op;
@@ -286,7 +290,7 @@ async function runEmployeeOp(ctx: Ctx, e: Employee, op: EmployeeOp): Promise<voi
         }
         case "search": {
             const q = pick(SEARCH_QUERIES);
-            const space = e.spaces.length && Math.random() < 0.2 ? `&spaceId=${pick(e.spaces).id}` : "";
+            const space = e.spaces.length && random() < 0.2 ? `&spaceId=${pick(e.spaces).id}` : "";
             await api(ctx, { method: "GET", path: `/api/search?q=${encodeURIComponent(q)}&limit=10${space}`, cookie: c, rec: { name: "GET /api/search", kind: "search" } });
             return;
         }
@@ -346,7 +350,7 @@ async function runEmployeeOp(ctx: Ctx, e: Employee, op: EmployeeOp): Promise<voi
             if (e.editable.length === 0) return void (await fallback());
             const n = pick(e.editable);
             const form = new FormData();
-            if(Math.random()<0.6) form.append("file",new Blob(["Звіт проєкту\n".repeat(2048)],{type:"text/plain"}),"звіт.txt");
+            if(random()<0.6) form.append("file",new Blob(["Звіт проєкту\n".repeat(2048)],{type:"text/plain"}),"звіт.txt");
             else form.append("file", new Blob([new Uint8Array(pick(ctx.png))], { type: "image/png" }), `схема-${rnd(1_000_000)}.png`);
             await api(ctx, { method: "POST", path: `/api/pages/${n.id}/attachments`, cookie: c, form, rec: { name: "POST /api/pages/:id/attachments", kind: "write" } });
             return;
@@ -489,7 +493,7 @@ async function agentVU(ctx: Ctx, token: string, rampDelay: number, gate: Promise
             });
             if (eligible.length === 0) break;
             const total = eligible.reduce((n, [, w]) => n + w, 0);
-            let r = Math.random() * total;
+            let r = random() * total;
             let chosen = eligible[0]!;
             for (const item of eligible) {
                 r -= item[1];
@@ -547,12 +551,14 @@ export async function runStep(plan: StepPlan, hooks: StepHooks): Promise<StepOut
 
     // Wait for readiness, with a cap so one stuck login cannot stall the run.
     await Promise.race([allReady, sleep(plan.rampMs + 120_000)]);
+    const warmupFrom = Date.now();
+    openGate();
+    if (plan.warmupMs) await sleep(plan.warmupMs);
     const measureFrom = Date.now();
     ctx.stopAt = measureFrom + plan.durationMs;
     hooks.onWindowStart(measureFrom);
-    openGate();
     await Promise.all(vus);
     const measureTo = Date.now();
     hooks.onWindowEnd(measureTo);
-    return { samples: ctx.samples, measureFrom, measureTo, failedVirtualUsers: failed.n };
+    return { samples: ctx.samples, warmupFrom, measureFrom, measureTo, failedVirtualUsers: failed.n };
 }

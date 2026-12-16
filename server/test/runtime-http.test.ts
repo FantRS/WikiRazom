@@ -67,6 +67,8 @@ describe("GET /api/admin/metrics", () => {
         const body = res.json();
         expect(typeof body.uptimeSec).toBe("number");
         expect(body.rssMb).toBeGreaterThan(0);
+        expect(body.averageCpuCores).toBeGreaterThanOrEqual(0);
+        expect(body.appDiskFreeBytes).toBeGreaterThanOrEqual(0);
         expect(typeof body.eventLoop.p50Ms).toBe("number");
         expect(typeof body.eventLoop.p99Ms).toBe("number");
         expect(typeof body.eventLoop.maxMs).toBe("number");

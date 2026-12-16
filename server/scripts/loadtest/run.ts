@@ -22,6 +22,7 @@ import { setMarkdownPool } from "../../src/markdown.js";
 import { setTextPool } from "../../src/text-ops.js";
 import { markdownPoolFromEnv } from "../../src/workers/markdown-pool.js";
 import { textPoolFromEnv } from "../../src/workers/text-pool.js";
+import { seed as loadSeed } from "./random.js";
 import { fork } from "node:child_process";
 import { runStep, type StepPlan, type StepHooks, type StepOutcome } from "./scenarios.js";
 import {
@@ -350,7 +351,10 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
     const sampler = new Sampler(sink, env.meter, elSec ? { sec: elSec } : null, env.mon);
     let startedAt = "";
     let pgStatementsOk = false;
+    const warmupS = Number(process.env.WIKI_LOAD_WARMUP ?? 0);
+    if (!Number.isInteger(warmupS) || warmupS < 0 || warmupS > 600) throw Error("WIKI_LOAD_WARMUP має бути від 0 до 600 секунд");
     const plan: StepPlan = {
+        warmupMs: warmupS * 1000,
         baseUrl: env.baseUrl,
         users,
         agents,
@@ -387,6 +391,8 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
     const windowMs = outcome.measureTo - outcome.measureFrom;
     const inWindow = sink.filter((s) => s.at >= outcome.measureFrom && s.at < outcome.measureTo);
     const sum = summarize(inWindow, windowMs);
+    const warmup = warmupS ? summarize(sink.filter(s => s.at >= outcome.warmupFrom && s.at < outcome.measureFrom),
+        outcome.measureFrom - outcome.warmupFrom).overall : undefined;
 
     let eventLoop: StepResult["eventLoop"] = null;
     if (elAll) {
@@ -455,6 +461,7 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
         think,
         rampS: args.ramp,
         measuredS: round1(windowMs / 1000),
+        warmup, warmupS,
         failedVirtualUsers: outcome.failedVirtualUsers,
         overall: sum.overall,
         kinds: sum.kinds,
@@ -466,7 +473,7 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
         db: dbStats,
         pg: pgStats,
         slo: slo.checks,
-        sloPass: slo.pass,
+        sloPass: slo.pass && outcome.failedVirtualUsers === 0 && !warmup?.errors,
     };
 }
 
@@ -481,6 +488,7 @@ async function main(): Promise<number> {
     const cmd = `npm run loadtest -- ${process.argv.slice(2).join(" ")}`.trim();
     const steps: StepResult[] = [];
     const notes = [
+        `Node ${process.version}, ${process.platform}/${process.arch}, seed ${loadSeed ?? "random"}, git ${process.env.GITHUB_SHA ?? "local"}`,
         split ? "Генератор запущено в окремому процесі." : "Клієнт і сервер працюють в одному процесі Node: CPU і затримки включають роботу клієнта. Для чистих чисел запускайте сервер окремо і використовуйте --external.",
         "Фонові воркери (вебхуки, розсилка дайджесту) не запущені; pool.waiting виміряно раз на секунду, poolWaitLb є оцінкою.",
         "MCP-помилки інструментів позначено статусом 422 (HTTP 200 з isError або JSON-RPC error).",

@@ -116,7 +116,9 @@ export async function startEmbeddedPostgres(dataDir: string, scratchDir: string,
 
 // ---- deterministic-enough random helpers ---------------------------------------------------------------------------
 
-const rnd = (n: number): number => Math.floor(Math.random() * n);
+import { randomStream } from "./random.js";
+const random = randomStream(0);
+const rnd = (n: number): number => Math.floor(random() * n);
 const pick = <T>(a: readonly T[]): T => a[rnd(a.length)]!;
 const DAY = 86_400_000;
 const isoAgo = (days: number): string => new Date(Date.now() - days * DAY).toISOString();

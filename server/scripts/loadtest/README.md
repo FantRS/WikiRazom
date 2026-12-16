@@ -3,6 +3,10 @@
 Simulates employees (cookie sessions, browsing, search, edits, comments, uploads) and AI agents (MCP over HTTP with
 Bearer tokens) against the real application code, then writes a report and checks it against the SLO.
 
+Set `WIKI_LOAD_SPLIT=1` to run the generator in a child process. The parent samples the server while the client reports request timings over IPC. GitHub Actions uses this mode. Leave the variable unset for an in-process comparison.
+
+Use `WIKI_LOAD_WARMUP=60` for a separate minute of mixed traffic before the measured window. Warmup errors and failed virtual users fail the run. Set `WIKI_LOAD_SEED=12345` for repeatable random sequences. Concurrent request ordering, timestamps and IDs can still differ.
+
 Run from `server/`:
 
 ```powershell
@@ -74,9 +78,8 @@ Every cookie write sends `Origin` equal to the server origin, as the CSRF check 
   MCP tool errors are reported as status 422.
 - Process (in-process only): CPU percent of one core, RSS, event-loop delay (`perf_hooks.monitorEventLoopDelay`):
   per second and over the whole window.
-- DB (in-process only): `openDb` does not expose its `pg.Pool`, so the harness wraps the `Db` handle. It times every
-  top-level call (including the wait for a connection) and records the number in flight. Anything above the default
-  pool size of 10 is queued; the report shows that as a lower bound on waiting.
+- DB (embedded server): query and transaction wait and hold distributions are in `db.timings`.
+  Each timeline entry samples the pool's total, idle and waiting counts. The older `poolWaitLb` is an estimate.
 - PostgreSQL (embedded only): every second, `pg_stat_activity` (connections by state) and statements running longer
   than 200 ms with their text. `pg_stat_statements` is preloaded in the embedded cluster, so the report also lists
   statements by total time.

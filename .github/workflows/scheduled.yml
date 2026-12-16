@@ -9,6 +9,10 @@ on:
         type: choice
         options: ['100', '250', '500']
         default: '100'
+      sustained:
+        description: Прогрів 60 секунд і 5 хвилин вимірювання
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -32,6 +36,7 @@ jobs:
           node-version: 26
       - run: npm ci
       - run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+      - run: npm ci --prefix studio
       - run: npm run test -w server -- test/backup.test.ts test/backup-studio.test.ts
       - run: node --import tsx scripts/check-storage.mjs
         working-directory: server
@@ -48,9 +53,12 @@ jobs:
       - name: Навантаження та SLO
         env:
           WIKI_LOAD_SPLIT: "1"
+          WIKI_LOAD_SEED: "12345"
+          WIKI_LOAD_WARMUP: ${{ inputs.sustained && '60' || '0' }}
+          WINDOW: ${{ inputs.sustained && '300' || '40' }}
           USERS: ${{ inputs.users || '100' }}
         run: |
-          npm run loadtest -w server -- --users "$USERS" --agents 40 --duration 40 --ramp 25
+          npm run loadtest -w server -- --users "$USERS" --agents 40 --duration "$WINDOW" --ramp 25
       - name: Показати агрегований звіт
         if: always()
         run: |

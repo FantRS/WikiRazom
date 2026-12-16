@@ -424,6 +424,14 @@ export const api = {
     revokeToken: (tokenId: string) => del(`/admin/tokens/${encodeURIComponent(tokenId)}`),
 
     // ---- admin: audit
+    systemMetrics: () => get<{
+        rssMb: number;
+        averageCpuCores: number;
+        appDiskFreeBytes: number | null;
+        eventLoop: { p99Ms: number };
+        db: { mode: "pglite" } | { total: number; max: number; waiting: number };
+        limits: { agentSlotsInUse: number; attachmentSlotsInUse: number };
+    }>("/admin/metrics"),
     listAudit: (params?: AuditQuery) => get<AuditDto[]>(`/admin/audit${query(params)}`),
 };
 

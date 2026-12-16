@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import fastifyCookie from "@fastify/cookie";
@@ -424,8 +424,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         const actor = req.actor;
         if (!actor || actor.type !== "user" || !actor.isAdmin) throw forbidden();
         const markdown = markdownPool()?.stats() ?? null;
+        const cpu = process.cpuUsage();
+        const freeBytes = await statfs(".").then(fs => fs.bavail * fs.bsize).catch(() => null);
         return {
             uptimeSec: metrics.uptimeSeconds(),
+            averageCpuCores: Math.round((cpu.user + cpu.system) / (10000 * Math.max(1, process.uptime()))) / 100,
+            appDiskFreeBytes: freeBytes,
             rssMb: Math.round((process.memoryUsage().rss / 1048576) * 10) / 10,
             eventLoop: metrics.eventLoop(),
             db: dbPoolStats() ?? { mode: "pglite" },

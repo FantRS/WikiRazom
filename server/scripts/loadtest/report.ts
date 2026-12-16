@@ -86,6 +86,8 @@ export interface StepResult {
     think: number;
     rampS: number;
     measuredS: number;
+    warmupS?: number;
+    warmup?: StepResult["overall"];
     failedVirtualUsers: number;
     overall: Dist & { rps: number; requests: number; errors: number; conflicts: number; errorRate: number | null };
     kinds: Record<"read" | "write" | "search", Dist & { rps: number; errorRate: number | null }>;
@@ -264,6 +266,7 @@ export function renderMarkdown(rep: FullReport): string {
     for (const st of rep.steps) {
         L.push(`## ${st.label}`, "");
         L.push(`Користувачі: ${st.users}, агенти: ${st.agents}, множник паузи: ${st.think}, розгін: ${st.rampS} с, вимірювання: ${st.measuredS} с, віртуальних користувачів з помилкою входу: ${st.failedVirtualUsers}.`, "");
+        if (st.warmup) L.push(`Прогрів ${st.warmupS} с, запитів ${st.warmup.requests}, p95 ${st.warmup.p95} мс, помилок ${st.warmup.errors}, конфліктів ${st.warmup.conflicts}.`, "");
         L.push(`**Вердикт SLO: ${st.sloPass ? "PASS" : "FAIL"}**`, "");
         L.push("| Перевірка | Ціль | Факт | Результат |", "| --- | --- | --- | --- |");
         for (const c of st.slo) L.push(`| ${c.name} | ${c.target} | ${c.actual} | ${c.pass === null ? "н/д" : c.pass ? "PASS" : "FAIL"} |`);

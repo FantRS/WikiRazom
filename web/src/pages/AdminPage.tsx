@@ -1,6 +1,8 @@
 import { useText } from "../settings/SettingsProvider";
 import { useEffect,useState } from "react";
-import { Tabs, Text, Table, Alert } from "@mantine/core";
+import { api } from "../api";
+import { useAsync } from "../hooks";
+import { Button, Paper, SimpleGrid, Stack, Tabs, Text, Table, Alert } from "@mantine/core";
 import { useSearchParams } from "react-router-dom";
 import { IconAdjustments, IconHistory, IconRobot, IconUsers, IconUsersGroup } from "@tabler/icons-react";
 import { useMe } from "../components/AuthContext";
@@ -11,7 +13,7 @@ import { AgentsTab } from "../components/admin/AgentsTab";
 import { AuditTab } from "../components/admin/AuditTab";
 import { SettingsTab } from "../components/admin/SettingsTab";
 
-const TABS = ["users", "groups", "agents", "audit", "storage", "settings"] as const;
+const TABS = ["users", "groups", "agents", "audit", "storage", "status", "settings"] as const;
 type AdminTab = (typeof TABS)[number];
 
 function isAdminTab(value: string | null): value is AdminTab {
@@ -57,6 +59,7 @@ export function AdminPage() {
                         <Tabs.Tab value="audit" leftSection={<IconHistory size={16} stroke={1.8} />}>
                             Аудит
                         </Tabs.Tab>
+                        <Tabs.Tab value="status">{ui("Стан системи","System health")}</Tabs.Tab>
                         <Tabs.Tab value="storage">{ui("Сховище","Storage")}</Tabs.Tab>
                         <Tabs.Tab value="settings" leftSection={<IconAdjustments size={16} stroke={1.8} />}>
                             {ui("Налаштування","Settings")}</Tabs.Tab>
@@ -74,6 +77,7 @@ export function AdminPage() {
                     <Tabs.Panel value="audit" pt="lg">
                         <AuditTab />
                     </Tabs.Panel>
+                    <Tabs.Panel value="status" pt="lg"><SystemStatus /></Tabs.Panel>
                     <Tabs.Panel value="storage" pt="lg"><Storage/></Tabs.Panel>
                     <Tabs.Panel value="settings" pt="lg">
                         <SettingsTab />
@@ -82,6 +86,31 @@ export function AdminPage() {
             )}
         </AppPage>
     );
+}
+
+function SystemStatus() {
+    const ui = useText();
+    const { data: m, loading, error, reload } = useAsync(api.systemMetrics, []);
+    const cards = m ? [
+        [ui("Пам’ять процесу", "Process memory"), m.rssMb + " MiB"],
+        [ui("Середнє навантаження CPU від запуску", "Mean CPU usage since start"), m.averageCpuCores + ui(" ядра", " cores")],
+        [ui("Вільно на диску застосунку", "Free on app disk"), m.appDiskFreeBytes === null ? "—" : (m.appDiskFreeBytes / 2**30).toFixed(1) + " GiB"],
+        [ui("Затримка циклу подій p99", "Event loop delay p99"), m.eventLoop.p99Ms + ui(" мс", " ms")],
+        [ui("З’єднання з БД", "Database connections"), "mode" in m.db ? "PGlite" : "PostgreSQL " + m.db.total + " / " + m.db.max],
+        [ui("Очікують з’єднання", "Waiting for a connection"), "mode" in m.db ? "—" : m.db.waiting],
+        [ui("Активні запити агентів", "Active agent requests"), m.limits.agentSlotsInUse],
+        [ui("Завантаження вкладень", "Active uploads"), m.limits.attachmentSlotsInUse],
+    ] : [];
+    return <Stack>
+        <Button variant="light" w="fit-content" loading={loading} onClick={reload}>{ui("Оновити показники", "Refresh metrics")}</Button>
+        {!!error && <Alert color="red">{ui("Не вдалося отримати показники", "Could not load metrics")}</Alert>}
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} aria-live="polite">
+            {cards.map(([label, value]) => <Paper key={label} withBorder p="md">
+                <Text size="sm" c="dimmed">{label}</Text>
+                <Text fw={600} size="lg">{value}</Text>
+            </Paper>)}
+        </SimpleGrid>
+    </Stack>;
 }
 
 function Storage(){
