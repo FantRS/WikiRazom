@@ -78,8 +78,24 @@ export async function aclVersion(db: Db): Promise<number> {
  * page moves: its reads go straight to the database and never reach the shared cache. One query reads the global
  * version and every space's version.
  */
+// Об’єднуємо тільки запити, що надійшли ДО читання версій. Після початку
+// SELECT новий читач завжди отримає окрему перевірку, навіть поки SQL виконується.
+const scheduledChecks = new WeakMap<Db, Promise<AccessCache>>();
 export async function accessCache(db: Db): Promise<AccessCache | undefined> {
     if (db.inTx) return undefined;
+    const pending = scheduledChecks.get(db);
+    if (pending) return pending;
+    const check = new Promise<AccessCache>((resolve, reject) => {
+        setImmediate(() => {
+            scheduledChecks.delete(db);
+            readAccessVersions(db).then(resolve, reject);
+        });
+    });
+    scheduledChecks.set(db, check);
+    return check;
+}
+
+async function readAccessVersions(db: Db): Promise<AccessCache> {
     const rows = await db.query<{ k: string; v: string | number; sid: string | null }>(
         `SELECT 'g' AS k, version AS v, NULL::text AS sid FROM acl_state WHERE id = 1
          UNION ALL SELECT 's', version, space_id FROM acl_spaces`,
@@ -375,6 +391,9 @@ export function computeLevels(
         if (g.resource_type === "space") {
             if (g.resource_id === spaceId) spaceGrants.push(g);
         } else {
+            // Чужі правила не впливають на успадкування цього користувача.
+            if (g.principal_type === "group" ? !p.groups.has(g.principal_id)
+                : g.principal_type !== p.direct.type || g.principal_id !== p.direct.id) continue;
             const list = byPage.get(g.resource_id) ?? [];
             list.push(g);
             byPage.set(g.resource_id, list);

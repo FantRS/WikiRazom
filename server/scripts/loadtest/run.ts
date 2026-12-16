@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import pg from "pg";
-import { type Db, openDb } from "../../src/db.js";
+import { type Db, openDb, dbPoolStats, observePool } from "../../src/db.js";
 import { startSemantic } from "../../src/semantic.js";
 import { settingsFor } from "../../src/settings/index.js";
 import { createStudio } from "../../src/studio.js";
@@ -22,7 +22,8 @@ import { setMarkdownPool } from "../../src/markdown.js";
 import { setTextPool } from "../../src/text-ops.js";
 import { markdownPoolFromEnv } from "../../src/workers/markdown-pool.js";
 import { textPoolFromEnv } from "../../src/workers/text-pool.js";
-import { runStep, type StepPlan } from "./scenarios.js";
+import { fork } from "node:child_process";
+import { runStep, type StepPlan, type StepHooks, type StepOutcome } from "./scenarios.js";
 import {
     type Fixture,
     ensureDir,
@@ -297,6 +298,7 @@ class Sampler {
                 pgActive,
                 pgIdleInTx: pgIdle,
                 dbInflight,
+                pool: dbPoolStats(),
                 poolWaitLb: poolWait,
             });
         } catch {
@@ -320,6 +322,26 @@ interface Env {
     pgUrl: string | null;
 }
 
+const split = process.env.WIKI_LOAD_SPLIT === "1";
+function isolatedStep(plan: StepPlan, hooks: StepHooks): Promise<StepOutcome> {
+    return new Promise((resolve, reject) => {
+        const child = fork(new URL("./client.ts", import.meta.url), [], { execArgv: ["--import", "tsx"] });
+        let result: Omit<StepOutcome, "samples"> | undefined;
+        child.on("message", (msg: { start?: number; end?: number; samples?: Sample[]; result?: typeof result }) => {
+            if (msg.start) hooks.onWindowStart(msg.start);
+            if (msg.end) hooks.onWindowEnd(msg.end);
+            if (msg.samples) for (const sample of msg.samples) plan.sink.push(sample);
+            if (msg.result) result = msg.result;
+        });
+        child.once("error", reject);
+        child.once("close", code => {
+            if (code === 0 && result) resolve({ ...result, samples: plan.sink });
+            else reject(new Error("Генератор завершився без результату (" + code + ")"));
+        });
+        child.send(plan);
+    });
+}
+
 async function measureStep(env: Env, label: string, users: number, agents: number, think: number, args: Args, durationS: number): Promise<StepResult> {
     const sink: Sample[] = [];
     const elSec = env.el ? monitorEventLoopDelay({ resolution: 10 }) : null;
@@ -337,10 +359,12 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
         fixture: env.fixture,
         sink,
     };
-    const outcome = await runStep(plan, {
+    const timings: Record<string, number[]> = {};
+    const outcome = await (split ? isolatedStep : runStep)(plan, {
         onWindowStart(at) {
             startedAt = new Date(at).toISOString();
             env.meter?.reset();
+            if (env.meter) observePool((name, ms) => (timings[name] ??= []).push(ms));
             elSec?.enable();
             elAll?.enable();
             sampler.start(at);
@@ -352,6 +376,7 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
             }
         },
         onWindowEnd() {
+            observePool();
             elSec?.disable();
             elAll?.disable();
         },
@@ -386,6 +411,7 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
             calls: env.meter.durations.length,
             dist: d,
             inflightPeak: Math.max(0, ...sampler.timeline.map((t) => t.dbInflight ?? 0)) || null,
+            timings: Object.fromEntries(Object.entries(timings).map(([name, data]) => [name, dist(data)])),
             poolMax: POOL_MAX,
             poolWaitLbPeak: Math.max(0, ...sampler.timeline.map((t) => t.poolWaitLb ?? 0)),
         };
@@ -454,8 +480,8 @@ async function main(): Promise<number> {
     const cmd = `npm run loadtest -- ${process.argv.slice(2).join(" ")}`.trim();
     const steps: StepResult[] = [];
     const notes = [
-        "Клієнт і сервер працюють в одному процесі Node: CPU і затримки включають роботу клієнта. Для чистих чисел запускайте сервер окремо і використовуйте --external.",
-        "Фонові воркери (вебхуки, розсилка дайджесту) не запущені; пул з'єднань openDb не експортується, тому черга до пулу оцінюється за викликами в роботі (нижня межа).",
+        split ? "Генератор запущено в окремому процесі." : "Клієнт і сервер працюють в одному процесі Node: CPU і затримки включають роботу клієнта. Для чистих чисел запускайте сервер окремо і використовуйте --external.",
+        "Фонові воркери (вебхуки, розсилка дайджесту) не запущені; pool.waiting виміряно раз на секунду, poolWaitLb є оцінкою.",
         "MCP-помилки інструментів позначено статусом 422 (HTTP 200 з isError або JSON-RPC error).",
     ];
     const cleanup: (() => void)[] = [];

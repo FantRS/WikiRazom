@@ -177,6 +177,10 @@ export function dbPoolStats(): DbPoolStats | undefined {
     };
 }
 
+type PoolTiming = (name: string, ms: number) => void;
+let timing: PoolTiming | undefined;
+export function observePool(observer?: PoolTiming) { timing = observer; }
+
 async function openPostgres(url: string): Promise<Db> {
     const { default: pg } = await import("pg");
     const settings = poolSettingsFromEnv();
@@ -219,9 +223,27 @@ async function openPostgres(url: string): Promise<Db> {
         inTx,
     });
     return {
-        ...wrap(pool),
+        ...wrap({
+            async query(s, p) {
+                const record = timing;
+                if (!record) return pool.query(s, p);
+                const start = performance.now();
+                const client = await pool.connect();
+                const acquired = performance.now();
+                try {
+                    return await client.query(s, p);
+                } finally {
+                    client.release();
+                    record("query.wait", acquired - start);
+                    record("query.hold", performance.now() - acquired);
+                }
+            },
+        }),
         tx: async (fn) => {
+            const record = timing;
+            const start = record ? performance.now() : 0;
             const client = await pool.connect();
+            const acquired = record ? performance.now() : 0;
             try {
                 await client.query("BEGIN");
                 const out = await fn(wrap(client, true));
@@ -232,6 +254,8 @@ async function openPostgres(url: string): Promise<Db> {
                 throw e;
             } finally {
                 client.release();
+                record?.("tx.wait", acquired - start);
+                record?.("tx.hold", performance.now() - acquired);
             }
         },
         close: () => pool.end(),

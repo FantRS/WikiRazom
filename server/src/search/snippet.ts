@@ -61,14 +61,34 @@ function termKeysOf(highlightTerms: readonly string[]): TermKey[] {
 type Span = {start:number; end:number; text:string; atom:boolean};
 const prepared = new Map<string,{plain:string; spans:Span[]; cost:number}>();
 let used = 0;
+// Короткі слова повторюються між документами. Позиції завжди беремо з поточного тексту.
+const words = new Map<string, TermKey>();
+function wordKey(raw: string): TermKey {
+    const cached = words.get(raw);
+    if (cached) return cached;
+    const short = raw.length <= 48;
+    const token = short && raw.length >= 13 ? raw.split("").join("") : raw;
+    const word = normalize(token);
+    const atom = isAtom(word);
+    const key = { atom, value: atom ? word : stem(word) };
+    if (short) {
+        if (words.size >= 16384) words.clear();
+        // Копія не утримує весь вихідний документ через зріз рядка.
+        words.set(token, key);
+    }
+    return key;
+}
 function prepare(markdown:string) {
     const hit = prepared.get(markdown);
-    if (hit) return hit;
+    if (hit) {
+        prepared.delete(markdown);
+        prepared.set(markdown, hit);
+        return hit;
+    }
     const plain = markdownToPlain(markdown);
     const spans = scanTokens(plain).map(({text:raw,start,end}) => {
-        const word = normalize(raw);
-        const atom = isAtom(word);
-        return {start,end,atom,text:atom ? word : stem(word)};
+        const { atom, value } = wordKey(raw);
+        return { start, end, atom, text: value };
     });
     const cost = 256 + 4*(markdown.length + plain.length) + spans.length*128;
     const result = {plain,spans,cost};

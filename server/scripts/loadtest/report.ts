@@ -53,6 +53,7 @@ export interface TimelinePoint {
     pgActive: number | null;
     pgIdleInTx: number | null;
     dbInflight: number | null;
+    pool?: { total: number; waiting: number; idle: number };
     poolWaitLb: number | null;
 }
 
@@ -93,7 +94,7 @@ export interface StepResult {
     timeline: TimelinePoint[];
     eventLoop: { mean: number | null; p50: number | null; p99: number | null; max: number | null } | null;
     process: { cpuPctAvg: number | null; rssMbStart: number | null; rssMbEnd: number | null; rssMbMax: number | null } | null;
-    db: { calls: number; dist: Dist; inflightPeak: number | null; poolMax: number; poolWaitLbPeak: number | null } | null;
+    db: { calls: number; dist: Dist; inflightPeak: number | null; timings?: Record<string, Dist>; poolMax: number; poolWaitLbPeak: number | null } | null;
     pg: { connectionsMax: number | null; activeMax: number | null; idleInTxMax: number | null; slowQueries: SlowQuery[]; statements: StatementRow[] | null } | null;
     slo: SloCheck[];
     sloPass: boolean;
@@ -279,7 +280,8 @@ export function renderMarkdown(rep: FullReport): string {
         L.push("### Сервер і пул з'єднань", "");
         if (st.eventLoop) L.push(`- Затримка event loop (мс): середня ${fmt(st.eventLoop.mean)}, p50 ${fmt(st.eventLoop.p50)}, p99 ${fmt(st.eventLoop.p99)}, max ${fmt(st.eventLoop.max)}.`);
         if (st.process) L.push(`- Процес: CPU середнє ${fmt(st.process.cpuPctAvg, "%")} від одного ядра; RSS на початку ${fmt(st.process.rssMbStart, " МБ")}, в кінці ${fmt(st.process.rssMbEnd, " МБ")}, макс. ${fmt(st.process.rssMbMax, " МБ")}.`);
-        if (st.db) L.push(`- Виклики БД через обгортку: ${st.db.calls}, час (мс) p50 ${fmt(st.db.dist.p50)}, p95 ${fmt(st.db.dist.p95)}, p99 ${fmt(st.db.dist.p99)}, max ${fmt(st.db.dist.max)}. Одночасно в роботі (пік): ${fmt(st.db.inflightPeak)} при пулі ${st.db.poolMax}; нижня межа черги до пулу (пік): ${fmt(st.db.poolWaitLbPeak)}.`);
+        if (st.db?.timings) for (const [name,d] of Object.entries(st.db.timings)) L.push(`- ${name} p50 / p95 / p99 (мс) — ${d.p50} / ${d.p95} / ${d.p99}`);
+        if (st.db) L.push(`- Виклики БД через обгортку: ${st.db.calls}, час (мс) p50 ${fmt(st.db.dist.p50)}, p95 ${fmt(st.db.dist.p95)}, p99 ${fmt(st.db.dist.p99)}, max ${fmt(st.db.dist.max)}. Одночасно в роботі (пік): ${fmt(st.db.inflightPeak)} при пулі ${st.db.poolMax}; оцінка черги до пулу (пік): ${fmt(st.db.poolWaitLbPeak)}.`);
         if (st.pg) L.push(`- PostgreSQL: з'єднань (пік) ${fmt(st.pg.connectionsMax)}, активних (пік) ${fmt(st.pg.activeMax)}, idle in transaction (пік) ${fmt(st.pg.idleInTxMax)}.`);
         L.push("");
         if (st.pg && st.pg.slowQueries.length) {
@@ -293,9 +295,9 @@ export function renderMarkdown(rep: FullReport): string {
             L.push("");
         }
         if (st.timeline.length) {
-            L.push("### Часовий ряд (кожна 5-та секунда)", "", "| с | RPS | p95, мс | CPU % | RSS МБ | EL p99 | EL max | pg active | pg idle-tx | БД у роботі | черга пулу |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+            L.push("### Часовий ряд (кожна 5-та секунда)", "", "| с | RPS | p95, мс | CPU % | RSS МБ | EL p99 | EL max | pg active | pg idle-tx | БД у роботі | оцінка черги | пул усього / вільні / чекають |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
             st.timeline.filter((_, i) => i % 5 === 0).forEach((t) => {
-                L.push(`| ${t.t} | ${t.rps} | ${fmt(t.p95)} | ${fmt(t.cpuPct)} | ${fmt(t.rssMb)} | ${fmt(t.elP99Ms)} | ${fmt(t.elMaxMs)} | ${fmt(t.pgActive)} | ${fmt(t.pgIdleInTx)} | ${fmt(t.dbInflight)} | ${fmt(t.poolWaitLb)} |`);
+                L.push(`| ${t.t} | ${t.rps} | ${fmt(t.p95)} | ${fmt(t.cpuPct)} | ${fmt(t.rssMb)} | ${fmt(t.elP99Ms)} | ${fmt(t.elMaxMs)} | ${fmt(t.pgActive)} | ${fmt(t.pgIdleInTx)} | ${fmt(t.dbInflight)} | ${fmt(t.poolWaitLb)} | ${t.pool ? [t.pool.total,t.pool.idle,t.pool.waiting].join("/") : "—"} |`);
             });
             L.push("");
         }
