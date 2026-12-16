@@ -560,13 +560,38 @@ export async function pageLevel(db: Db, actor: Actor, pageId: string): Promise<{
  */
 export async function spaceCounts(db: Db, actor: Actor, spaceIds: string[]): Promise<Map<string, { level: Level; readable: number }>> {
     const out = new Map<string, { level: Level; readable: number }>();
-    const ids = [...new Set(spaceIds)].filter((id) => tokenAllowsSpace(actor, id));
+    let ids = [...new Set(spaceIds)].filter((id) => tokenAllowsSpace(actor, id));
     if (ids.length === 0) return out;
     const c = await accessCache(db);
     const p = await principalsOf(db, c, actor);
     const isAdmin = actor.type === "user" && actor.isAdmin === true;
     const agentPages = actor.type === "agent" ? actor.token?.pageIds ?? null : null;
     const cap = actor.type === "agent" && actor.token ? rank(actor.token.maxLevel) : rank("admin");
+    // Коли дерево вже завантажене, рахуємо дозволені сторінки без повторного
+    // рекурсивного SQL. Версія перевіряється заново. Результати між людьми не ділимо.
+    if (db.pooled && c && !agentPages) {
+        const missing: string[] = [];
+        for (const id of ids) {
+            const hit = c.spaces.get(id);
+            if (!hit || hit.version !== c.spaceVersions.get(id)) {
+                missing.push(id);
+                continue;
+            }
+            const acl = await hit.load;
+            if (acl.archived) continue;
+            const level = rootLevelOf(actor, id, false, acl.grants, p);
+            const denied = acl.grants.some(g => g.resource_type === "page" && g.level === "none" &&
+                (g.principal_type === "group" ? p.groups.has(g.principal_id)
+                    : g.principal_type === p.direct.type && g.principal_id === p.direct.id));
+            if (level !== "none" && !denied) {
+                out.set(id, { level, readable: acl.pages.length });
+            } else {
+                missing.push(id);
+            }
+        }
+        ids = missing;
+        if (!ids.length) return out;
+    }
     const rows = await db.query<{ space_id: string; root_level: number; readable: number }>(
         `WITH RECURSIVE
          ranked AS (

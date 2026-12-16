@@ -151,8 +151,11 @@ describe("spaceCounts (SQL) agrees with spaceAccess (in memory)", () => {
         it(`random scenario ${seed}: every actor sees the same root levels and readable counts`, { timeout: 180_000 }, async () => {
             const sc = await build(seed);
             expect(sc.actors.length).toBeGreaterThan(4);
+            const pooled = { ...db, pooled: true };
+            for (const id of sc.spaceIds) await spaceAccess(pooled, sc.actors[0], id);
             for (const actor of sc.actors) {
                 const counts = await spaceCounts(db, actor, sc.spaceIds);
+                expect(await spaceCounts(pooled, actor, sc.spaceIds)).toEqual(counts);
                 for (const spaceId of sc.spaceIds) {
                     const expected = await spaceAccess(db, actor, spaceId);
                     const readable = [...expected.levels.values()].filter((l) => l !== "none").length;
