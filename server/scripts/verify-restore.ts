@@ -8,7 +8,7 @@ import pg from "pg";
 import { findPgBin, restore } from "./backup-lib.js";
 
 // Відновлення лише у власний тимчасовий кластер. Адресу робочої БД не приймаємо.
-export async function verifyRestore(archive:string) {
+export async function verifyRestore(archive:string, check?: (client: pg.Client) => Promise<void>) {
     const dir=mkdtempSync(join(tmpdir(),"wrz-verify-"));
     const data=join(dir,"pg");
     const old=process.env.PGPASSWORD;
@@ -38,6 +38,7 @@ export async function verifyRestore(archive:string) {
             if(Number(stats.broken))throw Error("Пошкоджені вкладення");
             if((await client.query("SELECT to_regclass('studio_docs') AS t")).rows[0].t)
                 stats.studio=(await client.query("SELECT count(*) n FROM studio_docs")).rows[0].n;
+            await check?.(client);
             console.log("Відновлення перевірено",stats,"Studio files",result.studio.files);
         }finally{await client.end();}
     }finally{

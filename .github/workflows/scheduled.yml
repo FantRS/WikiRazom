@@ -7,7 +7,7 @@ on:
       users:
         description: Кількість користувачів для навантаження
         type: choice
-        options: ['100', '500']
+        options: ['100', '250', '500']
         default: '100'
 permissions:
   contents: read
@@ -32,7 +32,9 @@ jobs:
           node-version: 26
       - run: npm ci
       - run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
-      - run: npm run test -w server -- test/backup.test.ts
+      - run: npm run test -w server -- test/backup.test.ts test/backup-studio.test.ts
+      - run: node --import tsx scripts/check-storage.mjs
+        working-directory: server
   load:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -45,6 +47,7 @@ jobs:
       - run: npm ci --prefix studio
       - name: Навантаження та SLO
         env:
+          WIKI_LOAD_SPLIT: "1"
           USERS: ${{ inputs.users || '100' }}
         run: |
           npm run loadtest -w server -- --users "$USERS" --agents 40 --duration 40 --ramp 25

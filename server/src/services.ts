@@ -3389,7 +3389,7 @@ function webhookServices(db: Db): Part<"listWebhooks" | "createWebhook" | "updat
                 await t.query(
                     `INSERT INTO webhooks (id, url, secret, events, space_ids, active)
                      VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`,
-                    [id, url.toString(), secret, JSON.stringify(events), spaceIds === null ? null : JSON.stringify(spaceIds), i.active ?? true],
+                    [id, url.toString(), await settingsFor(db).sealWebhook(t, id, secret), JSON.stringify(events), spaceIds === null ? null : JSON.stringify(spaceIds), i.active ?? true],
                 );
                 // The audit row keeps the host only: a URL may carry tokens in its path or query.
                 await audit(t, a, "webhook.create", "webhook", id, { host: url.host, events, spaceIds });
@@ -3419,7 +3419,7 @@ function webhookServices(db: Db): Part<"listWebhooks" | "createWebhook" | "updat
                         JSON.stringify(events ?? asStringList(row.events)),
                         nextSpaceIds === null ? null : JSON.stringify(nextSpaceIds),
                         i.active ?? row.active,
-                        secret ?? row.secret,
+                        secret ? await settingsFor(db).sealWebhook(t, id, secret) : row.secret,
                     ],
                 );
                 await audit(t, a, "webhook.update", "webhook", id, {

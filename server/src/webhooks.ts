@@ -17,6 +17,7 @@
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Db, newId } from "./db.js";
+import { settingsFor } from "./settings/store.js";
 import { assertTargetUrl, isTargetRefused, type PostResult, postBody } from "./outbound.js";
 import { badRequest } from "./types.js";
 
@@ -277,6 +278,27 @@ async function recordResult(db: Db, hookId: string, result: { status: number | n
 }
 
 /** One signed test delivery (no retries) that updates the webhook's last_* fields. */
+// Спільний ліміт мережевих запитів, включно з тестовими доставками.
+const queued: Array<() => void> = [];
+let slots = 16;
+async function deliverStored(db: Db, hook: WebhookRow, payload: WebhookPayload, timeoutMs?: number): Promise<PostResult> {
+    if (slots) slots--;
+    else await new Promise<void>(resolve => queued.push(resolve));
+    try {
+        let secret: string;
+        try {
+            secret = settingsFor(db).openWebhook(hook.id, hook.secret);
+        } catch {
+            return { ok: false, retryable: true, status: null, error: "Ключ підпису webhook недоступний" };
+        }
+        return await sendWebhook({ url: hook.url, secret }, payload, { timeoutMs });
+    } finally {
+        const next = queued.shift();
+        if (next) next();
+        else slots++;
+    }
+}
+
 export async function deliverTest(db: Db, hook: WebhookRow, actor: { id: string; name: string }): Promise<WebhookTestResult> {
     const payload: WebhookPayload = {
         event: WEBHOOK_TEST_EVENT,
@@ -287,7 +309,7 @@ export async function deliverTest(db: Db, hook: WebhookRow, actor: { id: string;
         spaceId: null,
         detail: { test: true },
     };
-    const result = await sendWebhook(hook, payload);
+    const result = await deliverStored(db, hook, payload);
     await recordResult(db, hook.id, result);
     return { ok: result.ok, status: result.status, error: result.error };
 }
@@ -378,7 +400,7 @@ export class WebhookDispatcher {
         );
         let started = 0;
         for (const { id } of rows) {
-            if (started >= this.batchSize) break;
+            if (this.claimed.size >= this.batchSize) break;
             const key = String(id);
             if (this.claimed.has(key)) continue;
             this.claimed.add(key);
@@ -423,7 +445,7 @@ export class WebhookDispatcher {
 
             const outcomes = await Promise.all(
                 hooks.map(async (hook) => {
-                    const result = await sendWebhook(hook, { ...base, id: deliveryIdFor(id, hook.id) }, { timeoutMs: this.timeoutMs });
+                    const result = await deliverStored(this.db, hook, { ...base, id: deliveryIdFor(id, hook.id) }, this.timeoutMs);
                     await recordResult(this.db, hook.id, result);
                     return { hookId: hook.id, result };
                 }),

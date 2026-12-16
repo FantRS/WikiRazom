@@ -254,7 +254,7 @@ CREATE TABLE IF NOT EXISTS studio_projects (
 CREATE INDEX IF NOT EXISTS studio_projects_space_idx ON studio_projects(space_id);
 
 -- Outgoing webhooks (admin-managed). Events are read from audit_log by server/src/webhooks.ts.
--- The secret is kept in clear text because every delivery needs it to compute the HMAC signature.
+-- Нові ключі підпису шифруються ключем налаштувань.
 CREATE TABLE IF NOT EXISTS webhooks (
     id TEXT PRIMARY KEY,
     url TEXT NOT NULL,

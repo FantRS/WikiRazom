@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
+import { createSettingsStore, settingsFor } from "../src/settings/store.js";
+import { randomBytes as freshKey } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashPassword } from "../src/auth.js";
 import type { WebhookDto } from "../src/contract.js";
@@ -97,6 +99,7 @@ beforeAll(async () => {
     savedAllowPrivate = process.env.WEBHOOK_ALLOW_PRIVATE;
     process.env.WEBHOOK_ALLOW_PRIVATE = "1";
     db = await openDb({ pgliteDir: "memory" });
+    await createSettingsStore(db, { env: { ...process.env, SETTINGS_ENCRYPTION_KEY: freshKey(32).toString("base64") } });
     svc = createServices(db);
     const id = newId();
     await db.query(
@@ -133,6 +136,9 @@ async function space(): Promise<{ id: string; key: string }> {
 async function makeHook(events: string[], spaceIds: string[] | null = null): Promise<{ id: string; secret: string; path: string }> {
     const path = `/hook/${uid("h")}`;
     const created = await svc.createWebhook(admin, { url: `${receiver.base}${path}`, events, spaceIds });
+    const row = await db.one("SELECT secret FROM webhooks WHERE id=$1", [created.id]);
+    expect(row.secret).toMatch(/^enc1:/);
+    expect(row.secret).not.toContain(created.secret);
     return { id: created.id, secret: created.secret, path };
 }
 
@@ -153,6 +159,16 @@ async function webhookState(id: string): Promise<WebhookDto> {
 // ---- signing and rules -------------------------------------------------------------
 
 describe("signing", () => {
+    it("Прив’язує зашифрований ключ до webhook і підтримує попередній формат", async () => {
+        const store = settingsFor(db);
+        const secret = "whsec_" + freshKey(24).toString("hex");
+        const sealed = await store.sealWebhook(db, "a", secret);
+        expect(store.openWebhook("a", sealed)).toBe(secret);
+        expect(store.openWebhook("a", secret)).toBe(secret);
+        expect(() => store.openWebhook("b", sealed)).toThrow();
+        expect(() => store.openWebhook("a", sealed.slice(0, -1))).toThrow();
+    });
+
     it("signs timestamp, delivery id and body, and the receiver check accepts exactly that", () => {
         const secret = "whsec_test";
         const body = JSON.stringify({ event: "page.create", id: "d1" });

@@ -76,6 +76,8 @@ export interface SettingsStoreOptions {
 }
 
 export interface SettingsStore {
+    sealWebhook(conn: Db, id: string, secret: string): Promise<string>;
+    openWebhook(id: string, stored: string): string;
     /** Resolves once the database rows are loaded. Async consumers await it before the first read. */
     readonly ready: Promise<void>;
     /** The environment this store reads (variables such as AI_BASE_URL that are not settings themselves). */
@@ -515,6 +517,22 @@ class SettingsStoreImpl implements SettingsStore {
         return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, reason: "значення не відповідає правилам" };
     }
 
+    async sealWebhook(conn: Db, id: string, secret: string): Promise<string> {
+        await this.assertKeyFits(conn);
+        return "enc1:" + JSON.stringify(this.encryptSecret(JSON.stringify(["webhook", id, secret])));
+    }
+
+    openWebhook(id: string, stored: string): string {
+        if (stored.startsWith("whsec_")) return stored; // Старі записи до ротації.
+        const key = this.resolveKey(false);
+        const envelope = stored.startsWith("enc1:") && asEnvelope(JSON.parse(stored.slice(5)));
+        if (key && envelope) {
+            const value = JSON.parse(decrypt(key, envelope));
+            if (Array.isArray(value) && value[0] === "webhook" && value[1] === id && typeof value[2] === "string") return value[2];
+        }
+        throw new Error("Не вдалося прочитати ключ підпису webhook");
+    }
+
     private encryptSecret(plaintext: string): Envelope {
         const key = this.resolveKey(true);
         if (!key) throw new Error("ключ шифрування недоступний");
@@ -530,6 +548,12 @@ class SettingsStoreImpl implements SettingsStore {
     private async assertKeyFits(conn: Db): Promise<void> {
         const rows = await conn.query<{ key: string; value: unknown }>("SELECT key, value FROM settings");
         const stored: { key: string; envelope: Envelope }[] = [];
+        const hooks = await conn.query<{secret: string}>("SELECT secret FROM webhooks WHERE secret LIKE 'enc1:%'");
+        for (const hook of hooks) {
+            const envelope = asEnvelope(JSON.parse(hook.secret.slice(5)));
+            if (!envelope) throw conflict("Пошкоджений ключ webhook");
+            stored.push({key: "webhook", envelope});
+        }
         for (const row of rows) {
             const field = FIELD_BY_KEY.get(row.key);
             const envelope = field?.type === "secret" ? asEnvelope(row.value) : null;
@@ -542,7 +566,7 @@ class SettingsStoreImpl implements SettingsStore {
             throw conflict(`Файл ${KEY_FILE} пошкоджено, тому секрет не записано. Відновіть ключ або задайте SETTINGS_ENCRYPTION_KEY.`);
         }
         if (stored.length === 0) return;
-        const names = stored.map((s) => s.key).join(", ");
+        const names = [...new Set(stored.map((s) => s.key))].join(", ");
         if (!key) {
             throw conflict(
                 `Ключ шифрування відсутній (${KEY_FILE}), а збережені секрети (${names}) зашифровані ним. Новий ключ не створено: відновіть ${KEY_FILE} або задайте SETTINGS_ENCRYPTION_KEY.`,
