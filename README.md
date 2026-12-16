@@ -40,3 +40,7 @@ GitHub Actions runs the build, unit tests, browser checks, secret scan and Docke
 A version tag such as `v1.0.0` runs CI before publishing a GitHub Release. The Windows ZIP and Linux tarball contain source files and require Node.js. Load the Linux container image with `docker load -i WikiRazom-Docker.tar.gz`. The release workflow's manual run checks the packages without publishing them.
 
 The [load test guide](server/scripts/loadtest/README.md) explains how to measure performance on disposable data. The 500-user target is still under evaluation.
+
+## License
+
+WikiRazom is licensed under [GNU AGPL version 3 only](LICENSE). Third-party software and fonts retain their own licenses. If you deploy a modified version, update the source link in Help to point to the corresponding source for your deployment.

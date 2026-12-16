@@ -124,6 +124,11 @@ export function HelpPage() {
                     ))}
                 </Accordion>
             </section>
+            <p>
+                <a href="https://github.com/artempopov199812345-cpu/WikiRazom" target="_blank" rel="noopener noreferrer">
+                    WikiRazom · AGPL-3.0 · GitHub
+                </a>
+            </p>
         </AppPage>
     );
 }
