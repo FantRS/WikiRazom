@@ -77,6 +77,14 @@ for (const theme of THEMES) {
     const tokens = tokensFor(theme.selector);
     const page = resolve("app-bg", tokens);
     const surfaces = SURFACES.map((name) => ({ name, color: over(resolve(`app-${name}`, tokens), page) }));
+    const hover = resolve("app-hover", tokens);
+    const hoverRatios = surfaces.map(({ color }) => {
+        const bg = over(hover, color);
+        return contrast(over(resolve("app-text-faint", tokens), bg), bg);
+    });
+    const minHover = Math.min(...hoverRatios);
+    if (minHover < 4.5) failed = true;
+    console.log(`${theme.name} faint hover minimum ${minHover.toFixed(2)} / 4.5`);
     const ratio = {};
 
     console.log(`\n${theme.name} theme`);

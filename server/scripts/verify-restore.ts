@@ -24,7 +24,7 @@ export async function verifyRestore(archive:string, check?: (client: pg.Client) 
         writeFileSync(pw,password,{mode:0o600});
         execFileSync(findPgBin("initdb"),["-D",data,"-E","UTF8","-A","scram-sha-256","-U","verify","--pwfile",pw],{stdio:"ignore"});
         rmSync(pw);
-        ctl("-o","-h 127.0.0.1 -p "+port,"-l",join(dir,"pg.log"),"start");
+        ctl("-o","-h 127.0.0.1 -p "+port+" -c unix_socket_directories=","-l",join(dir,"pg.log"),"start");
         started=true;
         process.env.PGPASSWORD=password;
         const url="postgresql://verify@127.0.0.1:"+port+"/postgres";

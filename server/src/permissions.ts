@@ -83,6 +83,7 @@ export async function aclVersion(db: Db): Promise<number> {
 const scheduledChecks = new WeakMap<Db, Promise<AccessCache>>();
 export async function accessCache(db: Db): Promise<AccessCache | undefined> {
     if (db.inTx) return undefined;
+    if (!db.pooled) return readAccessVersions(db);
     const pending = scheduledChecks.get(db);
     if (pending) return pending;
     const check = new Promise<AccessCache>((resolve, reject) => {

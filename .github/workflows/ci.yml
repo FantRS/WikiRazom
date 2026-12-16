@@ -26,6 +26,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: node server/scripts/check-guides.mjs
+      - run: node web/scripts/contrast.mjs
       - name: Знайти утиліти резервного копіювання PostgreSQL
         run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
       - run: node --test server/scripts/git-*.test.mjs

@@ -6,6 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verifyPassword } from "../src/auth.js";
 import type { Services } from "../src/contract.js";
+import { createSettingsStore, settingsFor } from "../src/settings/store.js";
+import { randomBytes } from "node:crypto";
 import { type Db, newId, openDb } from "../src/db.js";
 import { createServices } from "../src/services.js";
 import type { Actor } from "../src/types.js";
@@ -22,6 +24,7 @@ beforeAll(async () => {
     savedAllowPrivate = process.env.WEBHOOK_ALLOW_PRIVATE;
     process.env.WEBHOOK_ALLOW_PRIVATE = "1";
     db = await openDb({ pgliteDir: "memory" });
+    await createSettingsStore(db, { env: { ...process.env, SETTINGS_ENCRYPTION_KEY: randomBytes(32).toString("base64") } });
     svc = createServices(db);
     const id = newId();
     await db.query("INSERT INTO users (id, email, name, password_hash, is_admin) VALUES ($1, $2, $3, 'x', TRUE)", [id, "admin@lost.local", "Адмін"]);
@@ -84,7 +87,8 @@ describe("concurrent admin updates keep both changes", () => {
         ]);
         const stored = await db.one<{ secret: string; active: boolean }>("SELECT secret, active FROM webhooks WHERE id = $1", [hook.id]);
         expect(rotated.secret).toBeTruthy();
-        expect(stored?.secret).toBe(rotated.secret);
+        expect(stored?.secret).toMatch(/^enc1:/);
+        expect(settingsFor(db).openWebhook(hook.id, stored!.secret)).toBe(rotated.secret);
         expect(stored?.active).toBe(false);
     });
 

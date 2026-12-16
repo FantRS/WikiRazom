@@ -95,7 +95,7 @@ export function freePort(): Promise<number> {
  * administrator privileges, which the postgres binary requires. Run the harness from a non-elevated shell.
  * Superuser "wrz" / password "wrz", as in the concurrency test.
  */
-export async function startEmbeddedPostgres(dataDir: string, scratchDir: string, init: boolean): Promise<PgInstance> {
+export async function startEmbeddedPostgres(dataDir: string, scratchDir: string, init: boolean, statistics = true): Promise<PgInstance> {
     const port = await freePort();
     if (init) {
         const pwFile = join(scratchDir, "pg-pw.txt");
@@ -105,7 +105,7 @@ export async function startEmbeddedPostgres(dataDir: string, scratchDir: string,
     }
     execFileSync(
         pgBinary("pg_ctl"),
-        ["-D", dataDir, "-o", `-h 127.0.0.1 -p ${port} -c shared_preload_libraries=pg_stat_statements`, "-l", join(scratchDir, "postgres-log.txt"), "-w", "start"],
+        ["-D", dataDir, "-o", `-h 127.0.0.1 -p ${port} -c unix_socket_directories=${statistics ? " -c shared_preload_libraries=pg_stat_statements" : ""}`, "-l", join(scratchDir, "postgres-log.txt"), "-w", "start"],
         { stdio: "ignore" },
     );
     return {

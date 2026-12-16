@@ -13,6 +13,7 @@ export interface Db {
     close(): Promise<void>;
     /** True on a transaction handle. Shared caches (permissions.ts) are bypassed there: uncommitted writes must not leak. */
     readonly inTx?: boolean;
+    readonly pooled?: boolean;
 }
 
 const schemaPath = fileURLToPath(new URL("./schema.sql", import.meta.url));
@@ -223,6 +224,7 @@ async function openPostgres(url: string): Promise<Db> {
         inTx,
     });
     return {
+        pooled: true,
         ...wrap({
             async query(s, p) {
                 const record = timing;

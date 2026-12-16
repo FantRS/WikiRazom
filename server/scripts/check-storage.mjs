@@ -10,7 +10,7 @@ import { verifyRestore } from "./verify-restore.ts";
 
 const temp=mkdtempSync(join(tmpdir(),"wrz-migrate-"));
 if(process.env.PG_BIN)process.env.WIKI_LOAD_PG_BIN=process.env.PG_BIN;
-const cluster=await startEmbeddedPostgres(join(temp,"pg"),temp,true);
+const cluster=await startEmbeddedPostgres(join(temp,"pg"),temp,true,false);
 const url="postgresql://wrz@127.0.0.1:"+cluster.port+"/postgres";
 process.env.PGPASSWORD="wrz";
 let db;

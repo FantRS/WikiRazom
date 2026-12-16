@@ -6,7 +6,7 @@ it("Об’єднує читачів до старту SQL, але не післ
     let calls = 0;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const db = { query: async () => {
+    const db = { pooled: true, query: async () => {
         const version = ++calls;
         if (version === 1) await gate;
         return [{ k: "g", v: version, sid: null }];

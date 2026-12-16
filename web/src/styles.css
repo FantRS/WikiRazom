@@ -24,7 +24,7 @@
     /* Three text levels that stay apart on every surface; check with node web/scripts/contrast.mjs. */
     --app-text: #1a1d26;
     --app-text-muted: #555c6b;
-    --app-text-faint: #666d7c;
+    --app-text-faint: #626978;
     --app-hover: rgba(16, 24, 40, 0.045);
     --app-active: rgba(94, 90, 214, 0.09);
     --app-active-text: #423fa8;
@@ -51,7 +51,7 @@
     --app-border-strong: rgba(255, 255, 255, 0.12);
     --app-text: #e4e6eb;
     --app-text-muted: #9aa0ad;
-    --app-text-faint: #868c9b;
+    --app-text-faint: #8a909f;
     --app-hover: rgba(255, 255, 255, 0.045);
     --app-active: rgba(132, 128, 234, 0.14);
     --app-active-text: #c2c0f6;

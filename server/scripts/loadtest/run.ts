@@ -172,6 +172,7 @@ export class DbMeter {
             }
         };
         return {
+            pooled: base.pooled,
             query: <T = any>(sql: string, params?: unknown[]) => timed(() => base.query<T>(sql, params)),
             one: <T = any>(sql: string, params?: unknown[]) => timed(() => base.one<T>(sql, params)),
             tx: <T>(fn: (db: Db) => Promise<T>) => timed(() => base.tx(fn)),
