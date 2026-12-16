@@ -130,6 +130,7 @@ with ExitStack() as stack:
     p.fill("#userLabel","Test")
     p.click("#saveTOTPBtn")
     verified(p)
+    first_session=p
     print("OTP enrollment OK",flush=True)
     weak=begin(True)
     password(weak,old)
@@ -168,4 +169,8 @@ with ExitStack() as stack:
     p.fill("#otp",otp.now())
     p.click("#kc-login")
     verified(p)
+    assert p.request.post(wiki+"/api/auth/logout-all",headers={"Origin":wiki}).status==204
+    for session_page in (first_session,p):
+        assert session_page.request.get(wiki+"/api/auth/me").status==401
+    print("All wiki sessions revoked OK")
     print("Reset, single-use link, old password, wrong OTP, new password + OTP OK")

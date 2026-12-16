@@ -2,7 +2,7 @@ import { registerIdentity } from "./identity.js";
 import { initializeTeam, needsSetup, setupOptions } from "../setup.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createSession, destroySession, hashPassword, markTourSeen, tourSeen, verifyPassword } from "../auth.js";
+import { createSession, destroySession, forgetUser, hashPassword, markTourSeen, tourSeen, verifyPassword } from "../auth.js";
 import type { Db } from "../db.js";
 import type { SettingsStore } from "../settings/index.js";
 import { AppError, forbidden, unauthorized } from "../types.js";
@@ -212,6 +212,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
         const maxAge = settings.get("security.sessionDays") * 24 * 60 * 60;
         reply.setCookie(SESSION_COOKIE, token, { ...sessionCookieAttrs(req, settings), maxAge });
         return { id: user.id, name: user.name, email: user.email, isAdmin: user.is_admin };
+    });
+
+    app.post("/api/auth/logout-all", async (req, reply) => {
+        const actor = actorOf(req);
+        if (actor.type !== "user") throw forbidden("Потрібен обліковий запис людини");
+        await db.query("DELETE FROM sessions WHERE user_id = $1", [actor.id]);
+        forgetUser(db, actor.id);
+        await settings.ready;
+        reply.clearCookie(SESSION_COOKIE, sessionCookieAttrs(req, settings));
+        return reply.code(204).send();
     });
 
     app.post("/api/auth/logout", async (req, reply) => {

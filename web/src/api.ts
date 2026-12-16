@@ -293,6 +293,7 @@ export const api = {
     setupStatus: () => get<{ available: boolean }>("/auth/setup"),
     setup: (email: string, name: string, password: string, options?: {workspaceName:string;spaceName:string;language:"uk"|"en";colorScheme:"auto"|"light"|"dark";density:"compact"|"comfortable";attachmentsEnabled:boolean;commentsEnabled:boolean}) => post<{ spaceKey: string }>("/auth/setup", { email, name, password, options }),
     login: (email: string, password: string) => post<Me>("/auth/login", { email, password }),
+    logoutAll: () => post<void>("/auth/logout-all"),
     logout: () => post<void>("/auth/logout"),
     me: () => get<Me>("/auth/me"),
     /** Ends the first-login tour for the signed-in person. */

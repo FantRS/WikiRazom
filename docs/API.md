@@ -12,6 +12,7 @@ Lists return plain JSON arrays. `204` responses have no body.
 | GET | /api/health | | `{ok:true}` | — |
 | POST | /api/auth/login | `{email,password}` | `{id,name,email,isAdmin}` + cookie | — |
 | POST | /api/auth/logout | | 204 | — |
+| POST | /api/auth/logout-all | | 204 | Усі браузерні сесії поточного користувача вікі |
 | GET | /api/auth/me | | `{id,name,email,isAdmin,tourSeen}` (agents: no `tourSeen`) or 401 | — |
 | POST | /api/auth/tour | `{seen:true}` | 204; 400 for another body; 403 for agents | — |
 | GET | /api/directory | | `{users,agents,groups}` | directory |

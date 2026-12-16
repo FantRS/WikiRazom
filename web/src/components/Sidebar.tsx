@@ -26,7 +26,8 @@ import { api,systemLabel } from "../api";
 import { useFavorites, type FavoriteItem } from "../discovery";
 import { atLeast } from "../levels";
 import { useAsync } from "../hooks";
-import { LoadingLines } from "./Common";
+import { notifyError } from "../notify";
+import { ConfirmModal, LoadingLines } from "./Common";
 import { useAuth, useMe } from "./AuthContext";
 import { useSpaceContext } from "./SpaceContext";
 import { useSidebarCounts } from "./useSidebarCounts";
@@ -300,7 +301,21 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
 function UserMenu() {
     const ui=useText();
     const me = useMe();
-    const { logout } = useAuth();
+    const { logout, setMe } = useAuth();
+    const [confirmAll, setConfirmAll] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const endSessions = async () => {
+        setBusy(true);
+        try {
+            await api.logoutAll();
+            setMe(null);
+            navigate("/login", { replace: true });
+        } catch (error) {
+            notifyError(error, ui("Не вдалося завершити сеанси", "Could not end sessions"));
+        } finally {
+            setBusy(false);
+        }
+    };
     const navigate = useNavigate();
     const { setColorScheme } = useMantineColorScheme();
     const isDark = useComputedColorScheme("light") === "dark";
@@ -322,6 +337,7 @@ function UserMenu() {
     };
 
     return (
+        <>
         <Menu position="top-start" width={248} offset={6}>
             <Menu.Target>
                 <UnstyledButton className="workspace-switch" aria-label={ui("Меню користувача","User menu")} data-tour="user-menu">
@@ -355,7 +371,15 @@ function UserMenu() {
                 <Menu.Divider />
                 <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={handleLogout}>
                     {ui("Вийти","Sign out")}</Menu.Item>
+                <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={() => setConfirmAll(true)}>
+                    {ui("Вийти на всіх пристроях", "Sign out on all devices")}
+                </Menu.Item>
             </Menu.Dropdown>
         </Menu>
+        <ConfirmModal opened={confirmAll} loading={busy} onClose={() => setConfirmAll(false)} onConfirm={endSessions}
+            title={ui("Вийти на всіх пристроях?", "Sign out on all devices?")}
+            message={ui("Усі ваші сеанси вікі завершаться, включно з цим. Сеанси Keycloak і токени агентів залишаться активними.", "This ends all your wiki sessions, including this one. Keycloak sessions and agent tokens stay active.")}
+            confirmLabel={ui("Вийти всюди", "Sign out everywhere")} />
+        </>
     );
 }

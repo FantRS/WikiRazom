@@ -155,6 +155,19 @@ describe("login and sessions", () => {
         expect(res.json()).toEqual({ id: agent.id, name: expect.any(String), type: "agent" });
     });
 
+    it("Завершує всі сеанси лише поточного користувача", async () => {
+        const one = await makeUser("Два сеанси");
+        const two = await login(one.email, "password-123");
+        const who = (cookie: string) => call("GET", "/api/auth/me", { cookie });
+        expect((await who(two.cookie)).statusCode).toBe(200);
+        const agent = await makeAgent("read");
+        expect((await call("POST", "/api/auth/logout-all", { token: agent.token })).statusCode).toBe(403);
+        expect((await call("POST", "/api/auth/logout-all", { cookie: one.cookie })).statusCode).toBe(204);
+        expect((await who(one.cookie)).statusCode).toBe(401);
+        expect((await who(two.cookie)).statusCode).toBe(401);
+        expect((await who(adminCookie)).statusCode).toBe(200);
+    });
+
     it("destroys the session on logout and clears the cookie", async () => {
         const session = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
         const out = await call("POST", "/api/auth/logout", { cookie: session.cookie });
