@@ -9,6 +9,11 @@ on:
         type: choice
         options: ['100', '250', '500']
         default: '100'
+      pool:
+        description: Максимум з’єднань PostgreSQL у тесті
+        type: choice
+        options: ['4', '8', '10', '15', '20', '30', '40']
+        default: '30'
       scanner:
         description: Інтеграційна перевірка ClamAV у Docker
         type: boolean
@@ -74,6 +79,7 @@ jobs:
       - run: npm ci --prefix studio
       - name: Навантаження та SLO
         env:
+          PG_POOL_MAX: ${{ inputs.pool || '30' }}
           WIKI_LOAD_SPLIT: "1"
           WIKI_LOAD_SEED: "12345"
           WIKI_LOAD_WARMUP: ${{ inputs.sustained && '60' || '0' }}
@@ -85,4 +91,17 @@ jobs:
         if: always()
         run: |
           file=$(find server/scripts/loadtest/out -name 'report-*.md' -print -quit)
-          if [ -n "$file" ]; then cat "$file" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -n "$file" ]; then
+            cat "$file" >> "$GITHUB_STEP_SUMMARY"
+            node - "${file%.md}.json" <<'NODE'
+            const report = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+            for (const {db, timeline, pg} of report.steps) {
+              const peak = key => Math.max(0, ...timeline.map(row => key(row) ?? 0));
+              console.log("Load diagnostics", JSON.stringify({
+                pool: db?.poolMax, waitingMax: peak(r => r.pool?.waiting),
+                gcMaxMs: peak(r => r.gcMaxMs), cpuMax: peak(r => r.cpuPct),
+                timings: db?.timings, sql: pg?.statements?.slice(0, 5).map(({calls, meanMs, totalMs}) => ({calls, meanMs, totalMs}))
+              }));
+            }
+            NODE
+          fi
