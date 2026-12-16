@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, platform, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+import { monitorEventLoopDelay, performance, PerformanceObserver } from "node:perf_hooks";
 import pg from "pg";
 import { type Db, openDb, dbPoolStats, observePool } from "../../src/db.js";
 import { startSemantic } from "../../src/semantic.js";
@@ -23,7 +23,7 @@ import { setTextPool } from "../../src/text-ops.js";
 import { markdownPoolFromEnv } from "../../src/workers/markdown-pool.js";
 import { textPoolFromEnv } from "../../src/workers/text-pool.js";
 import { seed as loadSeed } from "./random.js";
-import { fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { runStep, type StepPlan, type StepHooks, type StepOutcome } from "./scenarios.js";
 import {
     type Fixture,
@@ -202,6 +202,9 @@ class Sampler {
     private prevCpu = process.cpuUsage();
     private timer?: NodeJS.Timeout;
     private busy = false;
+    private gc?: PerformanceObserver;
+    private gcTotal = 0;
+    private gcMax = 0;
 
     constructor(
         private readonly sink: Sample[],
@@ -215,12 +218,22 @@ class Sampler {
         this.from = at;
         this.last = at;
         this.prevCpu = process.cpuUsage();
+        if (this.el) {
+            this.gc = new PerformanceObserver(list => {
+                for (const entry of list.getEntries()) {
+                    this.gcTotal += entry.duration;
+                    this.gcMax = Math.max(this.gcMax, entry.duration);
+                }
+            });
+            this.gc.observe({ entryTypes: ["gc"] });
+        }
         this.timer = setInterval(() => void this.tick(), 1000);
     }
 
     async stop(): Promise<void> {
         if (this.timer) clearInterval(this.timer);
         while (this.busy) await new Promise((r) => setTimeout(r, 20));
+        this.gc?.disconnect();
         await this.tick();
     }
 
@@ -234,6 +247,9 @@ class Sampler {
         try {
             const now = Date.now();
             const elapsedS = Math.max(0.001, (now - this.last) / 1000);
+            const gcMs = this.gc ? round1(this.gcTotal) : null;
+            const gcMaxMs = this.gc ? round1(this.gcMax) : null;
+            this.gcTotal = this.gcMax = 0;
             const fresh = this.sink.slice(this.idx).filter((s) => s.kind !== "login");
             this.idx = this.sink.length;
             this.last = now;
@@ -297,6 +313,8 @@ class Sampler {
                 rssMb: rss,
                 elP99Ms: elP99,
                 elMaxMs: elMax,
+                gcMs,
+                gcMaxMs,
                 pgActive,
                 pgIdleInTx: pgIdle,
                 dbInflight,
@@ -479,7 +497,20 @@ async function measureStep(env: Env, label: string, users: number, agents: numbe
 
 // ---- main -----------------------------------------------------------------------------------------------------------
 
+function revision(): string {
+    const sha = process.env.GITHUB_SHA;
+    if (sha && /^[0-9a-f]{40}$/i.test(sha)) return sha;
+    try {
+        const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+        const head = git("rev-parse", "HEAD");
+        return head + (git("status", "--porcelain", "--untracked-files=no") ? "+dirty" : "");
+    } catch {
+        return "unknown";
+    }
+}
+
 async function main(): Promise<number> {
+    const startedAt = new Date().toISOString();
     const args = parseArgs(process.argv.slice(2));
     if (args.help) {
         console.log(USAGE);
@@ -488,7 +519,7 @@ async function main(): Promise<number> {
     const cmd = `npm run loadtest -- ${process.argv.slice(2).join(" ")}`.trim();
     const steps: StepResult[] = [];
     const notes = [
-        `Node ${process.version}, ${process.platform}/${process.arch}, seed ${loadSeed ?? "random"}, git ${process.env.GITHUB_SHA ?? "local"}`,
+        `Node ${process.version}, ${process.platform}/${process.arch}, seed ${loadSeed ?? "random"}, git ${revision()}`,
         split ? "Генератор запущено в окремому процесі." : "Клієнт і сервер працюють в одному процесі Node: CPU і затримки включають роботу клієнта. Для чистих чисел запускайте сервер окремо і використовуйте --external.",
         "Фонові воркери (вебхуки, розсилка дайджесту) не запущені; pool.waiting виміряно раз на секунду, poolWaitLb є оцінкою.",
         "MCP-помилки інструментів позначено статусом 422 (HTTP 200 з isError або JSON-RPC error).",
@@ -552,7 +583,9 @@ async function main(): Promise<number> {
         await admin.end();
         const ext = new pg.Client({ connectionString: dbUrl });
         await ext.connect();
-        console.log("PostgreSQL", (await ext.query("SHOW server_version")).rows[0].server_version);
+        const pgVersion = (await ext.query("SHOW server_version")).rows[0].server_version;
+        notes.push(`PostgreSQL ${pgVersion}`);
+        console.log("PostgreSQL", pgVersion);
         await ext.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
         await ext.end();
 
@@ -623,7 +656,7 @@ async function main(): Promise<number> {
     const saturation = args.stress ? findSaturation(steps) : null;
     const rep: FullReport = {
         meta: {
-            startedAt: new Date().toISOString(),
+            startedAt,
             command: cmd,
             mode,
             target,

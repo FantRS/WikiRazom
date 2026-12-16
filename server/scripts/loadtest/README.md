@@ -17,6 +17,8 @@ npm run loadtest -- --stress                                 # saturation: 50, 1
 
 Reports go to `scripts/loadtest/out/report-<timestamp>.md` and `.json` (the whole `out/` folder is git-ignored).
 
+In local runs, each timeline sample includes the sum and maximum duration of GC events delivered by Node's PerformanceObserver during the interval (gcMs and gcMaxMs, in milliseconds). These cover the main isolate only and may overlap other work. In split mode the load generator runs separately. External runs report null because server GC is unavailable.
+
 ## Modes
 
 | Command | What it does |

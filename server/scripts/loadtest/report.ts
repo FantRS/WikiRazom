@@ -48,6 +48,8 @@ export interface TimelinePoint {
     p95: number | null;
     cpuPct: number | null; // process CPU, percent of one core
     rssMb: number | null;
+    gcMs?: number | null;
+    gcMaxMs?: number | null;
     elP99Ms: number | null;
     elMaxMs: number | null;
     pgActive: number | null;
@@ -298,9 +300,9 @@ export function renderMarkdown(rep: FullReport): string {
             L.push("");
         }
         if (st.timeline.length) {
-            L.push("### Часовий ряд (кожна 5-та секунда)", "", "| с | RPS | p95, мс | CPU % | RSS МБ | EL p99 | EL max | pg active | pg idle-tx | БД у роботі | оцінка черги | пул усього / вільні / чекають |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+            L.push("### Часовий ряд (кожна 5-та секунда)", "", "| с | RPS | p95, мс | CPU % | RSS МБ | EL p99 | EL max | GC сума / макс, мс | pg active | pg idle-tx | БД у роботі | оцінка черги | пул усього / вільні / чекають |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
             st.timeline.filter((_, i) => i % 5 === 0).forEach((t) => {
-                L.push(`| ${t.t} | ${t.rps} | ${fmt(t.p95)} | ${fmt(t.cpuPct)} | ${fmt(t.rssMb)} | ${fmt(t.elP99Ms)} | ${fmt(t.elMaxMs)} | ${fmt(t.pgActive)} | ${fmt(t.pgIdleInTx)} | ${fmt(t.dbInflight)} | ${fmt(t.poolWaitLb)} | ${t.pool ? [t.pool.total,t.pool.idle,t.pool.waiting].join("/") : "—"} |`);
+                L.push(`| ${t.t} | ${t.rps} | ${fmt(t.p95)} | ${fmt(t.cpuPct)} | ${fmt(t.rssMb)} | ${fmt(t.elP99Ms)} | ${fmt(t.elMaxMs)} | ${fmt(t.gcMs)} / ${fmt(t.gcMaxMs)} | ${fmt(t.pgActive)} | ${fmt(t.pgIdleInTx)} | ${fmt(t.dbInflight)} | ${fmt(t.poolWaitLb)} | ${t.pool ? [t.pool.total,t.pool.idle,t.pool.waiting].join("/") : "—"} |`);
             });
             L.push("");
         }
