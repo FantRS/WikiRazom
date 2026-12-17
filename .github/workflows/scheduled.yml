@@ -10,10 +10,10 @@ on:
         options: ['100', '250', '500']
         default: '100'
       architecture:
-        description: Архітектура стандартного безкоштовного Linux-ранера
+        description: Платформа стандартного безкоштовного ранера
         type: choice
-        options: ['arm64', 'x64']
-        default: 'arm64'
+        options: ['x64', 'arm64', 'macos-arm64']
+        default: 'x64'
       pool:
         description: Максимум з’єднань PostgreSQL у тесті
         type: choice
@@ -77,7 +77,7 @@ jobs:
             await scanFile(Buffer.from("WikiRazom scanner test"));
           '
   load:
-    runs-on: ${{ inputs.architecture == 'x64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || inputs.architecture == 'macos-arm64' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +90,8 @@ jobs:
         env:
           PGOPTIONS: ${{ inputs.compact_gin && '-c gin_pending_list_limit=128' || '' }}
           PG_POOL_MAX: ${{ inputs.pool || '30' }}
+          NODE_ENV: production
+          PG_PREPARED_READS: "1"
           WIKI_LOAD_SPLIT: "1"
           WIKI_LOAD_SEED: "12345"
           WIKI_LOAD_WARMUP: ${{ inputs.sustained && '60' || '0' }}

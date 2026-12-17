@@ -239,7 +239,13 @@ def main():
             else:
                 raise RuntimeError("Тестовий сервер не запустився")
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(channel="chrome", headless=True)
+                engine = os.environ.get("WRZ_BROWSER", "chrome")
+                if engine == "webkit":
+                    browser = playwright.webkit.launch(headless=True)
+                elif engine == "chrome":
+                    browser = playwright.chromium.launch(channel="chrome", headless=True)
+                else:
+                    raise ValueError("WRZ_BROWSER має бути chrome або webkit")
                 check_team(browser, url)
                 browser.close()
         finally:

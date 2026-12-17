@@ -1,4 +1,4 @@
-"""Сенсорний Chrome на ізольованій вікі. Знімки лише з тестовими даними."""
+"""Сенсорний Chrome або WebKit (WRZ_BROWSER=webkit) на ізольованій вікі. Знімки лише з тестовими даними."""
 import os, runpy, secrets
 from pathlib import Path
 from playwright.sync_api import expect

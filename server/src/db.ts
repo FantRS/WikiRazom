@@ -216,6 +216,21 @@ async function openPostgres(url: string): Promise<Db> {
     // An idle client that fails (server restart, network) emits here. Without a listener the process would crash.
     pool.on("error", (err) => console.error("[db] помилка неактивного з'єднання:", err.message));
     livePool = pool as unknown as typeof livePool;
+    // Лише для прямих з’єднань із PostgreSQL. Імена прив’язані до SQL,
+    // а значення параметрів передаємо окремо при кожному виконанні.
+    const names = process.env.PG_PREPARED_READS === "1" ? new Map<string, string>() : undefined;
+    function readQuery(text: string, values?: unknown[]) {
+        if (names && values?.length && text.length <= 4096 && text.startsWith("SELECT ") &&
+            !text.includes("ANY(") && !text.includes("FOR UPDATE")) {
+            let name = names.get(text);
+            if (!name && names.size < 128) {
+                name = "wrz_read_" + names.size;
+                names.set(text, name);
+            }
+            if (name) return { name, text, values };
+        }
+        return { text, values };
+    }
     const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<{ rows: any[] }> }, inTx = false): Db => ({
         query: async (s, p) => (await c.query(s, p)).rows,
         one: async (s, p) => (await c.query(s, p)).rows[0],
@@ -228,12 +243,13 @@ async function openPostgres(url: string): Promise<Db> {
         ...wrap({
             async query(s, p) {
                 const record = timing;
-                if (!record) return pool.query(s, p);
+                const query = readQuery(s, p);
+                if (!record) return pool.query(query);
                 const start = performance.now();
                 const client = await pool.connect();
                 const acquired = performance.now();
                 try {
-                    return await client.query(s, p);
+                    return await client.query(query);
                 } finally {
                     client.release();
                     record("query.wait", acquired - start);

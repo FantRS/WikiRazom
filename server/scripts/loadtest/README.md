@@ -5,6 +5,8 @@ Bearer tokens) against the real application code, then writes a report and check
 
 Set `WIKI_LOAD_SPLIT=1` to run the generator in a child process. The parent samples the server while the client reports request timings over IPC. GitHub Actions uses this mode. Leave the variable unset for an in-process comparison.
 
+For the sustained GitHub Actions profile, use `NODE_ENV=production`, `PG_PREPARED_READS=1` and `WIKI_LOAD_SPLIT=1`. The prepared read option reuses up to 128 named parameterized SELECT statements per PostgreSQL pool on direct connections. It is off by default. Leave it off when a connection proxy cannot preserve named statements across transactions. Query results and parameters are never cached by this option.
+
 Use `WIKI_LOAD_WARMUP=60` for a separate minute of mixed traffic before the measured window. Warmup errors and failed virtual users fail the run. Set `WIKI_LOAD_SEED=12345` for repeatable random sequences. Concurrent request ordering, timestamps and IDs can still differ.
 
 Run from `server/`:

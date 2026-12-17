@@ -77,7 +77,7 @@ describe.skipIf(skip)("search on PostgreSQL with 3000 pages", () => {
         const result = await countQueries(search);
         expect(result.value.total).toBe(1000);
         expect(result.value.hits).toHaveLength(20);
-        expect(result.queries).toBeLessThanOrEqual(7);
+        expect(result.queries).toBeLessThanOrEqual(6);
     });
 
     itLong("query count does not depend on the number of matches", async () => {

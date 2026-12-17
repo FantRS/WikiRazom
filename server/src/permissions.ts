@@ -58,6 +58,8 @@ export interface AccessCache {
     /** Per-space versions as read by the latest accessCache call. A tag is read before its data is loaded, so it never
      * claims a newer state than the data has. */
     spaceVersions: Map<string, number>;
+    /** Індекс розташування, без прав користувача. Чинний тільки для відповідної версії дерева. */
+    pageSpaces?: Map<string, { space_id: string; version: number }>;
     spaces: Map<string, { version: number; load: Promise<SpaceAcl> }>;
     principals: Map<string, Promise<Set<string>>>;
 }
@@ -319,6 +321,15 @@ function hasPageDeny(acl: SpaceAcl, p: Principals): boolean {
             : g.principal_type === p.direct.type && g.principal_id === p.direct.id));
 }
 
+// Явна заборона кореня перекриває навіть право автора. Виняток можливий
+// лише за окремим дозволом на сторінку. Відсутність правила не є забороною.
+function deniedEntireSpace(acl: SpaceAcl, spaceId: string, p: Principals): boolean {
+    const root = acl.grants.filter(g => g.resource_type === "space" && g.resource_id === spaceId);
+    return decide(root, p) === "none" && !acl.grants.some(g => g.resource_type === "page" && g.level !== "none" &&
+        (g.principal_type === "group" ? p.groups.has(g.principal_id)
+            : g.principal_type === p.direct.type && g.principal_id === p.direct.id));
+}
+
 // Для пошуку потрібен тільки перелік дозволених id. Не будуємо карту всіх
 // рівнів, коли корінь дає читання і жодна сторінка не може його звузити.
 export async function readablePagesBatch(db: Db, actor: Actor, ids: string[]) {
@@ -329,7 +340,12 @@ export async function readablePagesBatch(db: Db, actor: Actor, ids: string[]) {
         if (!tokenAllowsSpace(actor, id)) continue;
         const acl = await spaceAclOf(db, c, id);
         if (acl.archived) continue;
-        if (rootLevelOf(actor, id, false, acl.grants, p) !== "none" && !hasPageDeny(acl, p)) {
+        const level = rootLevelOf(actor, id, false, acl.grants, p);
+        if (level === "none" && deniedEntireSpace(acl, id, p)) {
+            out.set(id, []);
+            continue;
+        }
+        if (level !== "none" && !hasPageDeny(acl, p)) {
             out.set(id, acl.pages.map(page => page.id));
             continue;
         }
@@ -504,12 +520,24 @@ async function recursiveChain(db: Db, pageId: string): Promise<ChainNode[]> {
 const nodeIndexes = new WeakMap<SpaceAcl, Map<string, PageNode>>();
 async function cachedChain(db: Db, c: AccessCache, pageId: string, spaceHint?: string, titlesNeeded = true): Promise<ChainNode[] | undefined> {
     // The caller usually holds the page row already and passes its space; the page is still re-checked below.
-    const at = spaceHint ? { space_id: spaceHint } : await db.one<{ space_id: string }>("SELECT space_id FROM pages WHERE id = $1 AND deleted_at IS NULL", [pageId]);
+    const known = c.pageSpaces?.get(pageId);
+    const at = spaceHint ? { space_id: spaceHint }
+        : known && c.spaceVersions.get(known.space_id) === known.version ? known
+        : await db.one<{ space_id: string }>("SELECT space_id FROM pages WHERE id = $1 AND deleted_at IS NULL", [pageId]);
     if (!at) return undefined;
+    const version = c.spaceVersions.get(at.space_id);
     const acl = await spaceAclOf(db, c, at.space_id);
     let byId = nodeIndexes.get(acl);
     if (!byId) {
-        byId = new Map(acl.pages.map((p) => [p.id, p] as const));
+        byId = new Map();
+        // Запам’ятовуємо лише розташування, щоб коментарі та вкладення не повторювали SQL.
+        // Перенесення, видалення і відновлення сторінки змінюють версію її простору.
+        const location = version === undefined ? undefined : { space_id: at.space_id, version };
+        const index = c.pageSpaces ??= new Map();
+        for (const page of acl.pages) {
+            byId.set(page.id, page);
+            if (location) index.set(page.id, location);
+        }
         nodeIndexes.set(acl, byId);
     }
     const chain: PageNode[] = [];
@@ -612,6 +640,8 @@ export async function spaceCounts(db: Db, actor: Actor, spaceIds: string[]): Pro
             const level = rootLevelOf(actor, id, false, acl.grants, p);
             if (isAdmin || (level !== "none" && !hasPageDeny(acl, p))) {
                 out.set(id, { level, readable: acl.pages.length });
+            } else if (level === "none" && deniedEntireSpace(acl, id, p)) {
+                out.set(id, { level, readable: 0 });
             } else {
                 // Обмежений доступ і піддерева токена рахуються за тими самими
                 // правилами, що й саме дерево. Версія ACL вже перевірена вище.

@@ -55,6 +55,10 @@ jobs:
       - run: python server/scripts/check-browser.py
       - run: python server/scripts/check-mobile.py
       - run: python server/scripts/check-documents.py
+      - run: python -m playwright install --with-deps webkit
+      - run: python server/scripts/check-mobile.py
+        env:
+          WRZ_BROWSER: webkit
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10

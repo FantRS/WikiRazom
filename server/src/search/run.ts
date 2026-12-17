@@ -342,14 +342,6 @@ interface WideRow {
     [column: string]: unknown;
 }
 
-/** Phase 1 row: the rank of a match, its update time, and the window count of all matches. */
-interface RankRow {
-    id: string;
-    body_rank: number | string;
-    updated_at: Date | string;
-    total: number | string;
-}
-
 interface CandidateRow extends WideRow {
     body_rank: number | string;
     updated_at: Date | string;
@@ -563,37 +555,28 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     const sqlRank =
         `SELECT p.id, ${bodyRank} AS body_rank, p.updated_at, count(*) OVER () AS total ${BASE_FROM}` +
         ` WHERE ${where.join(" AND ")} ORDER BY body_rank DESC, p.updated_at DESC, p.id LIMIT ${CANDIDATE_CAP}`;
-    const ranks = await db.query<RankRow>(sqlRank, params.values);
-    if (ranks.length === 0) return emptyOutcome();
-
-    // Phase 2 reads the wide columns and the per-clause booleans of the top candidates only, with its own placeholders.
-    const p2 = new Params();
-    const idsParam = p2.add(ranks.map((r) => r.id));
     // Для пошуку лише в назві та слів без альтернатив повторно використовуємо
     // вже обчислений збіг. Окрема перевірка оригіналу потрібна для штрафу за розкладку.
     const hasAlternative = parsed.clauses.map(c => c.lexemes.some(l => !PRIMARY_ORIGINS.has(l.origin)));
     const clauseCols: string[] = [];
     parsed.clauses.forEach((c, i) => {
-        clauseCols.push(`(${clauseCond(c, col, f.inTitle, p2)}) AS f${i}`);
-        if (!f.inTitle) clauseCols.push(`(${clauseCond(c, "title_tsv", true, p2)}) AS t${i}`);
+        clauseCols.push(`(${clauseCond(c, col, f.inTitle, params)}) AS f${i}`);
+        if (!f.inTitle) clauseCols.push(`(${clauseCond(c, "title_tsv", true, params)}) AS t${i}`);
         if (hasAlternative[i]) {
             const originals = c.lexemes.filter(l => PRIMARY_ORIGINS.has(l.origin));
-            const primary = orOf(originals.map(l => lexemeCond(l, col, f.inTitle, p2)));
+            const primary = orOf(originals.map(l => lexemeCond(l, col, f.inTitle, params)));
             clauseCols.push(`(${primary}) AS p${i}`);
         }
     });
     const stamp = db.pooled && !db.inTx ? ", p.xmin::text || p.ctid::text AS row_stamp" : "";
-    const sqlWide =
-        "SELECT p.id, p.space_id, s.key AS space_key, p.title, p.icon, p.status, p.review_interval_days, p.verified_at, p.tags" + stamp +
+    // Спочатку обмежуємо вузькі рядки. Дані кандидатів і їхні оцінки читаємо
+    // з одного знімка PostgreSQL без повторного пересилання списку id.
+    const sql = `WITH candidates AS MATERIALIZED (${sqlRank}) ` +
+        "SELECT c.id, c.body_rank, c.updated_at, c.total, p.space_id, s.key AS space_key," +
+        " p.title, p.icon, p.status, p.review_interval_days, p.verified_at, p.tags" + stamp +
         clauseCols.map((c) => `, ${c}`).join("") +
-        ` ${BASE_FROM} WHERE p.id = ANY(${idsParam}::text[])`;
-    const wide = await db.query<WideRow>(sqlWide, p2.values);
-    const wideById = new Map(wide.map((w) => [w.id, w]));
-    const rows: CandidateRow[] = [];
-    for (const r of ranks) {
-        const w = wideById.get(r.id);
-        if (w) rows.push({ ...w, body_rank: r.body_rank, updated_at: r.updated_at, total: r.total });
-    }
+        " FROM candidates c JOIN pages p ON p.id = c.id JOIN spaces s ON s.id = p.space_id";
+    const rows = await db.query<CandidateRow>(sql, params.values);
     if (rows.length === 0) return emptyOutcome();
 
     // Ranking features. Clause i is matched in the body when f{i}, in the title when t{i}, and through original forms

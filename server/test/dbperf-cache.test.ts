@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentFromToken, createAgentToken, createSession, destroySession, hashPassword, userFromSession } from "../src/auth.js";
 import type { Services } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
-import { spaceAccess, accessCache, aclVersion } from "../src/permissions.js";
+import { spaceAccess, accessCache, aclVersion, pageChainLevels } from "../src/permissions.js";
 import { createServices } from "../src/services.js";
 import type { Actor } from "../src/types.js";
 
@@ -251,6 +251,29 @@ describe("session and token caches", () => {
 });
 
 describe("per-space access versions", () => {
+    it("повторне читання не шукає простір у SQL, перенесення та видалення скидають підказку", async () => {
+        const u = await human();
+        const a = await space(), b = await space();
+        const { child } = await tree(a);
+        await grant(a, u, "read");
+        let probes = 0;
+        const counted: Db = { ...db, one(sql, params) {
+            if (sql.startsWith("SELECT space_id FROM pages WHERE id")) probes++;
+            return db.one(sql, params);
+        } };
+        const read = () => pageChainLevels(counted, u, child, undefined, false);
+        expect((await read())?.levels.get(child)).toBe("read");
+        expect((await read())?.levels.get(child)).toBe("read");
+        expect(probes).toBe(1);
+        await db.query("UPDATE pages SET parent_id=NULL, space_id=$2 WHERE id=$1", [child, b]);
+        const moved = await read();
+        expect(moved?.spaceId).toBe(b);
+        expect(moved?.levels.get(child)).toBe("none");
+        expect(probes).toBe(2);
+        await db.query("UPDATE pages SET deleted_at=now() WHERE id=$1", [child]);
+        expect(await read()).toBeUndefined();
+    });
+
     it("a page created in one space keeps the cache of another space: same cache object, same space version", async () => {
         const u = await human();
         const a = await space();

@@ -1,11 +1,11 @@
 /**
  * Response compression and ETags for the HTTP layer, without a dependency: node:zlib transforms and node:crypto.
  *
- * Brotli (quality 4) is preferred, gzip (level 6) is the fallback, both chosen by Accept-Encoding. Responses under 1 KB,
+ * Brotli (quality 3) is preferred, gzip (level 2) is the fallback, both chosen by Accept-Encoding. Responses under 1 KB,
  * already encoded ones, partial (Range) ones, SSE streams and binary types are sent as they are.
  */
 import { createHash } from "node:crypto";
-import { type Readable, Readable as ReadableStream } from "node:stream";
+import type { Readable } from "node:stream";
 import { constants, createBrotliCompress, createGzip, type BrotliCompress, type Gzip } from "node:zlib";
 
 export const COMPRESS_MIN_BYTES = 1024;
@@ -43,9 +43,9 @@ export function negotiateEncoding(header: string | undefined): Encoding | null {
 
 export function createEncoder(encoding: Encoding): BrotliCompress | Gzip {
     if (encoding === "br") {
-        return createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
+        return createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 3 } });
     }
-    return createGzip({ level: 6 });
+    return createGzip({ level: 2 });
 }
 
 /** Weak validator over the identity body. Short, stable and cheap enough for bodies up to ETAG_MAX_BYTES. */
@@ -66,10 +66,10 @@ export function ifNoneMatchHits(header: string | undefined, etag: string): boole
 
 /** Encodes an in-memory body through a zlib transform. The work runs on the libuv threadpool, not the event loop. */
 export function encodeBody(body: string | Buffer, encoding: Encoding): Readable {
-    const source = ReadableStream.from([typeof body === "string" ? Buffer.from(body, "utf8") : body]);
+    // Тіло вже в пам’яті. Передаємо його компресору одним записом.
     const encoder = createEncoder(encoding);
-    source.on("error", (err) => encoder.destroy(err));
-    return source.pipe(encoder);
+    encoder.end(body);
+    return encoder;
 }
 
 /** Wraps a stream payload (static files, attachments) in the same transform. */

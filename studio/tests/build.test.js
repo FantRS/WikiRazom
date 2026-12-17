@@ -5,6 +5,17 @@ const fs = require("fs"), path = require("path"), os = require("os"), cp = requi
 const ROOT = path.join(__dirname, ".."), CLIENT = fs.existsSync(path.join(ROOT, "build.js")) ? ROOT : path.join(ROOT, "client");
 const LIB = [path.join(ROOT, "server", "lib"), path.join(ROOT, "lib")].find(d => fs.existsSync(path.join(d, "mermaid-core.js")));
 
+test("англійський переклад зберігає назви інструментів, команди та гарячі клавіші", () => {
+  const messages = JSON.parse(fs.readFileSync(path.join(CLIENT, "en.json"), "utf8"));
+  const technical = /\b[a-z]+_[a-z_]+\b|[a-z]+=[a-z]+|[a-z]+\.ai\b|@[a-z-]+\/[a-z-]+|\b(?:Ctrl|Alt|Shift)\+[a-zA-Z0-9]+\b/g;
+  for (const [source, translation] of Object.entries(messages)) {
+    assert.ok(translation.trim(), source);
+    for (const literal of source.match(technical) || []) {
+      assert.ok(translation.includes(literal), `Зникло ${literal} у перекладі «${source}»`);
+    }
+  }
+});
+
 // копія клієнта в тимчасовій теці: src, build.js, agent-docs.md і спільний модуль (server/lib/mermaid-core.js)
 const made = []; test.after(() => { for(const d of made) fs.rmSync(d, {recursive:true, force:true}); }); // тимчасові теки не лишаються в /tmp
 function sandbox(){
