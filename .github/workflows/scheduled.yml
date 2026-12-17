@@ -13,16 +13,16 @@ on:
         description: Платформа стандартного безкоштовного ранера
         type: choice
         options: ['x64', 'arm64', 'macos-arm64']
-        default: 'x64'
+        default: 'arm64'
       pool:
         description: Максимум з’єднань PostgreSQL у тесті
         type: choice
         options: ['4', '8', '10', '15', '20', '30', '40']
-        default: '30'
+        default: '15'
       compact_gin:
         description: Перевірити ліміт черги GIN 128 КіБ на тестовому PostgreSQL
         type: boolean
-        default: false
+        default: true
       scanner:
         description: Інтеграційна перевірка ClamAV у Docker
         type: boolean
@@ -86,8 +86,8 @@ jobs:
           node-version: 26
       - run: npm ci
       - run: npm ci --prefix studio
-      - name: Використати PostgreSQL з підтримкою LZ4 на Linux
-        if: runner.os == 'Linux'
+      - name: Використати системну PostgreSQL з LZ4 на Linux x64
+        if: runner.os == 'Linux' && runner.arch == 'X64'
         run: |
           bindir="$(pg_config --bindir)"
           test -x "$bindir/initdb"
@@ -107,6 +107,7 @@ jobs:
           WINDOW: ${{ inputs.sustained && '300' || '40' }}
           USERS: ${{ inputs.users || '100' }}
         run: |
+          node -e "const os = require('node:os'); console.log(os.arch(), os.availableParallelism(), os.cpus()[0]?.model)"
           npm run loadtest -w server -- --users "$USERS" --agents 40 --duration "$WINDOW" --ramp 25
       - name: Показати агрегований звіт
         if: always()

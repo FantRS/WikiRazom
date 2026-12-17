@@ -5,6 +5,10 @@ Bearer tokens) against the real application code, then writes a report and check
 
 Set `WIKI_LOAD_SPLIT=1` to run the generator in a child process. The parent samples the server while the client reports request timings over IPC. GitHub Actions uses this mode. Leave the variable unset for an in-process comparison.
 
+For a 500-user run, use `gh workflow run scheduled.yml -f users=500 -f sustained=true -f scanner=true`. Manual runs default to Linux ARM64 with the locked embedded PostgreSQL build, 15 pooled connections and a 128 KiB GIN pending list. Linux x64 uses the runner's PostgreSQL with LZ4 where available. The standard nightly run stays at 100 users on x64. Every load profile adds 40 agents. The sustained profile keeps the 25 s ramp, 60 s warmup and 300 s measurement window.
+
+Compare results on the same architecture, PostgreSQL version and compression settings. Hosted CPU availability varies. A passing run on one machine does not establish capacity on another. Check the CPU model, request mix, queue depth and latencies before choosing a deployment size.
+
 For the sustained GitHub Actions profile, use `NODE_ENV=production`, `PG_PREPARED_READS=1` and `WIKI_LOAD_SPLIT=1`. The prepared read option reuses up to 128 named parameterized SELECT statements per PostgreSQL pool on direct connections. It is off by default. Leave it off when a connection proxy cannot preserve named statements across transactions. Query results and parameters are never cached by this option.
 
 Use `WIKI_LOAD_TOAST=lz4` to request LZ4 compression for a newly seeded temporary PostgreSQL database, as in Actions. The report records the active TOAST setting. External and existing databases are untouched. Builds without LZ4 keep their default compression.
