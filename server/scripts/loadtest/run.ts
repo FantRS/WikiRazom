@@ -579,14 +579,24 @@ async function main(): Promise<number> {
         const dbUrl = `postgres://wrz:wrz@127.0.0.1:${pgInst.port}/wrz`;
         const admin = new pg.Client({ connectionString: adminUrl });
         await admin.connect();
-        if (!args.noSeed) await admin.query("CREATE DATABASE wrz");
+        if (!args.noSeed) {
+            await admin.query("CREATE DATABASE wrz");
+            // Лише для нової тестової БД. На збірках без LZ4 залишаємо штатне стиснення.
+            if (process.env.WIKI_LOAD_TOAST === "lz4") {
+                const check = await admin.query(
+                    "SELECT 'lz4' = ANY(enumvals) AS supported FROM pg_settings WHERE name = 'default_toast_compression'",
+                );
+                if (check.rows[0]?.supported) await admin.query("ALTER DATABASE wrz SET default_toast_compression = 'lz4'");
+            }
+        }
         await admin.end();
         const ext = new pg.Client({ connectionString: dbUrl });
         await ext.connect();
         const pgVersion = (await ext.query("SHOW server_version")).rows[0].server_version;
+        const compression = (await ext.query("SHOW default_toast_compression")).rows[0].default_toast_compression;
         const ginLimit = (await ext.query("SHOW gin_pending_list_limit")).rows[0].gin_pending_list_limit;
-        notes.push(`PostgreSQL ${pgVersion}, gin_pending_list_limit=${ginLimit}`);
-        console.log("PostgreSQL", pgVersion, "gin_pending_list_limit", ginLimit);
+        notes.push(`PostgreSQL ${pgVersion}, gin_pending_list_limit=${ginLimit}, default_toast_compression=${compression}`);
+        console.log("PostgreSQL", pgVersion, "gin_pending_list_limit", ginLimit, "TOAST", compression);
         await ext.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
         await ext.end();
 

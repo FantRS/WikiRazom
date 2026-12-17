@@ -558,11 +558,15 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     // Для пошуку лише в назві та слів без альтернатив повторно використовуємо
     // вже обчислений збіг. Окрема перевірка оригіналу потрібна для штрафу за розкладку.
     const hasAlternative = parsed.clauses.map(c => c.lexemes.some(l => !PRIMARY_ORIGINS.has(l.origin)));
+    // Для AND та запиту з єдиною умовою кожен кандидат уже пройшов
+    // перевірку. Повторна перевірка читає великі tsvector з TOAST.
+    const allMatched = req.mode !== "any" || parsed.clauses.length === 1;
+    const correctedClause = new Set(corrections.map((c) => c.clauseIndex));
     const clauseCols: string[] = [];
     parsed.clauses.forEach((c, i) => {
-        clauseCols.push(`(${clauseCond(c, col, f.inTitle, params)}) AS f${i}`);
+        if (!allMatched) clauseCols.push(`(${clauseCond(c, col, f.inTitle, params)}) AS f${i}`);
         if (!f.inTitle) clauseCols.push(`(${clauseCond(c, "title_tsv", true, params)}) AS t${i}`);
-        if (hasAlternative[i]) {
+        if (hasAlternative[i] && !correctedClause.has(i)) {
             const originals = c.lexemes.filter(l => PRIMARY_ORIGINS.has(l.origin));
             const primary = orOf(originals.map(l => lexemeCond(l, col, f.inTitle, params)));
             clauseCols.push(`(${primary}) AS p${i}`);
@@ -584,7 +588,6 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     const total = Number(rows[0].total);
     const now = Date.now();
     const C = parsed.clauses.length;
-    const correctedClause = new Set(corrections.map((c) => c.clauseIndex));
     const bestSim = new Map<number, number>();
     for (const c of corrections) bestSim.set(c.clauseIndex, Math.max(bestSim.get(c.clauseIndex) ?? 0, c.sim));
     const rarityOf = (i: number): number => {
@@ -612,7 +615,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         let rarity = 0;
         const tags = tagStems(r.tags);
         for (let i = 0; i < C; i++) {
-            const inBody = r[`f${i}`] === true;
+            const inBody = allMatched || r[`f${i}`] === true;
             const inTitle = f.inTitle ? inBody : r[`t${i}`] === true;
             if (inTitle) nTitle++;
             if (!inBody) continue;
@@ -623,7 +626,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
             if (correctedClause.has(i)) typoPenalty++;
             else if (hasAlternative[i] && r[`p${i}`] !== true) layoutPenalty++;
         }
-        const typoSim = correctedIndices.length === 0 ? 0 : Math.max(0, ...correctedIndices.filter((i) => r[`f${i}`] === true).map((i) => bestSim.get(i) ?? 0));
+        const typoSim = correctedIndices.length === 0 ? 0 : Math.max(0, ...correctedIndices.filter((i) => allMatched || r[`f${i}`] === true).map((i) => bestSim.get(i) ?? 0));
         const titleNorm = normalize(r.title);
         const features: RankFeatures = {
             titleCoverage: C === 0 ? 0 : nTitle / C,

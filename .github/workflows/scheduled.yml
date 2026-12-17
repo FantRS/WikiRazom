@@ -88,6 +88,7 @@ jobs:
       - run: npm ci --prefix studio
       - name: Навантаження та SLO
         env:
+          WIKI_LOAD_TOAST: lz4
           PGOPTIONS: ${{ inputs.compact_gin && '-c gin_pending_list_limit=128' || '' }}
           PG_POOL_MAX: ${{ inputs.pool || '30' }}
           NODE_ENV: production
