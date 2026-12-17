@@ -10,7 +10,7 @@
     "web/src/components/DiagramPickerModal.tsx",
     "web/src/components/CreateDiagramModal.tsx"
   ],
-  "reviewed": "0135b60adfb195afd2ae34a8ca250aa336fda25f",
+  "reviewed": "56bcf0d7b4bfb5b61b3b5231bfa21659d8c3d7f9",
   "links": [
     "agents",
     "sync"
