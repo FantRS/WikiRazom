@@ -584,8 +584,9 @@ async function main(): Promise<number> {
         const ext = new pg.Client({ connectionString: dbUrl });
         await ext.connect();
         const pgVersion = (await ext.query("SHOW server_version")).rows[0].server_version;
-        notes.push(`PostgreSQL ${pgVersion}`);
-        console.log("PostgreSQL", pgVersion);
+        const ginLimit = (await ext.query("SHOW gin_pending_list_limit")).rows[0].gin_pending_list_limit;
+        notes.push(`PostgreSQL ${pgVersion}, gin_pending_list_limit=${ginLimit}`);
+        console.log("PostgreSQL", pgVersion, "gin_pending_list_limit", ginLimit);
         await ext.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
         await ext.end();
 

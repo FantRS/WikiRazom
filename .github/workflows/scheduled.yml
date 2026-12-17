@@ -14,6 +14,10 @@ on:
         type: choice
         options: ['4', '8', '10', '15', '20', '30', '40']
         default: '30'
+      compact_gin:
+        description: Перевірити ліміт черги GIN 128 КіБ на тестовому PostgreSQL
+        type: boolean
+        default: false
       scanner:
         description: Інтеграційна перевірка ClamAV у Docker
         type: boolean
@@ -79,6 +83,7 @@ jobs:
       - run: npm ci --prefix studio
       - name: Навантаження та SLO
         env:
+          PGOPTIONS: ${{ inputs.compact_gin && '-c gin_pending_list_limit=128' || '' }}
           PG_POOL_MAX: ${{ inputs.pool || '30' }}
           WIKI_LOAD_SPLIT: "1"
           WIKI_LOAD_SEED: "12345"
