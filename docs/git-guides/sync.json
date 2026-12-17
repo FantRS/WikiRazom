@@ -1,7 +1,7 @@
 {
   "key": "sync",
   "title": "Як перевірити актуальність інструкції",
-  "reviewed": "5270516cdb0cae670ccaa2512603aed764f4ba18",
+  "reviewed": "57c88886eda46e0625062fdd1b9044d38836f44f",
   "sources": [
     "server/scripts/git-guides.mjs",
     "server/scripts/git-snapshot.mjs",
