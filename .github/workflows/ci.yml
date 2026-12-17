@@ -32,6 +32,7 @@ jobs:
       - run: node --test server/scripts/git-*.test.mjs
       - run: npm run test -w server
       - run: npm test --prefix studio
+      - run: npm run test:json --prefix studio
       - run: npm audit --omit=dev
       - run: npm audit --omit=dev --prefix studio
   browser:

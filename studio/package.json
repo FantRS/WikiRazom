@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test tests/*.test.js",
-    "test:json": "STORE=json node --test tests/*.test.js",
+    "test:json": "node --require ./scripts/test-json.cjs --test tests/*.test.js",
     "token": "node scripts/gen-token.js",
     "export": "node scripts/export.js"
   },
