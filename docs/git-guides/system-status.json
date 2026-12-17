@@ -1,7 +1,7 @@
 {
   "key": "system-status",
   "title": "Як перевірити стан вікі під час уповільнення",
-  "reviewed": "372354098085c6d4806cf15f8b5f57df696ea896",
+  "reviewed": "8895eca6b758beca772b9bfde00a436249255b17",
   "sources": [
     "web/src/pages/AdminPage.tsx",
     "server/src/http.ts",

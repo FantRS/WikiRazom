@@ -1,7 +1,7 @@
 {
   "key": "navigation",
   "title": "Як знайти підсторінку та відкрити її з клавіатури",
-  "reviewed": "57c88886eda46e0625062fdd1b9044d38836f44f",
+  "reviewed": "8895eca6b758beca772b9bfde00a436249255b17",
   "sources": [
     "web/src/components/PageTree.tsx",
     "web/src/components/SpaceContext.tsx",
