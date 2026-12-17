@@ -1096,8 +1096,9 @@ async function pinAudienceForMove(t: Db, spaceId: string, pageId: string, newPar
     return pinned;
 }
 
-const sortPages = (pages: Map<string, PageMeta>): PageMeta[] =>
-    [...pages.values()].sort((x, y) => x.position - y.position || x.title.localeCompare(y.title));
+type TreeRow = Omit<PageMeta, "space_id" | "space_key">;
+const comparePages = (x: TreeRow, y: TreeRow) => x.position - y.position || x.title.localeCompare(y.title);
+const sortPages = (pages: Map<string, PageMeta>): PageMeta[] => [...pages.values()].sort(comparePages);
 
 /** Readable ancestors of a page, root first. Unreadable ancestors are skipped, never revealed. Walks up to the root. */
 function ancestorsOf(view: PageView, row: Pick<PageRow, "id" | "parent_id">): { id: string; title: string }[] {
@@ -1760,10 +1761,22 @@ function spaceServices(db: Db): Part<"listSpaces" | "getSpace" | "createSpace" |
         },
 
         async getTree(a, spaceId) {
-            const view = await spaceFor(scope(db, a), spaceId);
+            const view = await new Access(db, a).levels(spaceId);
+            if (!view) throw notFound("Простір не знайдено");
+            // Для порожнього простору відрізняємо відсутність сторінок від відсутності самого простору.
+            const rows = await db.query<TreeRow>(
+                `SELECT p.id, p.parent_id, p.title, p.icon, p.status, p.position, p.review_interval_days,
+                        p.verified_at, p.updated_at
+                 FROM pages p WHERE p.space_id = $1 AND p.deleted_at IS NULL
+                   AND EXISTS (SELECT 1 FROM spaces WHERE id = $1 AND archived_at IS NULL)`,
+                [spaceId],
+            );
+            if (!rows.length && !(await db.one("SELECT 1 FROM spaces WHERE id = $1 AND archived_at IS NULL", [spaceId]))) {
+                throw notFound("Простір не знайдено");
+            }
             const now = Date.now();
             const nodes: TreeNode[] = [];
-            for (const row of sortPages(view.pages)) {
+            for (const row of rows.sort(comparePages)) {
                 const level = view.levels.get(row.id) ?? "none";
                 if (!atLeast(level, "read")) continue;
                 const parentReadable = row.parent_id !== null && atLeast(view.levels.get(row.parent_id) ?? "none", "read");
@@ -1781,6 +1794,7 @@ function spaceServices(db: Db): Part<"listSpaces" | "getSpace" | "createSpace" |
                     reviewIntervalDays: row.review_interval_days,
                 });
             }
+            if (!nodes.length && !atLeast(view.level, "read")) throw notFound("Простір не знайдено");
             return nodes;
         },
     };

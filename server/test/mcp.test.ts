@@ -1,3 +1,4 @@
+import { flushSearchIndex } from "../src/search/indexer.js";
 import { allowDirectAgentWrites } from "./helpers/agent-policy.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -92,6 +93,22 @@ const toolNames = async (client: Client): Promise<string[]> => (await client.lis
 const readToolNames = MCP_TOOLS.filter((t) => t.level === "read").map((t) => t.name).sort();
 
 // ---- auth --------------------------------------------------------------------
+
+it("паралельні виклики однієї схеми не ділять права чи обробники агентів", async () => {
+    const sp = await space();
+    const pg = await page(sp.id, "Окремий контекст", uid("private"));
+    const allowed = await makeAgent({ maxLevel: "read" });
+    const other = await makeAgent({ maxLevel: "read" });
+    await grantAgent("space", sp.id, allowed.agentId, "read");
+    const [first, second] = await Promise.all([connect(allowed.token), connect(other.token)]);
+    const read = (client: Client) => client.callTool({ name: "read_page", arguments: { pageId: pg.id } });
+    const [ok, denied] = await Promise.all([read(first), read(second)]);
+    expect(ok.isError).toBeFalsy();
+    expect(textOf(ok)).toContain("Окремий контекст");
+    expect(denied.isError).toBe(true);
+    expect(textOf(denied)).not.toContain("Окремий контекст");
+    expect(await toolNames(first)).toEqual(readToolNames);
+});
 
 describe("auth", () => {
     const initialize = {
@@ -208,6 +225,7 @@ describe("tools", () => {
         await grantAgent("space", sp.id, ag.agentId, "read");
         const client = await connect(ag.token);
 
+        await flushSearchIndex();
         const hits = await client.callTool({ name: "search", arguments: { query: marker } });
         expect(hits.isError).toBeFalsy();
         expect(textOf(hits)).toContain(pg.id);
@@ -253,6 +271,7 @@ describe("tools", () => {
         await svc.setGrant(admin, { resourceType: "page", resourceId: secret.id, principalType: "agent", principalId: ag.agentId, level: "none" });
         const client = await connect(ag.token);
 
+        await flushSearchIndex();
         const search = await client.callTool({ name: "search", arguments: { query: marker } });
         expect(textOf(search)).not.toContain(secret.id);
         expect(textOf(search)).toContain("нічого не знайдено");
@@ -322,6 +341,7 @@ describe("tools", () => {
         expect(read.isError).toBe(true);
         expect(textOf(read)).toContain("не знайдено");
 
+        await flushSearchIndex();
         const search = await client.callTool({ name: "search", arguments: { query: "Таємниця другого простору" } });
         expect(textOf(search)).not.toContain(inOther.id);
 

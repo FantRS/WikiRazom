@@ -185,60 +185,87 @@ function commentLine(c: CommentDto): string {
 
 // ---- server ------------------------------------------------------------------
 
+const responseFormat = z.enum(["text", "json"]).optional().describe("Формат відповіді, типово text.");
+const id = z.string().min(1).max(120).describe("Ідентифікатор сторінки або простору.");
+const version = z.number().int().positive().describe("Номер версії зі збереженої історії.");
+const message = z.string().trim().min(1).max(500).describe("Причина запиту або опис зміни для історії.");
+
+const pageEditInput = {
+    pageId: z.string().describe("id сторінки."),
+    baseVersion: z.number().int().min(1).describe("Версія сторінки з read_page або get_outline."),
+    message: z.string().min(1).max(500).describe("Що змінено: для історії версій (для пропозиції - також обґрунтування)."),
+};
+const placementInput = {
+    anchor: z.string().min(1).max(300).optional().describe("id або текст заголовка-якоря. Без нього - у кінець сторінки."),
+    where: z.enum(["before", "after"]).optional().describe("before - перед якорем; after - після якоря з усіма підрозділами (типово)."),
+};
+
+// Спільні лише незмінні схеми. Обробники, права та стан транспорту створюємо на кожен запит.
+const schemas = new Map<string, z.ZodRawShape>();
+const specs = new Map(MCP_TOOLS.map(t => [t.name, t]));
+
 /** Builds the MCP server for one request. `toolKeys` receives the declared input keys of every registered tool. */
-function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, ReadonlySet<string>>): McpServer {
+function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, ReadonlySet<string>>, body: unknown): McpServer {
     const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
     if (actor.type !== "agent" || !actor.token) return server; // only agent tokens get tools
     const me: AgentActor = { type: "agent", id: actor.id, name: actor.name, token: actor.token };
     const { db, services: svc } = ctx;
 
+    // Пакети та tools/list потребують повного набору дозволених інструментів.
+    const call = body as { method?: string; params?: { name?: unknown } } | null;
+    const requested = call?.method === "tools/call" ? call.params?.name : undefined;
+    const target = typeof requested === "string" ? specs.get(requested) : undefined;
+    const only = target && toolAllowed(me, target.name) && rank(me.token.maxLevel) >= rank(target.level)
+        ? target.name : undefined;
+
     /** Registers a tool only if the token allows it by name and by max level (services still check per target). */
     const addTool = <S extends z.ZodRawShape>(
         name: string,
-        opts: { description: string; input: S; annotations: ToolAnnotations },
+        opts: { description: string; input: () => S; annotations: ToolAnnotations },
         run: (args: z.infer<z.ZodObject<S>>) => Promise<string>,
     ): void => {
-        const spec = MCP_TOOLS.find((t) => t.name === name);
+        if (only && only !== name) return;
+        const spec = specs.get(name);
         if (!spec) throw new Error(`MCP tool ${name} missing from MCP_TOOLS`);
         if (!toolAllowed(me, name)) return;
         if (rank(me.token.maxLevel) < rank(spec.level)) return;
         // The SDK's conditional callback type does not resolve for a generic shape, so the shape is widened here.
         // Argument validation is still done by the SDK against the zod shape before the callback runs.
         // Unknown argument keys are refused earlier, at the transport boundary (see refuseMessage), because the SDK strips them.
-        const inputSchema = opts.input as z.ZodRawShape;
+        let inputSchema = schemas.get(name);
+        if (!inputSchema) {
+            inputSchema = opts.input();
+            schemas.set(name, inputSchema);
+        }
         server.registerTool(
             name,
             { description: opts.description, inputSchema, annotations: opts.annotations },
             async (args: Record<string, unknown>) => toResult(() => run(args as z.infer<z.ZodObject<S>>)),
         );
-        toolKeys.set(name, new Set(Object.keys(opts.input)));
+        toolKeys.set(name, new Set(Object.keys(inputSchema)));
     };
 
-    const responseFormat = z.enum(["text", "json"]).optional().describe("Формат відповіді, типово text.");
-    const id = z.string().min(1).max(120).describe("Ідентифікатор сторінки або простору.");
-    const version = z.number().int().positive().describe("Номер версії зі збереженої історії.");
-    const message = z.string().trim().min(1).max(500).describe("Причина запиту або опис зміни для історії.");
     const need = (name: string) => { if (!toolAllowed(me,name)) throw forbidden("Потрібен також інструмент " + name); };
-    addTool("get_links",{description:"Доступні вхідні та вихідні посилання /p/id. Приватні статті відфільтровано.",input:{pageId:id},annotations:READ},
+    addTool("get_links",{description:"Доступні вхідні та вихідні посилання /p/id. Приватні статті відфільтровано.",input: () => ({pageId:id}),annotations:READ},
         async a=>JSON.stringify(await linkedPages(db,me,a.pageId)));
-    addTool("read_revision",{description:"Повертає текст, автора і назву конкретної версії.",input:{pageId:id,version},annotations:READ},
+    addTool("read_revision",{description:"Повертає текст, автора і назву конкретної версії.",input: () => ({pageId:id,version}),annotations:READ},
         async a=>JSON.stringify(await svc.getRevision(me,a.pageId,a.version)));
     addTool("request_space_access",{description:"Запит на доступ за відомим ключем простору. Рішення приймає адміністратор. Не змінює меж токена.",
-        input:{key:keySchema.describe("Ключ простору латиницею."),level:z.enum(["read","comment","propose","edit"]).describe("Потрібний рівень доступу."),reason:message},annotations:CREATE},
+        input: () => ({key:keySchema.describe("Ключ простору латиницею."),level:z.enum(["read","comment","propose","edit"]).describe("Потрібний рівень доступу."),reason:message}),annotations:CREATE},
         async a=>JSON.stringify(await requestSpace(db,me,a.key,a.level,a.reason)));
-    addTool("my_access_requests",{description:"Останні 50 власних запитів агента.",input:{},annotations:READ},
+    addTool("my_access_requests",{description:"Останні 50 власних запитів агента.",input: () => ({}),annotations:READ},
         async ()=>JSON.stringify(await db.query("SELECT id,space_key,requested,status,created_at FROM agent_requests WHERE agent_id=$1 ORDER BY created_at DESC LIMIT 50",[me.id])));
     addTool("create_space",{description:"Створює простір і дає агенту edit. Лише токен з явно вказаним create_space без обмежень просторами чи сторінками.",
-        input:{key:keySchema.describe("Ключ простору латиницею."),name:z.string().trim().min(1).max(100).describe("Назва нового простору.")},annotations:CREATE},
+        input: () => ({key:keySchema.describe("Ключ простору латиницею."),name:z.string().trim().min(1).max(100).describe("Назва нового простору.")}),annotations:CREATE},
         async a=>JSON.stringify(await createAgentSpace(db,me,a.key,a.name)));
-    addTool("list_studio_diagrams",{description:"Схеми простору з посиланнями для Markdown.",input:{spaceId:id},annotations:READ},
+    addTool("list_studio_diagrams",{description:"Схеми простору з посиланнями для Markdown.",input: () => ({spaceId:id}),annotations:READ},
         async a=>JSON.stringify(await listStudio(ctx,ctx.studio,me,a.spaceId)));
     addTool("create_studio_diagram",{description:"Створити схему Studio із назви й необов’язкового Mermaid або DSL. Додайте отриманий url у статтю.",
-        input:{spaceId:id,name:z.string().trim().min(1).max(120).describe("Назва схеми."),text:z.string().max(200000).optional().describe("Mermaid або DSL Studio."),desc:z.string().max(2000).optional().describe("Опис схеми.")},annotations:CREATE},
+        input: () => ({spaceId:id,name:z.string().trim().min(1).max(120).describe("Назва схеми."),text:z.string().max(200000).optional().describe("Mermaid або DSL Studio."),desc:z.string().max(2000).optional().describe("Опис схеми.")}),annotations:CREATE},
         async a=>JSON.stringify(await createStudioDiagram(ctx,ctx.studio,me,a.spaceId,a)));
     addTool("upload_image",{description:"Додає вкладення PNG/JPEG/WebP/GIF і повертає Markdown для вставки. До 600000 байтів. Потрібен update_page.",
-        input:{pageId:id,fileName:z.string().min(1).max(200).describe("Назва з розширенням."),mimeType:z.enum(["image/png","image/jpeg","image/webp","image/gif"]).describe("Тип зображення."),
-            base64:z.string().min(4).max(800000).describe("Байти зображення у стандартному base64.")},annotations:CREATE},
+        input: () => ({pageId:id,fileName:z.string().min(1).max(200).describe("Назва з розширенням."),mimeType:z.enum(["image/png","image/jpeg","image/webp","image/gif"]).describe("Тип зображення."),
+            base64:z.string().min(4).max(800000).describe("Байти зображення у стандартному base64.")}),annotations:CREATE},
         async a=>{
             need("update_page");
             const settings=settingsFor(db);
@@ -250,7 +277,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
             return JSON.stringify({file,markdown:"![Зображення]("+file.url+")"});
         });
     addTool("restore_page",{description:"Повернути назву й текст з version як нову ревізію. Потрібні актуальна baseVersion та update_page.",
-        input:{pageId:id,version,baseVersion:version,message},annotations:DIRECT_WRITE},
+        input: () => ({pageId:id,version,baseVersion:version,message}),annotations:DIRECT_WRITE},
         async a=>{
             need("update_page");
             const r=await svc.getRevision(me,a.pageId,a.version);
@@ -258,7 +285,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
             return JSON.stringify({pageId:saved.id,version:saved.version,restored:a.version});
         });
     addTool("merge_page",{description:"Нова редакція тексту від baseVersion. Автоматично зливає незалежні правки. Конфлікт не записує. Потрібен update_page.",
-        input:{pageId:id,baseVersion:version,contentMd:z.string().max(1000000).describe("Повний Markdown вашої редакції від baseVersion."),message},annotations:DIRECT_WRITE},
+        input: () => ({pageId:id,baseVersion:version,contentMd:z.string().max(1000000).describe("Повний Markdown вашої редакції від baseVersion."),message}),annotations:DIRECT_WRITE},
         async a=>{
             need("update_page");
             const base=await svc.getRevision(me,a.pageId,a.baseVersion);
@@ -281,7 +308,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
 
     addTool(
         "whoami",
-        { description: "Хто я (агент), який у мене токен: простори, сторінки, максимальний рівень, дозволені інструменти, строк дії, видимі простори з рівнями.", input: {}, annotations: READ },
+        { description: "Хто я (агент), який у мене токен: простори, сторінки, максимальний рівень, дозволені інструменти, строк дії, видимі простори з рівнями.", input: () => ({}), annotations: READ },
         async () => {
             const row = await db.one<{ expires_at: string | Date | null }>("SELECT expires_at FROM agent_tokens WHERE id = $1", [me.token.id]);
             const spaces = await svc.listSpaces(me);
@@ -303,7 +330,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
 
     addTool(
         "list_spaces",
-        { description: "Список просторів (wiki-розділів), які видно цьому агенту, з його рівнем у кожному.", input: {}, annotations: READ },
+        { description: "Список просторів (wiki-розділів), які видно цьому агенту, з його рівнем у кожному.", input: () => ({}), annotations: READ },
         async () => {
             const spaces = await svc.listSpaces(me);
             if (!spaces.length) return "Доступних просторів немає.";
@@ -315,11 +342,11 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "get_page_tree",
         {
             description: "Дерево сторінок простору у вигляді відступів: назва (id, рівень, draft/stale). Вкажіть spaceId або spaceKey.",
-            input: {
+            input: () => ({
                 format: responseFormat,
                 spaceId: z.string().optional().describe("id простору (UUID). Можна замість spaceKey."),
                 spaceKey: z.string().optional().describe("Короткий ключ простору, наприклад ENG. Використовується, якщо spaceId не задано."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -338,7 +365,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description:
                 "Повнотекстовий пошук по сторінках, до яких є доступ. Синтаксис запиту: слова (словоформи, розкладка клавіатури і транслітерація враховуються, є виправлення помилок); \"точна фраза\"; -слово або -\"фраза\" виключає; слова з цифрами, e-mail і номери (CTR-9921, v3.14.2) шукаються дослівно; слова через OR або \"або\" взаємозамінні. Фільтри: space:КЛЮЧ, tag:мітка, author:ім'я, in:title (лише заголовок), updated:>РРРР-ММ-ДД (від дати), updated:<РРРР-ММ-ДД (до дати), is:stale (прострочена перевірка), is:draft (чернетка). Повертає результати з назвою, pageId, простором, датою оновлення, фрагментом і, якщо слово написано з помилкою, пропозицію «можливо, ви мали на увазі».",
-            input: {
+            input: () => ({
                 query: z
                     .string()
                     .min(1)
@@ -350,7 +377,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                     .enum(["all", "any"])
                     .optional()
                     .describe("all (типово): усі слова мають збігатися. any: для запитань природною мовою, достатньо частини слів; результати ранжуються за кількістю збігів."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -372,10 +399,10 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "read_page",
         {
             description: "Прочитати сторінку: заголовок із метаданими (версія, власник, перевірка, шлях, ваш рівень) і вміст у Markdown. Версію з цього виводу передавайте як baseVersion у зміни.",
-            input: {
+            input: () => ({
                 format: responseFormat,
                 pageId: z.string().describe("id сторінки (UUID)."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -389,10 +416,10 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "get_page_history",
         {
             description: "Історія версій сторінки, від нових до старих: номер версії, автор, дата, повідомлення про зміну.",
-            input: {
+            input: () => ({
                 pageId: z.string().describe("id сторінки."),
                 limit: z.number().int().min(1).max(100).optional().describe("Скільки версій показати (1-100, типово 20)."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -407,10 +434,10 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "list_stale_pages",
         {
             description: "Сторінки з простроченою перевіркою (review due), найпростроченіші зверху.",
-            input: {
+            input: () => ({
                 spaceId: z.string().optional().describe("Обмежити одним простором (id)."),
                 limit: z.number().int().min(1).max(200).optional().describe("Максимум сторінок (1-200, типово 50)."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -424,7 +451,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "list_comments",
         {
             description: "Коментарі до сторінки, від старих до нових.",
-            input: { pageId: z.string().describe("id сторінки.") },
+            input: () => ({ pageId: z.string().describe("id сторінки.") }),
             annotations: READ,
         },
         async (args) => {
@@ -438,7 +465,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "list_attachments",
         {
             description: "Вкладення сторінки: назва, тип, розмір і адреса (url) для завантаження через HTTP з тим самим токеном. Вміст файлів тут не повертається.",
-            input: { pageId: z.string().describe("id сторінки.") },
+            input: () => ({ pageId: z.string().describe("id сторінки.") }),
             annotations: READ,
         },
         async (args) => {
@@ -454,12 +481,12 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "list_proposals",
         {
             description: "Пропозиції змін (edit і create), новіші зверху. Показує, чи пропозиція застаріла відносно поточної версії сторінки.",
-            input: {
+            input: () => ({
                 status: z.enum(["open", "accepted", "rejected", "withdrawn"]).optional().describe("Фільтр за статусом."),
                 pageId: z.string().optional().describe("Лише пропозиції до цієї сторінки (id)."),
                 spaceId: z.string().optional().describe("Лише пропозиції в цьому просторі (id)."),
                 mine: z.boolean().optional().describe("true - лише мої (цього агента) пропозиції."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -475,11 +502,11 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "add_comment",
         {
             description: "Додати коментар до сторінки. Не змінює вміст сторінки. З quote коментар прив'язується до цитати з тексту.",
-            input: {
+            input: () => ({
                 pageId: z.string().describe("id сторінки."),
                 body: z.string().min(1).max(5000).describe("Текст коментаря (Markdown дозволено)."),
                 quote: z.string().max(2000).optional().describe("Необов'язкова цитата з тексту сторінки, до якої прив'язати коментар (1-300 символів)."),
-            },
+            }),
             annotations: PROPOSE,
         },
         async (args) => {
@@ -496,13 +523,13 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "propose_edit",
         {
             description: "Запропонувати нову версію існуючої сторінки. Створює відкриту пропозицію, яку переглядає людина з правом edit; сторінка не змінюється напряму. Обов'язково вкажіть baseVersion з read_page і поясніть причину зміни.",
-            input: {
+            input: () => ({
                 pageId: z.string().describe("id сторінки, яку змінюємо."),
                 baseVersion: z.number().int().min(1).describe("Версія сторінки, на якій ґрунтується пропозиція (поле «версія» з read_page)."),
                 contentMd: z.string().describe("Повний новий вміст сторінки у Markdown (не різниця)."),
                 title: z.string().min(1).max(300).optional().describe("Нова назва сторінки, якщо змінюється."),
                 rationale: z.string().min(1).max(2000).describe("Обов'язково: чому ця зміна потрібна і звідки взяті факти."),
-            },
+            }),
             annotations: PROPOSE,
         },
         async (args) => {
@@ -522,13 +549,13 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "propose_new_page",
         {
             description: "Запропонувати нову сторінку в просторі (або під батьківською сторінкою). Створює пропозицію, а не сторінку.",
-            input: {
+            input: () => ({
                 spaceId: z.string().describe("id простору, де має з'явитися сторінка."),
                 parentId: z.string().nullable().optional().describe("id батьківської сторінки; без нього - верхній рівень простору."),
                 title: z.string().min(1).max(300).describe("Назва нової сторінки."),
                 contentMd: z.string().describe("Вміст нової сторінки у Markdown."),
                 rationale: z.string().min(1).max(2000).describe("Обов'язково: навіщо потрібна ця сторінка і звідки взяті факти."),
-            },
+            }),
             annotations: PROPOSE,
         },
         async (args) => {
@@ -550,7 +577,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "update_page",
         {
             description: "Змінити сторінку напряму (без пропозиції): вміст, назву, мітки, інтервал перевірки. Потрібен рівень edit. Обов'язково baseVersion з read_page; при конфлікті версій зміна відхиляється. Віддавайте перевагу propose_edit.",
-            input: {
+            input: () => ({
                 format: responseFormat,
                 pageId: z.string().describe("id сторінки."),
                 baseVersion: z.number().int().min(1).describe("Поточна версія сторінки з read_page."),
@@ -568,7 +595,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                 icon: z.string().max(64).optional().describe("Іконка сторінки: один емодзі, або порожній рядок, щоб прибрати; без поля не змінюється."),
                 cover: z.string().max(32).optional().describe("Обкладинка: ключ iris, dusk, ocean, mint, sunset, rose, graphite, sand, aurora, grid, dots або waves; порожній рядок прибирає."),
                 message: z.string().min(1).max(500).describe("Обов'язково: короткий опис зміни для історії версій."),
-            },
+            }),
             annotations: DIRECT_WRITE,
         },
         async (args) => {
@@ -591,7 +618,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "create_page",
         {
             description: "Створити сторінку напряму в просторі (або під батьківською сторінкою). Потрібен рівень edit. Віддавайте перевагу propose_new_page.",
-            input: {
+            input: () => ({
                 format: responseFormat,
                 spaceId: z.string().describe("id простору."),
                 parentId: z.string().nullable().optional().describe("id батьківської сторінки; без нього - верхній рівень простору."),
@@ -600,7 +627,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                 icon: z.string().max(64).optional().describe("Необов'язково: іконка сторінки, один емодзі."),
                 cover: z.string().max(32).optional().describe("Необов'язково: обкладинка, ключ із переліку (iris, dusk, …, waves)."),
                 message: z.string().max(500).optional().describe("Необов'язково: коментар до першої версії."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -624,7 +651,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "content_guide",
         {
             description: "Посібник з авторства: Markdown, заголовки, таблиці, чек-листи, виноски, графіки (JSON), діаграми Mermaid, формули, посилання на схеми та сторінки, ліміти.",
-            input: {},
+            input: () => ({}),
             annotations: READ,
         },
         async () => CONTENT_GUIDE,
@@ -634,7 +661,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "get_outline",
         {
             description: "Заголовки сторінки з id розділів (для інших інструментів), рівнями і рядками. Заголовки всередині блоків коду не враховуються. Повертає версію для baseVersion.",
-            input: { pageId: z.string().describe("id сторінки.") },
+            input: () => ({ pageId: z.string().describe("id сторінки.") }),
             annotations: READ,
         },
         async (args) => {
@@ -651,10 +678,10 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "read_section",
         {
             description: "Прочитати один розділ: заголовок і його текст до наступного заголовка (підрозділи окремо). Розділ - id з get_outline або точний текст заголовка.",
-            input: {
+            input: () => ({
                 pageId: z.string().describe("id сторінки."),
                 section: z.string().min(1).max(300).describe("id розділу з get_outline або точний текст заголовка."),
-            },
+            }),
             annotations: READ,
         },
         async (args) => {
@@ -668,7 +695,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "validate_content",
         {
             description: "Перевірити Markdown без збереження: незакриті блоки коду, некоректні графіки, діаграми і формули, невідомі виноски, посилання на сторінки, яких не видно або немає, завеликий розмір.",
-            input: { contentMd: z.string().max(1_000_000).describe("Markdown для перевірки.") },
+            input: () => ({ contentMd: z.string().max(1_000_000).describe("Markdown для перевірки.") }),
             annotations: READ,
         },
         async (args) => {
@@ -706,15 +733,6 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         return `Пропозицію створено: id ${proposal.id}, статус ${proposal.status}, база v${baseVersion}. ${summary} Людина з правом edit розгляне її в інтерфейсі.`;
     };
 
-    const pageEditInput = {
-        pageId: z.string().describe("id сторінки."),
-        baseVersion: z.number().int().min(1).describe("Версія сторінки з read_page або get_outline."),
-        message: z.string().min(1).max(500).describe("Що змінено: для історії версій (для пропозиції - також обґрунтування)."),
-    };
-    const placementInput = {
-        anchor: z.string().min(1).max(300).optional().describe("id або текст заголовка-якоря. Без нього - у кінець сторінки."),
-        where: z.enum(["before", "after"]).optional().describe("before - перед якорем; after - після якоря з усіма підрозділами (типово)."),
-    };
     const place = (md: string, args: { anchor?: string; where?: "before" | "after" }, block: string): string =>
         insertBlock(md, args.anchor, args.where ?? "after", splitLines(block));
 
@@ -723,12 +741,12 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description:
                 "Замінити текст розділу: тіло до наступного заголовка. Заголовок лишається, якщо не задано heading; підрозділи не змінюються. Інші розділи не змінюються. Вміст без заголовків (#).",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 section: z.string().min(1).max(300).describe("id розділу з get_outline або точний текст заголовка."),
                 contentMd: z.string().max(200_000).describe("Новий текст розділу у Markdown, без рядка заголовка."),
                 heading: z.string().min(1).max(300).optional().describe("Новий текст заголовка; без поля заголовок не змінюється."),
-            },
+            }),
             annotations: DIRECT_WRITE,
         },
         async (args) =>
@@ -739,13 +757,13 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_section",
         {
             description: "Додати розділ (заголовок і текст) перед або після якоря. Без якоря - у кінець сторінки. Рівень типово як у якоря, інакше 2. Вміст без заголовків.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 heading: z.string().min(1).max(300).describe("Текст нового заголовка."),
                 level: z.number().int().min(1).max(6).optional().describe("Рівень заголовка 1-6."),
                 contentMd: z.string().max(200_000).optional().describe("Текст розділу у Markdown без заголовка; необов'язково."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) =>
@@ -758,10 +776,10 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "delete_section",
         {
             description: "Видалити розділ разом з усіма підрозділами. Інші розділи не змінюються. Розділ - id з get_outline або точний текст заголовка.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 section: z.string().min(1).max(300).describe("id розділу з get_outline або точний текст заголовка."),
-            },
+            }),
             annotations: DIRECT_WRITE,
         },
         async (args) => editPage(args.pageId, args.baseVersion, args.message, (md) => deleteSection(md, args.section).content),
@@ -771,7 +789,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "append_to_page",
         {
             description: "Додати Markdown у кінець сторінки. Нічого не змінює вище.",
-            input: { ...pageEditInput, contentMd: z.string().min(1).max(200_000).describe("Markdown, який додається в кінець.") },
+            input: () => ({ ...pageEditInput, contentMd: z.string().min(1).max(200_000).describe("Markdown, який додається в кінець.") }),
             annotations: CREATE,
         },
         async (args) => editPage(args.pageId, args.baseVersion, args.message, (md) => appendToPage(md, args.contentMd)),
@@ -781,12 +799,12 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "find_replace",
         {
             description: "Замінити фрагмент тексту у всій сторінці (буквально, з урахуванням регістру, всі входження). expectedCount: якщо кількість збігів інша, нічого не змінюється.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 find: z.string().min(1).max(2000).describe("Фрагмент, який шукаємо (буквально)."),
                 replace: z.string().max(20_000).describe("Чим замінити (може бути порожнім)."),
                 expectedCount: z.number().int().min(1).optional().describe("Скільки збігів очікуєте; захист від зайвих замін."),
-            },
+            }),
             annotations: DIRECT_WRITE,
         },
         async (args) => editPage(args.pageId, args.baseVersion, args.message, (md) => findReplace(md, args.find, args.replace, args.expectedCount).content),
@@ -799,7 +817,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description:
                 "Вставити графік (блок ```chart з JSON). labels і кожен values мають однакову довжину; до 12 рядів і 500 точок (підписи × ряди). Тип: bar, line, area, pie, donut, scatter, bubble, radar, composite, funnel, heatmap, sparkline. Приклади для кожного типу - у content_guide.",
-            input: { ...pageEditInput, ...placementInput, ...chartFields },
+            input: () => ({ ...pageEditInput, ...placementInput, ...chartFields }),
             annotations: CREATE,
         },
         async (args) => {
@@ -819,7 +837,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         {
             description:
                 "Вставити ключові показники (блок ```kpi з JSON): від 1 до 4 показників з великим числом (value), одиницею (unit), зміною (delta) і напрямком (trend: up, down або flat), goodWhen (який напрямок добрий: up або down) і приміткою (caption).",
-            input: { ...pageEditInput, ...placementInput, ...kpiFields },
+            input: () => ({ ...pageEditInput, ...placementInput, ...kpiFields }),
             annotations: CREATE,
         },
         async (args) => {
@@ -838,11 +856,11 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_diagram",
         {
             description: "Вставити діаграму Mermaid (блок ```mermaid). Перший рядок джерела - тип: flowchart, sequenceDiagram, gantt, mindmap, timeline, erDiagram тощо. До 20 КБ.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 source: z.string().min(1).max(MERMAID_MAX_BYTES).describe("Джерело Mermaid, без огорожі ```."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -855,11 +873,11 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_formula",
         {
             description: "Вставити формулу (блок ```math з TeX без знаків $). Дужки {} мають бути збалансовані.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 tex: z.string().min(1).max(10_000).describe("Формула TeX, наприклад \\frac{a}{b}."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -872,13 +890,13 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_callout",
         {
             description: "Вставити виноску: NOTE, TIP, IMPORTANT, WARNING або CAUTION. Текст може містити Markdown; заголовок виводиться жирним першим рядком.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 type: z.enum(CALLOUT_KINDS).describe("Тип виноски: note, tip, important, warning, caution."),
                 title: z.string().min(1).max(200).optional().describe("Необов'язковий заголовок виноски."),
                 body: z.string().min(1).max(20_000).describe("Текст виноски у Markdown."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -891,13 +909,13 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_table",
         {
             description: "Вставити таблицю (GFM). Кожен рядок має стільки клітинок, скільки заголовків. Символ | в клітинках екранується автоматично.",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 headers: z.array(z.string().max(500)).min(1).max(30).describe("Заголовки колонок."),
                 rows: z.array(z.array(z.string().max(500)).max(30)).max(500).describe("Рядки таблиці; кожен рядок - масив клітинок."),
                 align: z.array(z.enum(["left", "center", "right"])).max(30).optional().describe("Вирівнювання колонок."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -910,7 +928,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
         "insert_checklist",
         {
             description: "Вставити чек-лист: пункти з прапорцем checked (типово не виконано).",
-            input: {
+            input: () => ({
                 ...pageEditInput,
                 ...placementInput,
                 items: z
@@ -923,7 +941,7 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
                     .min(1)
                     .max(200)
                     .describe("Пункти чек-листа."),
-            },
+            }),
             annotations: CREATE,
         },
         async (args) => {
@@ -954,7 +972,7 @@ export async function registerMcp(app: FastifyInstance, ctx: McpContext): Promis
 
         reply.hijack();
         const toolKeys = new Map<string, ReadonlySet<string>>();
-        const server = buildServer(ctx, actor, toolKeys);
+        const server = buildServer(ctx, actor, toolKeys, req.body);
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         reply.raw.on("close", () => {
             void server.close();

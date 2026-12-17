@@ -178,6 +178,13 @@ describe("query counts stay constant as the data grows", () => {
     });
 });
 
+it("порожнє дерево видиме лише за наявності простору й доступу", async () => {
+    const sp = await svc.createSpace(admin, { key: uid("EMPTY"), name: "Порожній" });
+    expect(await svc.getTree(admin, sp.id)).toEqual([]);
+    await expect(svc.getTree(reader, sp.id)).rejects.toThrow("Простір не знайдено");
+    await expect(svc.getTree(admin, newId())).rejects.toThrow("Простір не знайдено");
+});
+
 describe("list payloads", () => {
     it("the proposals list is under 50 KB for 300 proposals with 6 KB bodies, and carries no bodies or diffs", { timeout: 120_000 }, async () => {
         await fixture(0, 300);
