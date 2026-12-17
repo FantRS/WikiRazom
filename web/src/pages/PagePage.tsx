@@ -492,7 +492,7 @@ function PageScreen({ pageId }: { pageId: string }) {
                             </Box>
                             {page && <CommentMarkers article={bodyEl} comments={comments.data} onReveal={revealComment} />}
 
-                            {page && settings.appearance.showChildPages && <ChildPages spaceId={page.spaceId} pageId={page.id} />}
+                            {page && settings.appearance.showChildPages && <ChildPages key={page.id} spaceId={page.spaceId} pageId={page.id} />}
 
                             {page && <PageFooter page={page} />}
 

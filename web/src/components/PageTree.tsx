@@ -15,8 +15,7 @@ import {
     type DragStartEvent,
     type Over,
 } from "@dnd-kit/core";
-import { api, type Level, type TreeNode } from "../api";
-import { useAsync } from "../hooks";
+import type { Level, TreeNode } from "../api";
 import { LoadingLines } from "./Common";
 import { useSpaceContext } from "./SpaceContext";
 import { CreatePageModal } from "./CreatePageModal";
@@ -86,12 +85,8 @@ interface PageTreeProps {
 
 /** Flat tree from GET /api/spaces/:id/tree, rendered as a collapsible hierarchy that pages can be dragged in. */
 export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageTreeProps) {
-    const { space, treeRev, setTreeCache, bumpTree } = useSpaceContext();
-    const tree = useAsync(() => api.getTree(spaceId), [spaceId, treeRev]);
-
-    useEffect(() => {
-        if (tree.data) setTreeCache({ spaceId, nodes: tree.data });
-    }, [tree.data, spaceId, setTreeCache]);
+    const { space, treeCache, treeError, reloadTree, replaceNodes, bumpTree } = useSpaceContext();
+    const data = treeCache?.spaceId === spaceId ? treeCache.nodes : undefined;
 
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set<string>(expandedBySpace.get(spaceId)));
     const [createParentId, setCreateParentId] = useState<string | null | undefined>(undefined);
@@ -109,7 +104,7 @@ export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageT
         expandedBySpace.set(spaceId, expanded);
     }, [spaceId, expanded]);
 
-    const nodes = tree.data ?? NO_NODES;
+    const nodes = data ?? NO_NODES;
     const spaceLevel: Level = space !== null && space.id === spaceId ? space.level : "none";
     const model = useMemo(() => buildTreeModel(nodes, spaceLevel), [nodes, spaceLevel]);
 
@@ -119,7 +114,7 @@ export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageT
     const latest = useRef({ model, expanded });
     latest.current = { model, expanded };
 
-    const { move } = useTreeMove({ latest: nodesRef, replaceNodes: tree.setData, bumpTree });
+    const { move } = useTreeMove({ latest: nodesRef, replaceNodes, bumpTree });
 
     // Open the path to the active page so it is visible in the tree.
     useEffect(() => {
@@ -310,11 +305,12 @@ export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageT
         [model, activePageId, expanded, toggle, onNavigate, tabStopId],
     );
 
-    if (tree.loading && tree.data === undefined) return <LoadingLines rows={5} />;
-    if (tree.error !== undefined && tree.data === undefined) {
+    if (!treeError && !data) return <LoadingLines rows={5} />;
+    if (treeError !== undefined && !data) {
         return (
             <Text size="xs" c="red" px="xs">
                 Не вдалося завантажити дерево сторінок
+                {" "}<button type="button" className="tree-retry" onClick={reloadTree}>Повторити</button>
             </Text>
         );
     }

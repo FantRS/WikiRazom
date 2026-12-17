@@ -397,10 +397,44 @@ span.page-crumb.is-current {
 .child-pages-grid {
     display: grid;
     gap: 10px;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+
+.child-pages-more, .tree-retry {
+    font: inherit;
+    color: var(--app-accent);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.child-pages-more {
+    min-height: 44px;
+    padding-inline: 12px;
+    margin-top: 6px;
+    font-size: 14px;
+}
+
+.child-pages-more:focus-visible, .child-page-card:focus-visible, .tree-retry:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+@keyframes child-page-enter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .child-page-card { animation: child-page-enter 160ms ease-out; }
+    .child-page-card:focus-visible .child-page-chevron { transform: translateX(3px); }
 }
 
 .child-page-card {
+    min-width: 0;
+    scroll-margin-block: 90px;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -432,9 +466,11 @@ span.page-crumb.is-current {
     font-size: 14px;
     font-weight: 600;
     color: var(--app-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .child-page-meta {

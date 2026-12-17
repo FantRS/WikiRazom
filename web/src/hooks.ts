@@ -18,7 +18,7 @@ export interface AsyncState<T> {
  * Older responses are ignored, so fast navigation never shows stale data.
  * Previous data stays visible while a reload is in flight to avoid flicker.
  */
-export function useAsync<T>(load: (() => Promise<T>) | null, deps: unknown[]): AsyncState<T> {
+export function useAsync<T>(load: (() => Promise<T>) | null, deps: unknown[], options?: { clearOnError?: boolean }): AsyncState<T> {
     const [state, setState] = useState<{ data: T | undefined; error: unknown; loading: boolean }>({
         data: undefined,
         error: undefined,
@@ -45,7 +45,7 @@ export function useAsync<T>(load: (() => Promise<T>) | null, deps: unknown[]): A
                 }
             },
             (error: unknown) => {
-                if (id === requestId.current) setState((prev) => ({ data: prev.data, error, loading: false }));
+                if (id === requestId.current) setState((prev) => ({ data: options?.clearOnError ? undefined : prev.data, error, loading: false }));
             },
         );
         // The loader is intentionally re-created per deps change; callers list their own deps.

@@ -59,6 +59,7 @@
     "test/web-markdown-diff-activity.test.ts",
     "test/web-markdown-diff-large.test.ts",
     "test/web-diff-counts.test.ts",
+    "test/web-tree-semantics.test.ts",
     "test/web-tree-tabstops.test.ts",
     "test/web-breadcrumbs-render.test.ts",
     "test/web-comment-locate.test.ts",

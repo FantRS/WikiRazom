@@ -43,7 +43,7 @@ export function SpacePage() {
     const ui=useText();
     const { spaceKey = "" } = useParams();
     const me = useMe();
-    const { setSpace, treeRev, bumpTree } = useSpaceContext();
+    const { setSpace, treeRev, bumpTree, treeCache, treeError, reloadTree } = useSpaceContext();
 
     const spaceState = useAsync(() => api.getSpace(spaceKey), [spaceKey]);
     const space = spaceState.data;
@@ -52,7 +52,11 @@ export function SpacePage() {
         if (space) setSpace(space);
     }, [space, setSpace]);
 
-    const tree = useAsync(space ? () => api.getTree(space.id) : null, [space?.id, treeRev]);
+    const tree = {
+        data: treeCache && treeCache.spaceId === space?.id ? treeCache.nodes : undefined,
+        error: treeError,
+        reload: reloadTree,
+    };
     const recent = useAsync(space ? () => discovery.recentChanges(RECENT_LIMIT, space.id) : null, [space?.id, treeRev]);
     // Who changed each page and when: joined to the tree by id. Without it (an older server) the rows simply have no meta.
     const pagesMeta = useAsync(space ? () => api.getPagesMeta(space.id) : null, [space?.id, treeRev]);
@@ -283,7 +287,7 @@ function blockTitle(text: string): ReactNode {
     return <h2 className="home-block-title">{text}</h2>;
 }
 
-function failed<T>(state: AsyncState<T>): boolean {
+function failed<T>(state: Pick<AsyncState<T>, "data" | "error">): boolean {
     return state.error !== undefined && state.data === undefined;
 }
 

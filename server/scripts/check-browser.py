@@ -52,8 +52,9 @@ def check_team(browser, url):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
         if width == 390:
             page.get_by_role("button", name="Більше інструментів").click()
-            page.wait_for_timeout(450)
-            assert page.locator(".editor-toolbar-scroll").first.evaluate("el => el.scrollLeft > 0")
+            toolbar = page.locator(".editor-toolbar-scroll").first
+            expect(toolbar).not_to_have_js_property("scrollLeft", 0)
+            assert toolbar.evaluate("el => el.scrollLeft > 0")
             page.get_by_label("Назва сторінки", exact=True).press("Enter")
             assert page.evaluate("document.activeElement.isContentEditable")
     page.set_viewport_size({"width": 1400, "height": 880})
@@ -133,6 +134,70 @@ def check_team(browser, url):
     draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
     assert "Ще одна зміна" in draft["markdown"]
     print("OK — чернетка збереглась при виході з редактора до спрацювання таймера")
+    # Перевіряємо справжній DOM та мережу на окремій сторінці без чернетки.
+    parent = post(owner, "pages", {"spaceId": space["id"], "title": "Посібник", "contentMd": "Зміст"}).json()
+    for index in range(13):
+        post(owner, "pages", {"spaceId": space["id"], "parentId": parent["id"],
+                              "title": "Урок " + str(index + 1) + " " + "я" * 75, "contentMd": "Матеріал"})
+    guide = owner.new_page()
+    guide.on("pageerror", lambda exc: errors.append(str(exc)))
+    requests = []
+    tree_url = url + "/api/spaces/" + space["id"] + "/tree"
+    guide.on("request", lambda req: requests.append(req.url) if req.url == tree_url else None)
+    guide.goto(url + "/p/" + parent["id"], wait_until="networkidle")
+    cards = guide.locator(".child-page-card")
+    expect(cards).to_have_count(12)
+    nav = guide.get_by_role("navigation", name="Сторінки простору", exact=True)
+    tree = nav.get_by_role("tree", name="Дерево сторінок", exact=True)
+    expect(tree).to_have_count(1)
+    row = tree.get_by_role("treeitem", name="Посібник", exact=True)
+    expect(row).to_have_attribute("aria-selected", "true")
+    expect(row).to_have_attribute("aria-level", "1")
+    expect(tree.locator('[role=treeitem][tabindex="0"]')).to_have_count(1)
+    row.focus()
+    row.press("ArrowRight")
+    expect(row).to_have_attribute("aria-expanded", "true")
+    expect(tree.get_by_role("group").first).to_be_visible()
+    toggle = row.get_by_role("button", name="Підсторінки «Посібник»", exact=True)
+    expect(toggle).to_have_attribute("tabindex", "-1")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    row.press("ArrowLeft")
+    expect(row).to_have_attribute("aria-expanded", "false")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    row.press("ArrowRight")
+    row.press("ArrowDown")
+    child = tree.locator('[role=treeitem]:focus')
+    expect(child).to_have_attribute("aria-level", "2")
+    expect(child).to_have_attribute("aria-setsize", "13")
+    expect(child).to_have_attribute("aria-posinset", "1")
+    expect(child.get_by_role("link")).to_have_attribute("tabindex", "-1")
+    assert len(requests) == 1, requests
+    guide.emulate_media(reduced_motion="no-preference")
+    assert cards.first.evaluate("el => getComputedStyle(el).animationName") == "child-page-enter"
+    guide.emulate_media(reduced_motion="reduce")
+    guide.set_viewport_size({"width": 320, "height": 740})
+    assert cards.first.evaluate("el => getComputedStyle(el).animationName") == "none"
+    more = guide.locator(".child-pages-more")
+    more.press("Enter")
+    expect(cards).to_have_count(13)
+    expect(cards.last).to_be_focused()
+    expect(more).to_have_count(0)
+    assert guide.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    target = cards.last.get_attribute("href")
+    cards.last.press("Enter")
+    guide.wait_for_url(url + target, wait_until="networkidle")
+    expect(cards).to_have_count(0)
+    assert len(requests) == 1, requests
+    guide.set_viewport_size({"width": 1400, "height": 880})
+    guide.route(tree_url, lambda route: route.fulfill(status=503, json={"message": "Unavailable"}), times=1)
+    guide.goto(url + "/p/" + parent["id"], wait_until="networkidle")
+    expect(cards).to_have_count(0)
+    guide.locator(".tree-retry").click()
+    expect(cards).to_have_count(12)
+    expect(row).to_be_visible()
+    assert len(requests) == 3, requests
+    guide.close()
+    print("OK — клавіатура, фокус, підсторінки, анімація і один запит дерева")
     assert not errors, errors
     print("OK — погодження та публікація версії 3")
 
