@@ -3,6 +3,12 @@ $ErrorActionPreference='Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $dir = Join-Path $env:LOCALAPPDATA 'WikiRazom\project'
 $root = Join-Path $env:LOCALAPPDATA 'WikiRazom\19'
+$isolated = Join-Path $env:LOCALAPPDATA 'WikiRazom\project-pg19'
+$env:WIKI_PROJECT_ISOLATED = '0'
+if (Test-Path -LiteralPath "$isolated\cluster\PG_VERSION") {
+  $root = $isolated
+  $env:WIKI_PROJECT_ISOLATED = '1'
+}
 $bin = "$root\pgsql\bin"
 $env:PUBLIC_URL='http://localhost:3435'
 $profilePath = "$dir\owner.xml"

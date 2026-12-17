@@ -499,12 +499,16 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     // the spaces of its own typo candidates, which are collected before the check.
     // На невеликій вікі дешевше отримати простори напряму. Фільтри й права
     // залишаються в запитах перевірки збігів та остаточного ранжування.
+    let allSpacesChecked = false;
     if (!req.admin && req.spaceId) {
         await readable.collect([req.spaceId]);
+        allSpacesChecked = true;
     } else if (!req.admin && req.readableIdsMany && pages > 0 && pages <= 5000) {
         const spaces = await db.query<{id:string}>("SELECT id FROM spaces WHERE archived_at IS NULL LIMIT 33");
-        if (spaces.length <= 32) await readable.collect(spaces.map(s=>s.id));
-        else await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
+        if (spaces.length <= 32) {
+            await readable.collect(spaces.map(s => s.id));
+            allSpacesChecked = true;
+        } else await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
     } else await collectReadable(db, req, parsed, readable, parsed.clauses.map(clauseOf));
 
     // A word clause is absent when the dictionary has none of its stems, and (non-admins) also when the actor can read
@@ -533,7 +537,9 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     let corrections: Correction[] = [];
     if (cands.length > 0) {
         const conds = cands.map((k) => (params: Params) => lexemeCond(k.lexeme, col, f.inTitle, params));
-        await collectReadable(db, req, parsed, readable, conds);
+        // Права всіх просторів у межах запиту вже відомі. Кожну підказку
+        // однаково перевіряємо за списком доступних сторінок.
+        if (!allSpacesChecked) await collectReadable(db, req, parsed, readable, conds);
         corrections = applyCorrections(parsed, cands, await readableMatches(db, req, parsed, readable, conds));
     }
     if (!req.admin && readable.ids.length === 0) return emptyOutcome();

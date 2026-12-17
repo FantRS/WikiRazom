@@ -71,6 +71,15 @@ describe.skipIf(skip)("search on PostgreSQL with 3000 pages", () => {
         expect(Math.max(...counts), `queries for 2000 hidden matches: ${counts}`).toBeLessThanOrEqual(12);
     });
 
+    itLong("описка не потребує повторного пошуку просторів при повній перевірці прав", async () => {
+        const search = () => corpus.svc.searchDetailed(corpus.reader, "навантаженя", { limit: 20 });
+        await search();
+        const result = await countQueries(search);
+        expect(result.value.total).toBe(1000);
+        expect(result.value.hits).toHaveLength(20);
+        expect(result.queries).toBeLessThanOrEqual(7);
+    });
+
     itLong("query count does not depend on the number of matches", async () => {
         // Only the queries the search call itself issues are counted: indexer and term-flush queries are not.
         // The admin has no access step: a rare word (3 matches) and a common word (3000 matches) cost the same queries.

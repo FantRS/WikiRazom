@@ -52,7 +52,9 @@ with ExitStack() as stack:
     tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
     certificate(tmp)
     cert,key = str(tmp/"cert.pem"), str(tmp/"key.pem")
-    kc = Path(os.environ["LOCALAPPDATA"])/"WikiRazom/19/keycloak/keycloak-26.8.2"
+    kc = Path(os.environ["WIKI_TEST_KEYCLOAK"]) if os.getenv("WIKI_TEST_KEYCLOAK") else (
+        Path(os.environ["LOCALAPPDATA"])/"WikiRazom/19/keycloak/keycloak-26.8.2"
+    )
     shutil.copytree(kc,tmp/"kc",ignore=lambda path, names: ["data","conf"] if Path(path)==kc else [])
     (tmp/"kc/conf").mkdir()
     (tmp/"kc/conf/keycloak.conf").touch()

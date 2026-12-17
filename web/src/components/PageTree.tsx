@@ -17,6 +17,7 @@ import {
 } from "@dnd-kit/core";
 import type { Level, TreeNode } from "../api";
 import { LoadingLines } from "./Common";
+import { useText } from "../settings/SettingsProvider";
 import { useSpaceContext } from "./SpaceContext";
 import { CreatePageModal } from "./CreatePageModal";
 import { TreeContext, TreeDragContext, type TreeContextValue } from "./tree/TreeContext";
@@ -85,6 +86,7 @@ interface PageTreeProps {
 
 /** Flat tree from GET /api/spaces/:id/tree, rendered as a collapsible hierarchy that pages can be dragged in. */
 export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageTreeProps) {
+    const ui = useText();
     const { space, treeCache, treeError, reloadTree, replaceNodes, bumpTree } = useSpaceContext();
     const data = treeCache?.spaceId === spaceId ? treeCache.nodes : undefined;
 
@@ -310,7 +312,7 @@ export function PageTree({ spaceId, activePageId, onNavigate, scrollRef }: PageT
         return (
             <Text size="xs" c="red" px="xs">
                 Не вдалося завантажити дерево сторінок
-                {" "}<button type="button" className="tree-retry" onClick={reloadTree}>Повторити</button>
+                {" "}<button type="button" className="tree-retry" onClick={reloadTree}>{ui("Повторити", "Retry")}</button>
             </Text>
         );
     }
