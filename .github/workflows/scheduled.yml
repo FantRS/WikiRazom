@@ -86,6 +86,14 @@ jobs:
           node-version: 26
       - run: npm ci
       - run: npm ci --prefix studio
+      - name: Використати PostgreSQL з підтримкою LZ4 на Linux
+        if: runner.os == 'Linux'
+        run: |
+          bindir="$(pg_config --bindir)"
+          test -x "$bindir/initdb"
+          test -x "$bindir/pg_ctl"
+          "$bindir/postgres" --version
+          echo "WIKI_LOAD_PG_BIN=$bindir" >> "$GITHUB_ENV"
       - name: Навантаження та SLO
         env:
           WIKI_LOAD_TOAST: lz4
