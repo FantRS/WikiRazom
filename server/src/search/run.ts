@@ -563,16 +563,19 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
     // Phase 2 reads the wide columns and the per-clause booleans of the top candidates only, with its own placeholders.
     const p2 = new Params();
     const idsParam = p2.add(ranks.map((r) => r.id));
-    const bodyConds = parsed.clauses.map((c) => orOf(c.lexemes.map((l) => lexemeCond(l, col, f.inTitle, p2))));
-    const titleConds = parsed.clauses.map((c) => orOf(c.lexemes.map((l) => lexemeCond(l, "title_tsv", true, p2))));
-    const primaryConds = parsed.clauses.map((c) =>
-        orOf(c.lexemes.filter((l) => PRIMARY_ORIGINS.has(l.origin)).map((l) => lexemeCond(l, col, f.inTitle, p2))),
-    );
-    const clauseCols = parsed.clauses.flatMap((_c, i) => [
-        `(${bodyConds[i]}) AS f${i}`,
-        `(${titleConds[i]}) AS t${i}`,
-        `(${primaryConds[i]}) AS p${i}`,
-    ]);
+    // Для пошуку лише в назві та слів без альтернатив повторно використовуємо
+    // вже обчислений збіг. Окрема перевірка оригіналу потрібна для штрафу за розкладку.
+    const hasAlternative = parsed.clauses.map(c => c.lexemes.some(l => !PRIMARY_ORIGINS.has(l.origin)));
+    const clauseCols: string[] = [];
+    parsed.clauses.forEach((c, i) => {
+        clauseCols.push(`(${clauseCond(c, col, f.inTitle, p2)}) AS f${i}`);
+        if (!f.inTitle) clauseCols.push(`(${clauseCond(c, "title_tsv", true, p2)}) AS t${i}`);
+        if (hasAlternative[i]) {
+            const originals = c.lexemes.filter(l => PRIMARY_ORIGINS.has(l.origin));
+            const primary = orOf(originals.map(l => lexemeCond(l, col, f.inTitle, p2)));
+            clauseCols.push(`(${primary}) AS p${i}`);
+        }
+    });
     const stamp = db.pooled && !db.inTx ? ", p.xmin::text || p.ctid::text AS row_stamp" : "";
     const sqlWide =
         "SELECT p.id, p.space_id, s.key AS space_key, p.title, p.icon, p.status, p.review_interval_days, p.verified_at, p.tags" + stamp +
@@ -620,8 +623,8 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
         let rarity = 0;
         const tags = tagStems(r.tags);
         for (let i = 0; i < C; i++) {
-            const inTitle = r[`t${i}`] === true;
             const inBody = r[`f${i}`] === true;
+            const inTitle = f.inTitle ? inBody : r[`t${i}`] === true;
             if (inTitle) nTitle++;
             if (!inBody) continue;
             nBody++;
@@ -629,7 +632,7 @@ export async function runSearch(db: Db, req: SearchRequest): Promise<SearchOutco
             rarity += rarityByClause[i];
             if (parsed.clauses[i].lexemes.some((l) => l.terms.length === 1 && tags.has(l.terms[0]))) tagHits++;
             if (correctedClause.has(i)) typoPenalty++;
-            else if (r[`p${i}`] !== true) layoutPenalty++;
+            else if (hasAlternative[i] && r[`p${i}`] !== true) layoutPenalty++;
         }
         const typoSim = correctedIndices.length === 0 ? 0 : Math.max(0, ...correctedIndices.filter((i) => r[`f${i}`] === true).map((i) => bestSim.get(i) ?? 0));
         const titleNorm = normalize(r.title);

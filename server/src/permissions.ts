@@ -599,7 +599,7 @@ export async function spaceCounts(db: Db, actor: Actor, spaceIds: string[]): Pro
     const cap = actor.type === "agent" && actor.token ? rank(actor.token.maxLevel) : rank("admin");
     // Коли дерево вже завантажене, рахуємо дозволені сторінки без повторного
     // рекурсивного SQL. Версія перевіряється заново. Результати між людьми не ділимо.
-    if (db.pooled && c && !agentPages) {
+    if (db.pooled && c) {
         const missing: string[] = [];
         for (const id of ids) {
             const hit = c.spaces.get(id);
@@ -610,10 +610,15 @@ export async function spaceCounts(db: Db, actor: Actor, spaceIds: string[]): Pro
             const acl = await hit.load;
             if (acl.archived) continue;
             const level = rootLevelOf(actor, id, false, acl.grants, p);
-            if (level !== "none" && !hasPageDeny(acl, p)) {
+            if (isAdmin || (level !== "none" && !hasPageDeny(acl, p))) {
                 out.set(id, { level, readable: acl.pages.length });
             } else {
-                missing.push(id);
+                // Обмежений доступ і піддерева токена рахуються за тими самими
+                // правилами, що й саме дерево. Версія ACL вже перевірена вище.
+                const levels = computeLevels(actor, acl.pages, acl.grants, p, id);
+                let readable = 0;
+                for (const value of levels.values()) if (value !== "none") readable++;
+                out.set(id, { level, readable });
             }
         }
         ids = missing;

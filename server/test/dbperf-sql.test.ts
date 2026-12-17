@@ -151,12 +151,18 @@ describe("spaceCounts (SQL) agrees with spaceAccess (in memory)", () => {
         it(`random scenario ${seed}: every actor sees the same root levels and readable counts`, { timeout: 180_000 }, async () => {
             const sc = await build(seed);
             expect(sc.actors.length).toBeGreaterThan(4);
-            const pooled = { ...db, pooled: true };
+            let recursiveCalls = 0;
+            const pooled: Db = { ...db, pooled: true, query<T>(sql: string, args?: unknown[]) {
+                if (/WITH RECURSIVE/i.test(sql)) recursiveCalls++;
+                return db.query<T>(sql, args);
+            } };
             for (const id of sc.spaceIds) await spaceAccess(pooled, sc.actors[0], id);
             for (const actor of sc.actors) {
                 const visible = await readablePagesBatch(pooled, actor, sc.spaceIds);
                 const counts = await spaceCounts(db, actor, sc.spaceIds);
+                recursiveCalls = 0;
                 expect(await spaceCounts(pooled, actor, sc.spaceIds)).toEqual(counts);
+                expect(recursiveCalls).toBe(0);
                 for (const spaceId of sc.spaceIds) {
                     const expected = await spaceAccess(db, actor, spaceId);
                     expect(new Set(visible.get(spaceId) ?? [])).toEqual(

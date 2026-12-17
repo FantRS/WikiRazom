@@ -2217,15 +2217,23 @@ async function proposalDto(s: Scope, r: ProposalRow): Promise<ProposalDto> {
 }
 
 /** Rows a proposal listing needs: no bodies, no diff. Author names come from a JOIN, not one lookup per row. */
-const PROPOSAL_SUMMARY_SQL = `SELECT pr.id, pr.kind, pr.space_id, pr.page_id, pr.parent_id, pr.base_version, pr.title, pr.rationale,
-        pr.status, pr.author_type, pr.author_id, COALESCE(u.name, ag.name, '—') AS author_name, pr.reviewed_by, pr.reviewed_at,
-        pr.result_page_id, pr.created_at, pg.version AS current_version, tp.title AS target_title,
-        pr.added_lines, pr.removed_lines
-    FROM proposals pr
-    LEFT JOIN pages pg ON pg.id = pr.page_id
-    LEFT JOIN pages tp ON tp.id = COALESCE(pr.page_id, pr.parent_id)
-    LEFT JOIN users u ON pr.author_type = 'user' AND u.id = pr.author_id
-    LEFT JOIN agents ag ON pr.author_type = 'agent' AND ag.id = pr.author_id`;
+// Спочатку обмежуємо набір пропозицій. Дані сторінок і авторів потрібні
+// тільки для цієї порції. Обидва сортування мають збігатися з ключем курсора.
+const PROPOSAL_ORDER = "date_trunc('milliseconds', pr.created_at) DESC, pr.id DESC";
+function proposalSummarySql(where: string, limitParam: string): string {
+    return `SELECT pr.*, COALESCE(u.name, ag.name, '—') AS author_name,
+            CASE WHEN pr.page_id IS NOT NULL THEN tp.version END AS current_version, tp.title AS target_title
+        FROM (
+            SELECT pr.id, pr.kind, pr.space_id, pr.page_id, pr.parent_id, pr.base_version, pr.title, pr.rationale,
+                pr.status, pr.author_type, pr.author_id, pr.reviewed_by, pr.reviewed_at, pr.result_page_id,
+                pr.created_at, pr.added_lines, pr.removed_lines
+            FROM proposals pr ${where} ORDER BY ${PROPOSAL_ORDER} LIMIT ${limitParam}
+        ) pr
+        LEFT JOIN pages tp ON tp.id = COALESCE(pr.page_id, pr.parent_id)
+        LEFT JOIN users u ON pr.author_type = 'user' AND u.id = pr.author_id
+        LEFT JOIN agents ag ON pr.author_type = 'agent' AND ag.id = pr.author_id
+        ORDER BY ${PROPOSAL_ORDER}`;
+}
 
 interface ProposalSummaryRow {
     id: string;
@@ -2299,11 +2307,13 @@ async function visibleProposalRows(
     };
     const out: ProposalSummaryRow[] = [];
     let after = page.after;
+    // За малої видимості наступні порції завжди повні.
+    let batch = Math.min(PROPOSAL_BATCH, page.limit + 16);
     for (;;) {
         const q = build(after);
         const rows = await db.query<ProposalSummaryRow>(
-            `${PROPOSAL_SUMMARY_SQL} ${q.where} ORDER BY date_trunc('milliseconds', pr.created_at) DESC, pr.id DESC LIMIT ${PROPOSAL_BATCH}`,
-            q.params,
+            proposalSummarySql(q.where, `$${q.params.length + 1}`),
+            [...q.params, batch],
         );
         await s.access.prefetchLevels(rows.map((r) => r.space_id));
         for (const r of rows) {
@@ -2312,7 +2322,8 @@ async function visibleProposalRows(
                 if (out.length >= page.limit) return out;
             }
         }
-        if (rows.length < PROPOSAL_BATCH) return out;
+        if (rows.length < batch) return out;
+        batch = PROPOSAL_BATCH;
         const last = rows[rows.length - 1] as ProposalSummaryRow;
         after = [String(toMs(last.created_at)), last.id];
     }

@@ -364,3 +364,18 @@ describe("query counts of the newer endpoints stay constant as the space grows",
         expect(big.myStale.value.length).toBeGreaterThan(0);
     });
 });
+
+it("список проходить приховану першу порцію і не пропускає доступні пропозиції", async () => {
+    const { spaceId, rootId } = await fixture(0, 3);
+    const hidden = await fixture(0, 24, { spaceId });
+    await raw.query("UPDATE proposals SET created_at = now() - interval '1 day' WHERE page_id = $1", [rootId]);
+    await raw.query(
+        "INSERT INTO grants (id, resource_type, resource_id, principal_type, principal_id, level) VALUES ($1, 'page', $2, 'user', $3, 'none')",
+        [newId(), hidden.rootId, reader.id],
+    );
+    const first = await svc.listProposals(reader, { spaceId, status: "open", limit: 2 });
+    expect(first.map(row => row.pageId)).toEqual([rootId, rootId]);
+    expect(first[0].id).not.toBe(first[1].id);
+    expect(await svc.countProposals(reader, { spaceId })).toBe(3);
+    expect(await svc.countProposals(admin, { spaceId })).toBe(27);
+});
