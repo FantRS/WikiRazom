@@ -54,10 +54,11 @@ const BLOCK_OPTIONS = [
     { value: "checkListItem", label: "Чек-лист" },
     { value: "quote", label: "Цитата" },
     { value: "codeBlock", label: "Код" },
+    { value: "toggleListItem", label: "Згортка" },
 ];
 
 /** Block types that the type select may change; blocks of the wiki (chart, kpi, diagram...) keep their own type. */
-const TEXT_TYPES = new Set(["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "codeBlock"]);
+const TEXT_TYPES = new Set(["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "codeBlock", "toggleListItem"]);
 
 const MARKS = [
     { style: "bold", label: "Жирний (Ctrl+B)", Icon: IconBold },
@@ -76,6 +77,7 @@ const INSERTS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
     { kind: "mermaid", label: "Діаграма", icon: <IconPlus size={16} /> },
     { kind: "math", label: "Формула", icon: <IconPlus size={16} /> },
     { kind: "callout", label: "Виноска", icon: <IconPlus size={16} /> },
+    { kind: "collapsible", label: "Згортка", icon: <IconPlus size={16} /> },
     { kind: "divider", label: "Роздільник", icon: <IconPlus size={16} /> },
     { kind: "studio", label: "Схема зі Студії", icon: <IconSchema size={16} /> },
 ];

@@ -1,21 +1,22 @@
 /**
- * Editor Markdown bridge: custom blocks (chart, mermaid, math, callout) -> Markdown -> custom blocks.
+ * Editor Markdown bridge: custom blocks (chart, mermaid, math, callout, collapsible) -> Markdown -> custom blocks.
  *
- * The conversion lives in web/src/editor/markdown-core.ts and runs here through the same serializer that the browser
- * uses for stored content (ServerBlockNoteEditor from @blocknote/server-util). Every element must survive a round trip,
+ * The conversion lives in web/src/editor/markdown-core.ts and markdown.ts and runs here, with the editor's own save
+ * function, through the same serializer that the browser uses for stored content (ServerBlockNoteEditor from
+ * @blocknote/server-util). Every element must survive a round trip,
  * unknown fences and markers must stay as they are, and a malformed chart must stay a code block so no text is lost.
  */
 import { describe, expect, it } from "vitest";
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
 import {
     fromCoreBlocks,
-    prepareForMarkdown,
     renameLeadingTitle,
     restoreLeadingTitle,
     splitLeadingTitle,
     tidyCalloutMarkdown,
     type CoreBlock,
 } from "../../web/src/editor/markdown-core.js";
+import { toMarkdown as editorToMarkdown } from "../../web/src/editor/markdown.js";
 import { CHART_TYPES, parseChartSpec, sampleChartSpec, stringifyChartSpec, type ChartSpec, type ChartType } from "../../web/src/editor/chartSpec.js";
 import { chartProblem, chartSpecSchema } from "../src/content/chart.js";
 import {
@@ -38,12 +39,9 @@ import { normalizeMarkdown } from "../src/markdown.js";
 
 const editor = ServerBlockNoteEditor.create();
 
-type Serialize = Parameters<typeof editor.blocksToMarkdownLossy>[0];
-
 /** The save path of the web editor: custom blocks -> code fences and quotes -> flatten -> Markdown -> alert tidy. */
 async function toMarkdown(blocks: CoreBlock[]): Promise<string> {
-    const markdown = await editor.blocksToMarkdownLossy(prepareForMarkdown(blocks) as unknown as Serialize);
-    return tidyCalloutMarkdown(markdown);
+    return editor._withJSDOM(async () => editorToMarkdown(editor.editor, blocks));
 }
 
 /** The load path of the web editor: Markdown -> parser blocks -> custom blocks. */
@@ -341,6 +339,87 @@ describe("whole document", () => {
 
         expect(reopened.map((block) => block.type)).toEqual(["paragraph", "callout"]);
         expect(plain(reopened[1].content)).toBe("Порада");
+    });
+});
+
+describe("collapsible block", () => {
+    const styled = (value: string, styles: Record<string, boolean>) => [{ type: "text", text: value, styles }];
+    const toggle = (title: unknown, children: CoreBlock[] = []): CoreBlock => ({ type: "toggleListItem", content: title, children });
+
+    it("is written as <details> with the title in <summary> and the body as Markdown", async () => {
+        const markdown = await toMarkdown([
+            { type: "paragraph", content: text("Перед") },
+            toggle(text("Як отримати доступ"), [
+                { type: "paragraph", content: text("Напишіть адміністратору.") },
+                { type: "bulletListItem", content: text("пункт") },
+            ]),
+            { type: "paragraph", content: text("Після") },
+        ]);
+
+        expect(markdown).toBe("Перед\n\n<details>\n<summary>Як отримати доступ</summary>\n\nНапишіть адміністратору.\n\n* пункт\n\n</details>\n\nПісля\n");
+    });
+
+    it("keeps its title, every kind of body block and nested collapsible blocks through a round trip", async () => {
+        const title = [
+            ...text("A & B <x> "),
+            ...styled("жирний", { bold: true }),
+            ...text(" "),
+            ...styled("код", { code: true }),
+            ...text(" "),
+            { type: "link", href: 'https://example.com/?a=1&b="2"', content: styled("лінк", { italic: true }) },
+        ];
+        const blocks: CoreBlock[] = [
+            toggle(title, [
+                { type: "paragraph", content: text("Тіло") },
+                { type: "numberedListItem", content: text("перший") },
+                { type: "callout", props: { type: "warning" }, content: text("Обережно") },
+                { type: "chart", props: { spec: stringifyChartSpec(sampleChartSpec("bar")) } },
+                { type: "codeBlock", props: { language: "html" }, content: "<details>\n</details>" },
+                toggle(text("Вкладена"), [{ type: "heading", props: { level: 3 }, content: text("Підзаголовок") }]),
+            ]),
+            toggle(text("Порожня")),
+        ];
+
+        const reopened = await roundTrip(blocks);
+
+        expect(shape(reopened)).toEqual(shape(blocks));
+        expect(reopened[0].content).toEqual([
+            { type: "text", text: "A & B <x> ", styles: {} },
+            { type: "text", text: "жирний", styles: { bold: true } },
+            { type: "text", text: " ", styles: {} },
+            { type: "text", text: "код", styles: { code: true } },
+            { type: "text", text: " ", styles: {} },
+            { type: "link", href: 'https://example.com/?a=1&b="2"', content: [{ type: "text", text: "лінк", styles: { italic: true } }] },
+        ]);
+    });
+
+    it("reaches a fixed point, and the server's normalization leaves the editor's text as it is", async () => {
+        const first = await toMarkdown([
+            toggle(text("Розділ"), [
+                { type: "callout", props: { type: "note" }, content: text("Рядок 1\nРядок 2") },
+                toggle(styled("Глибше", { bold: true }), [{ type: "paragraph", content: text("текст") }]),
+            ]),
+            { type: "numberedListItem", content: text("один") },
+        ]);
+
+        expect(await toMarkdown(await fromMarkdown(first))).toBe(first);
+        expect(await normalizeMarkdown(first)).toBe(first.trimEnd());
+    });
+
+    it("keeps its body when it sits under a list item, lifting it out like any other non-list child", async () => {
+        const reopened = await roundTrip([{ type: "bulletListItem", content: text("пункт"), children: [toggle(text("Деталі"), [{ type: "paragraph", content: text("сховане") }])] }]);
+
+        expect(shape(reopened)).toEqual(shape([{ type: "bulletListItem", content: text("пункт") }, toggle(text("Деталі"), [{ type: "paragraph", content: text("сховане") }])]));
+    });
+
+    it("normalizes hand-written variants to the canonical form, and leaves the tags inside fenced code alone", async () => {
+        const canonical = "<details>\n<summary>Заголовок</summary>\n\nТіло\n\n</details>";
+        expect(await normalizeMarkdown("<details><summary>Заголовок</summary>\nТіло\n</details>")).toBe(canonical);
+        expect(await normalizeMarkdown('<details open>\n  <summary>Заголовок</summary>\n\nТіло\n\n</details>\n')).toBe(canonical);
+        expect(await normalizeMarkdown(canonical)).toBe(canonical);
+
+        const fenced = "```html\n<details>\n<summary>x</summary>\n</details>\n```";
+        expect(await normalizeMarkdown(fenced)).toBe(fenced);
     });
 });
 

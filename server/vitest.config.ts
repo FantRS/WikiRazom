@@ -1,10 +1,24 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
 
 /**
- * Two projects. Correctness assertions (statuses, query counts, payload sizes, row counts) run in "unit", which is what
- * `npm test` runs. Wall-clock, event-loop and heap budgets live only in test/perf-*.test.ts and run in "perf", one file at
- * a time, so other tests cannot load the machine while a budget is measured. `npm run test:all` runs both, in sequence.
+ * Three projects. Correctness assertions (statuses, query counts, payload sizes, row counts) run in "unit" and
+ * "unit-isolated", which is what `npm test` runs. Wall-clock, event-loop and heap budgets live only in test/perf-*.test.ts
+ * and run in "perf", one file at a time, so other tests cannot load the machine while a budget is measured.
+ * `npm run test:all` runs them all, in sequence.
+ *
+ * "unit" runs its files without isolation: a worker keeps the modules it has loaded (BlockNote, PGlite) for the next
+ * file instead of loading them again, which saves most of the run's time. A file that replaces a module with vi.mock
+ * needs a fresh module registry, or another file may already have loaded the real module; those files are found by
+ * their text and run in "unit-isolated".
  */
+const PERF = "test/perf-*.test.ts";
+const mocksModules = /\bvi\.(?:mock|doMock|unmock)\(/;
+const isolated = readdirSync(new URL("./test", import.meta.url))
+    .filter((name) => name.endsWith(".test.ts") && !name.startsWith("perf-"))
+    .filter((name) => mocksModules.test(readFileSync(new URL(`./test/${name}`, import.meta.url), "utf8")))
+    .map((name) => `test/${name}`);
+
 export default defineConfig({
     test: {
         projects: [
@@ -12,13 +26,21 @@ export default defineConfig({
                 test: {
                     name: "unit",
                     include: ["test/**/*.test.ts"],
-                    exclude: [...configDefaults.exclude, "test/perf-*.test.ts"],
+                    exclude: [...configDefaults.exclude, PERF, ...isolated],
+                    isolate: false,
+                },
+            },
+            {
+                test: {
+                    name: "unit-isolated",
+                    include: isolated,
+                    exclude: [...configDefaults.exclude],
                 },
             },
             {
                 test: {
                     name: "perf",
-                    include: ["test/perf-*.test.ts"],
+                    include: [PERF],
                     exclude: [...configDefaults.exclude],
                     fileParallelism: false,
                     sequence: { concurrent: false },

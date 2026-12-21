@@ -6,9 +6,11 @@
  * was read from. A heading text reference works only while that text is unique on the page; a duplicate text is refused.
  *
  * A heading is an ATX line ("## Title") outside fenced code. Lines inside ``` or ~~~ fences are never headings, so a
- * shell comment such as "# install" in a code block does not split the page. The fence rule matches markdown.ts.
+ * shell comment such as "# install" in a code block does not split the page. The fence rule matches markdown.ts. Nor is
+ * a heading in the body of a collapsible block (<details>): a section holds such a block whole.
  */
 import { badRequest, notFound } from "../types.js";
+import { detailsDepthChange } from "./collapsible.js";
 
 export const FENCE_LINE = /^\s*(```|~~~)/;
 const FENCE_OPEN = /^\s*(`{3,}|~{3,})/;
@@ -80,8 +82,13 @@ export function scanDocument(md: string): ScannedDocument {
     const lines = splitLines(md);
     const raw: { text: string; level: number; line: number }[] = [];
     const fences = new FenceTracker();
+    let depth = 0;
     lines.forEach((line, index) => {
         if (fences.step(line) !== "text") return;
+        // A heading in the body of a collapsible block belongs to that block, not to the page's outline.
+        const inside = depth > 0;
+        depth = Math.max(0, depth + detailsDepthChange(line));
+        if (inside) return;
         const m = ATX_HEADING.exec(line);
         if (!m) return;
         const text = (m[2] ?? "").replace(/(?:^|[ \t]+)#+$/, "").trim();

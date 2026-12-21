@@ -3,14 +3,19 @@
  * The conversion rules are in markdown-core.ts (shared with the server tests); this file only connects them to the editor.
  */
 import type { BlockNoteEditor } from "@blocknote/core";
+import { writeMarkdown } from "../../../server/src/content/collapsible.js";
 import { fromCoreBlocks, prepareForMarkdown, tidyCalloutMarkdown, type CoreBlock } from "./markdown-core";
 
 type AnyEditor = BlockNoteEditor<any, any, any>;
 
-/** Markdown of the given blocks. Custom blocks become fences and alerts; nested non-list blocks are flattened. */
+/**
+ * Markdown of the given blocks. Custom blocks become fences and alerts, collapsible blocks <details>; nested non-list
+ * blocks are flattened.
+ */
 export function toMarkdown(editor: AnyEditor, blocks: readonly unknown[]): string {
     const prepared = prepareForMarkdown(blocks as CoreBlock[]);
-    return tidyCalloutMarkdown(editor.blocksToMarkdownLossy(prepared as unknown as Parameters<AnyEditor["blocksToMarkdownLossy"]>[0]));
+    const serialize = (run: CoreBlock[]) => editor.blocksToMarkdownLossy(run as unknown as Parameters<AnyEditor["blocksToMarkdownLossy"]>[0]);
+    return tidyCalloutMarkdown(writeMarkdown(prepared, serialize));
 }
 
 /** Editor blocks for stored Markdown: valid chart, mermaid and math fences and [!TYPE] quotes become custom blocks. */

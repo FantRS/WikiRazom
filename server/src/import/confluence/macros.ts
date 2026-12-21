@@ -4,6 +4,7 @@
  * registry instead of editing this file: defaultMacros().register("drawio", ...).
  */
 import { calloutBlock, CALLOUT_KINDS, codeFence } from "../../content/blocks.js";
+import { collapsibleBlock } from "../../content/collapsible.js";
 import type { StorageRenderer } from "./storage.js";
 import { childElements, findDescendant, textOf, type XmlElement, type XmlNode } from "./xml.js";
 
@@ -90,11 +91,10 @@ const code: MacroConverter = (call) => {
 /** Content macros: their body is the page content, the frame around it is layout only. */
 const content: MacroConverter = (call, render) => (paramText(call, "hidden") === "true" ? null : blockOf(bodyOf(call, render)));
 
-/** Until the editor has a toggle block, an expand is its title in bold followed by the content. */
+/** An expand is a collapsible block; without a title of its own it gets the label Confluence shows ("Expand"). */
 const expand: MacroConverter = (call, render) => {
-    const title = paramText(call, "title");
     const body = bodyOf(call, render);
-    return blockOf(title && body ? `**${render.text(title)}**\n\n${body}` : body);
+    return body ? { block: collapsibleBlock(paramText(call, "title") || render.ctx.labels.expand, body) } : null;
 };
 
 const status: MacroConverter = (call, render) => {

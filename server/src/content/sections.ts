@@ -6,6 +6,7 @@
 import type { DiffLine } from "../contract.js";
 import { lineDiffAsync, lineDiffCapped } from "../text-ops.js";
 import { badRequest } from "../types.js";
+import { detailsDepthChange } from "./collapsible.js";
 import { FenceTracker, findHeading, hasHeading, scanDocument, splitLines, trimBlankLines, bodyLines, type ScannedDocument, type Heading } from "./markdown-scan.js";
 
 export type Placement = "before" | "after";
@@ -13,20 +14,31 @@ export type Placement = "before" | "after";
 /** Largest text one find_replace may produce: the 1 MB budget of a single request (content_guide, "Ліміти"). */
 export const FIND_REPLACE_MAX_CHARS = 1024 * 1024;
 
-/** True when the lines end inside a code fence. Same fence rule as scanDocument, so a piece and the page agree. */
-function endsInsideFence(lines: readonly string[]): boolean {
+type OpenBlock = "fence" | "details";
+
+/**
+ * What the lines leave open: a code fence, or collapsible blocks whose <details> and </details> do not pair up. Same
+ * rules as scanDocument, so a piece and the page agree.
+ */
+function leftOpen(lines: readonly string[]): OpenBlock | null {
     const fences = new FenceTracker();
-    for (const line of lines) fences.step(line);
-    return fences.inside;
+    let depth = 0;
+    for (const line of lines) if (fences.step(line) === "text") depth += detailsDepthChange(line);
+    if (fences.inside) return "fence";
+    return depth === 0 ? null : "details";
 }
 
-const BLOCK_OPEN_FENCE = "Блок коду не закрито: немає рядка ``` після нього. Без закриття наступні розділи сховаються від пошуку.";
+const OPEN_BLOCK: Record<OpenBlock, string> = {
+    fence: "Блок коду не закрито: немає рядка ``` після нього. Без закриття наступні розділи сховаються від пошуку.",
+    details: "Згортку не закрито або закрито зайвий раз: кожному <details> потрібен свій </details>. Без пари наступні розділи сховаються в згортку.",
+};
 
 function assertBodyWellFormed(body: string): void {
     if (hasHeading(body)) {
         throw badRequest("Вміст розділу не може містити заголовків (#). Щоб додати підрозділ, використайте insert_section.");
     }
-    if (endsInsideFence(splitLines(body))) throw badRequest(BLOCK_OPEN_FENCE);
+    const open = leftOpen(splitLines(body));
+    if (open) throw badRequest(OPEN_BLOCK[open]);
 }
 
 function cleanHeading(text: string): string {
@@ -61,8 +73,8 @@ export function replaceSectionBody(md: string, ref: string, body: string, newHea
 
 /**
  * Adds a block of lines before or after an anchor section (after includes its subsections), or at the end when there is no
- * anchor. A block that leaves a code fence open is refused, and so is an end-of-page insert onto a page that already ends
- * inside a fence: either would hide the headings that follow.
+ * anchor. A block that leaves a code fence or a collapsible block open is refused, and so is an end-of-page insert onto a
+ * page that already ends inside one: either would hide the headings that follow.
  */
 export function insertBlock(md: string, anchor: string | undefined, where: Placement, block: readonly string[]): string {
     const lines = splitLines(md);
@@ -72,11 +84,16 @@ export function insertBlock(md: string, anchor: string | undefined, where: Place
         const heading = findHeading(scanDocument(lines.join("\n")).headings, anchor);
         index = where === "before" ? heading.line : heading.subtreeEnd;
     }
-    // A heading is never inside a fence, so only an end-of-page insert can land in an open block (the last section left open).
-    if (endsInsideFence(lines.slice(0, index))) {
+    // A heading is never inside a fence or a collapsible block, so only an end-of-page insert can land in an open one.
+    const pageOpen = leftOpen(lines.slice(0, index));
+    if (pageOpen === "fence") {
         throw badRequest("Сторінка закінчується незакритим блоком коду: вміст у кінець не додано, бо він потрапив би в блок. Спершу закрийте блок рядком ```.");
     }
-    if (endsInsideFence(block)) throw badRequest(BLOCK_OPEN_FENCE);
+    if (pageOpen === "details") {
+        throw badRequest("Сторінка закінчується незакритою згорткою: вміст у кінець не додано, бо він потрапив би в неї. Спершу закрийте її рядком </details>.");
+    }
+    const blockOpen = leftOpen(block);
+    if (blockOpen) throw badRequest(OPEN_BLOCK[blockOpen]);
     const out = lines.slice(0, index);
     if (index > 0 && out[index - 1].trim() !== "") out.push("");
     out.push(...block);
@@ -122,7 +139,8 @@ export function appendToPage(md: string, body: string): string {
 /**
  * Literal, case-sensitive replace of every occurrence. `expected` guards against replacing more or fewer places than planned.
  * The result size is known from the count, so an oversized result is refused before it is built: a one-character find with a
- * long replacement would otherwise allocate hundreds of MB. A replacement that leaves a code fence open is refused too.
+ * long replacement would otherwise allocate hundreds of MB. A replacement that leaves a code fence or a collapsible block
+ * open is refused too.
  */
 export function findReplace(md: string, find: string, replace: string, expected?: number): { content: string; count: number } {
     if (!find) throw badRequest("Порожній фрагмент для пошуку");
@@ -137,8 +155,9 @@ export function findReplace(md: string, find: string, replace: string, expected?
         throw badRequest(`Заміна зробила б текст завеликим: ${size} символів, ліміт ${FIND_REPLACE_MAX_CHARS}. Звузьте фрагмент або скоротіть замінник. Нічого не змінено.`);
     }
     const content = md.split(find).join(replace);
-    if (endsInsideFence(splitLines(content)) && !endsInsideFence(splitLines(md))) {
-        throw badRequest("Заміна залишає незакритий блок коду (```). Нічого не змінено.");
+    const open = leftOpen(splitLines(content));
+    if (open && open !== leftOpen(splitLines(md))) {
+        throw badRequest(open === "fence" ? "Заміна залишає незакритий блок коду (```). Нічого не змінено." : "Заміна розбиває згортку (<details> без </details> або навпаки). Нічого не змінено.");
     }
     return { content, count };
 }

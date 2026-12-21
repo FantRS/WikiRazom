@@ -5,6 +5,7 @@
 import { chartProblem } from "./chart.js";
 import { KPI_FENCE_LANG, kpiProblem } from "./kpi.js";
 import { CALLOUT_KINDS, mathProblems, mermaidProblems } from "./blocks.js";
+import { detailsDepthChange, opensDetails } from "./collapsible.js";
 import { FenceTracker, splitLines } from "./markdown-scan.js";
 
 export const PAGE_SIZE_WARN_BYTES = 256 * 1024;
@@ -13,7 +14,7 @@ export const MAX_LINK_CHECKS = 200;
 
 export interface ContentWarning {
     severity: "error" | "warning";
-    code: "oversize" | "unclosed_fence" | "bad_chart" | "bad_kpi" | "bad_diagram" | "bad_math" | "unknown_callout" | "broken_link" | "bad_studio_link" | "unchecked_links";
+    code: "oversize" | "unclosed_fence" | "bad_chart" | "bad_kpi" | "bad_diagram" | "bad_math" | "unknown_callout" | "bad_collapsible" | "broken_link" | "bad_studio_link" | "unchecked_links";
     /** 1-based line of the problem, or null for whole-content problems. */
     line: number | null;
     message: string;
@@ -109,6 +110,8 @@ export async function validateContent(
         }
     }
 
+    warnings.push(...collapsibleProblems(outside));
+
     // Every distinct UUID link is looked up in one batch. A link that is not a UUID is broken without a lookup.
     const linkIds = new Set<string>();
     for (const { text } of outside) {
@@ -152,6 +155,34 @@ export async function validateContent(
                 message: `Посилання /p/${id} веде на сторінку, яку не видно або якої немає`,
             });
         }
+    }
+    return warnings;
+}
+
+const SUMMARY_LINE = /^\s*<summary[\s>]/i;
+
+/** Collapsible blocks that do not pair up or have no <summary> right after <details>. */
+function collapsibleProblems(outside: readonly { text: string; line: number }[]): ContentWarning[] {
+    const warnings: ContentWarning[] = [];
+    const open: number[] = [];
+    outside.forEach(({ text, line }, index) => {
+        if (opensDetails(text)) {
+            const rest = text.replace(/^[\s\S]*?<details(?=[\s>])[^>]*>/i, "");
+            let after = index + 1;
+            while (after < outside.length && outside[after].text.trim() === "") after++;
+            const next = outside[after];
+            if (!SUMMARY_LINE.test(rest) && !(rest.trim() === "" && next && SUMMARY_LINE.test(next.text))) {
+                warnings.push({ severity: "warning", code: "bad_collapsible", line, message: "Згортка без заголовка: одразу після <details> має йти <summary>Заголовок</summary>" });
+            }
+        }
+        const change = detailsDepthChange(text);
+        for (let n = 0; n < change; n++) open.push(line);
+        for (let n = 0; n > change; n--) {
+            if (open.pop() === undefined) warnings.push({ severity: "error", code: "bad_collapsible", line, message: "Зайвий </details>: згортку, яку він закриває, не відкрито" });
+        }
+    });
+    for (const line of open) {
+        warnings.push({ severity: "error", code: "bad_collapsible", line, message: "Згортку не закрито: немає рядка </details> після неї" });
     }
     return warnings;
 }

@@ -194,9 +194,20 @@ describe("macros", () => {
         expect(md(legacy)).toBe("```java\nx\n```");
     });
 
-    it("shows an expand as its title in bold followed by the content", () => {
-        expect(md(macro("expand", param("title", "Деталі") + body("<p>сховане</p>")))).toBe("**Деталі**\n\nсховане");
-        expect(md(macro("expand", body("<p>без заголовка</p>")))).toBe("без заголовка");
+    it("turns an expand into a collapsible block, titled «Розгорнути» when it has no title", () => {
+        expect(md(macro("expand", param("title", "Деталі &lt;A &amp; B&gt;") + body("<p>сховане</p><ul><li>пункт</li></ul>")))).toBe(
+            "<details>\n<summary>Деталі &lt;A & B></summary>\n\nсховане\n\n- пункт\n\n</details>",
+        );
+        expect(md(macro("expand", body("<p>без заголовка</p>")))).toBe("<details>\n<summary>Розгорнути</summary>\n\nбез заголовка\n\n</details>");
+        expect(md(macro("expand", param("title", "Порожня")))).toBe("");
+    });
+
+    it("keeps an expand a collapsible block through the wiki's normalization, nested ones included", async () => {
+        const markdown = md(macro("expand", param("title", "Зовнішня") + body(`<p>текст</p>${macro("expand", param("title", "Внутрішня") + body("<h3>Крок</h3><p>глибше</p>"))}`)));
+
+        expect(await normalizeMarkdown(markdown)).toBe(
+            "<details>\n<summary>Зовнішня</summary>\n\nтекст\n\n<details>\n<summary>Внутрішня</summary>\n\n#### Крок\n\nглибше\n\n</details>\n\n</details>",
+        );
     });
 
     it("keeps a status in the running text", () => {

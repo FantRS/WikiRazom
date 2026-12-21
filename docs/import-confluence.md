@@ -108,7 +108,7 @@ Macros (`ac:structured-macro`), through a registry so a team can add converters 
 |---|---|
 | `info`, `tip`, `note`, `warning` | `> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]` (Confluence `note` is the yellow box, `warning` the red one); the `title` parameter becomes a bold first line |
 | `panel` | `> [!NOTE]` with the title |
-| `expand` | Collapsible block once it exists in the editor. Until then: the `title` parameter as a bold line followed by the body |
+| `expand` | Collapsible block (`<details>`, see [collapsible-block.md](collapsible-block.md)) titled with the `title` parameter, or "Розгорнути" / "Expand" in the workspace language when it has none; an empty one is dropped |
 | `code`, `noformat` | Fenced code block |
 | `toc`, `children`, `pagetree`, `anchor` | Dropped: WikiRazom shows headings and subpages itself |
 | `view-file`, `viewpdf`, `viewdoc`, `viewxls`, `viewppt`, `multimedia` | Link to the attachment |

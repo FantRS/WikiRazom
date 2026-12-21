@@ -5,7 +5,7 @@
 import type { ReactElement } from "react";
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu, type BlockNoteEditor, type PartialBlock } from "@blocknote/core";
 import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
-import { IconAlertSquareRounded, IconChartBar, IconMathFunction, IconNumbers, IconSchema, IconSitemap } from "@tabler/icons-react";
+import { IconAlertSquareRounded, IconChartBar, IconChevronRight, IconMathFunction, IconNumbers, IconSchema, IconSitemap } from "@tabler/icons-react";
 import { sampleChartSpec, stringifyChartSpec } from "./chartSpec";
 import { sampleKpiSpec, serializeKpiSpec } from "./kpiSpec";
 import { DEFAULT_MATH_SOURCE } from "./MathBlock";
@@ -14,7 +14,7 @@ import { DEFAULT_MERMAID_SOURCE } from "./mermaidTemplates";
 type AnyEditor = BlockNoteEditor<any, any, any>;
 
 /** Blocks the toolbar's insert menu adds. "studio" opens the diagram picker instead of inserting a block. */
-export type InsertKind = "table" | "image" | "file" | "chart" | "kpi" | "mermaid" | "math" | "callout" | "divider" | "studio";
+export type InsertKind = "table" | "image" | "file" | "chart" | "kpi" | "mermaid" | "math" | "callout" | "collapsible" | "divider" | "studio";
 
 /** Block JSON for an insert kind. The chart starts from sample data, the diagram and formula from working examples. */
 export function blockForKind(kind: Exclude<InsertKind, "studio">): PartialBlock<any, any, any> {
@@ -35,6 +35,8 @@ export function blockForKind(kind: Exclude<InsertKind, "studio">): PartialBlock<
             return { type: "math", props: { source: DEFAULT_MATH_SOURCE } };
         case "callout":
             return { type: "callout", props: { type: "note" }, content: "" };
+        case "collapsible":
+            return { type: "toggleListItem" };
         case "divider":
             return { type: "divider" };
     }
@@ -94,7 +96,20 @@ const WIKI_ENTRIES: SlashEntry[] = [
         aliases: ["callout", "note", "alert", "tip", "warning", "important", "caution", "виноска", "примітка", "порада", "попередження"],
         icon: <IconAlertSquareRounded size={18} />,
     },
+    {
+        kind: "collapsible",
+        title: "Згортка",
+        subtext: "Заголовок, під яким сховано текст; читач розгортає його кліком",
+        aliases: ["collapsible", "collapse", "expand", "toggle", "details", "spoiler", "згортка", "розгорнути", "спойлер", "розгортаємий"],
+        icon: <IconChevronRight size={18} />,
+    },
 ];
+
+/**
+ * BlockNote's items the wiki leaves out, by the key the items carry at run time (their type omits it): its toggle list is the wiki's "Згортка" above, and toggle headings have no
+ * Markdown form, so they would be saved as plain headings.
+ */
+const HIDDEN_BUILTIN = /^toggle_(list|heading)/;
 
 /**
  * Slash menu items: the wiki's blocks first, then BlockNote's own (headings, lists, table, media, divider).
@@ -117,7 +132,7 @@ export function buildSlashItems(editor: AnyEditor, actions: SlashActions): Defau
         icon: <IconSchema size={18} />,
         onItemClick: () => actions.openStudioPicker(),
     };
-    const builtin = getDefaultReactSlashMenuItems(editor);
+    const builtin = getDefaultReactSlashMenuItems(editor).filter((item) => !HIDDEN_BUILTIN.test((item as { key?: string }).key ?? ""));
     return [...wiki, studio, ...builtin];
 }
 

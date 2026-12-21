@@ -5,10 +5,14 @@
  *  - a list item (bullet, numbered, check) keeps its children as nested blocks while they are list items;
  *  - any other child (of any block) is lifted out to become a following sibling at the parent's level;
  *  - once one child is lifted, every later sibling is lifted too, so the document order is kept;
- *  - nothing is dropped; lifted blocks keep their own children, processed by the same rules.
+ *  - nothing is dropped; lifted blocks keep their own children, processed by the same rules;
+ *  - a collapsible block (toggle) keeps every child as its body, processed by the same rules: its Markdown form holds
+ *    any blocks (server/src/content/collapsible.ts).
  *
  * Pure and framework-free: no BlockNote import, so it runs in the browser and in server tests alike.
  */
+
+import { COLLAPSIBLE_TYPE } from "../../server/src/content/collapsible.js";
 
 export interface NestableBlock {
     type?: string;
@@ -31,6 +35,7 @@ export function hasUnrepresentableNesting(blocks: readonly NestableBlock[]): boo
     return blocks.some((block) => {
         const children = block.children ?? [];
         if (children.length === 0) return false;
+        if (block.type === COLLAPSIBLE_TYPE) return hasUnrepresentableNesting(children);
         if (!isList(block)) return true;
         return children.some((child) => !isList(child)) || hasUnrepresentableNesting(children);
     });
@@ -40,6 +45,7 @@ export function hasUnrepresentableNesting(blocks: readonly NestableBlock[]): boo
 function flattenBlock<T extends NestableBlock>(block: T): T[] {
     const children = block.children;
     if (!children || children.length === 0) return [block];
+    if (block.type === COLLAPSIBLE_TYPE) return [{ ...block, children: flattenForMarkdown(children as T[]) }];
 
     // Children are flattened first; their lifted blocks are siblings of the child, hence also children of this block.
     const items = children.flatMap((child) => flattenBlock(child as T));

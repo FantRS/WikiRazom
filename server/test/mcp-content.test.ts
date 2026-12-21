@@ -614,6 +614,30 @@ describe("content tools over MCP", () => {
         expect(await normalizeMarkdown(md)).toBe(md);
     });
 
+    it("inserts a collapsible block that round-trips through normalization and keeps the outline", async () => {
+        const sp = await space();
+        const pg = await page(sp.id, uid("Згортка"), "## Розділ\n\nТекст.\n\n## Далі\n\nКінець.");
+        const client = await connect(await agentOn(sp));
+        const res = await call(client, "insert_collapsible", {
+            pageId: pg.id,
+            baseVersion: 1,
+            message: "згортка",
+            anchor: "розділ-0",
+            where: "after",
+            title: "Подробиці <для адмінів>",
+            body: "### Крок\n\nЗробіть так.",
+        });
+        expect(res.isError).toBe(false);
+        const md = await stored(pg.id);
+        expect(md).toContain("<details>\n<summary>Подробиці &lt;для адмінів></summary>\n\n### Крок\n\nЗробіть так.\n\n</details>\n\n## Далі");
+        expect(await normalizeMarkdown(md)).toBe(md);
+        expect(scanDocument(md).headings.map((h) => h.text)).toEqual(["Розділ", "Далі"]);
+
+        const broken = await call(client, "insert_collapsible", { pageId: pg.id, baseVersion: 2, message: "згортка", title: "x", body: "</details>" });
+        expect(broken.isError).toBe(true);
+        expect(broken.text).toMatch(/Згортку не закрито/);
+    });
+
     it("refuses edit tools for a read-only token: not listed and refused when called", async () => {
         const sp = await space();
         const pg = await page(sp.id, uid("Читання"), CANON);

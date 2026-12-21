@@ -163,6 +163,18 @@ describe("editor round trip for nested blocks", () => {
         expect(flattenForMarkdown(tree)).toEqual(tree);
     });
 
+    it("(f) a collapsible block keeps any child as its body, and its children follow the same rules", () => {
+        const toggle = { id: "t", type: "toggleListItem", props: {}, content: text("Toggle"), children: [para("a", "Body", [para("b", "Lifted inside")]), heading("h", "Heading")] } as Block;
+
+        const flat = flattenForMarkdown([toggle]);
+
+        expect(flat).toHaveLength(1);
+        expect(textsInOrder(flat[0].children ?? [])).toEqual(["Body", "Lifted inside", "Heading"]);
+        expect((flat[0].children ?? []).map((child) => child.children?.length ?? 0)).toEqual([0, 0, 0]);
+        expect(hasUnrepresentableNesting([toggle])).toBe(true);
+        expect(hasUnrepresentableNesting(flat)).toBe(false);
+    });
+
     it("(e) document order of texts is preserved when lifting blocks", () => {
         const tree = [
             para("p", "P", [

@@ -8,7 +8,6 @@ import { precompressDir } from "../server/scripts/precompress.ts";
 
 const apiTarget = process.env.API_TARGET ?? "http://localhost:3000"; // API_TARGET: a mock proxy for routes the live server lacks
 
-/** After the bundle is written, adds .br and .gz siblings that the server serves with Content-Encoding. */
 const resolve=createRequire(import.meta.url).resolve;
 const localize:Plugin={name:"wrz-localize",enforce:"pre",transform(code,id){
     if(!id.includes("/web/src/") || !/\.tsx?$/.test(id) || !/[а-яіїєґ]/i.test(code) || /\/(editor\/paste)\/|\/(markdown)\.ts$/.test(id))return;
@@ -31,9 +30,13 @@ const ocr:Plugin={name:"local-ocr",configureServer(server){
     mkdirSync(dir,{recursive:true});
     for(const [name,from] of Object.entries(assets)) copyFileSync(from,join(dir,name));
 }};
+/**
+ * After the bundle is written, adds .br and .gz siblings that the server serves with Content-Encoding. A build in the
+ * "uncompressed" mode (npm run build:uncompressed) skips them: the files are served as they are, for a quick local check.
+ */
 const precompress = (): Plugin => ({
     name: "wikirazom-precompress",
-    apply: "build",
+    apply: (_config, env) => env.command === "build" && env.mode !== "uncompressed",
     async closeBundle() {
         const outDir = fileURLToPath(new URL("./dist", import.meta.url));
         const { files, bytesIn, bytesBrotli } = await precompressDir(outDir);

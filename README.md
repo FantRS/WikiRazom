@@ -41,6 +41,8 @@ npm test
 npm test --prefix studio
 ```
 
+`npm run build:uncompressed -w web` builds the web app without the precompressed `.br` and `.gz` files, which takes much less time; the files are then served as they are, so use it only for local checks.
+
 GitHub Actions runs the build, unit tests, browser checks, secret scan and Docker Compose startup on pushes and pull requests. The nightly workflow checks dependencies, backup recovery and a 100-user workload. Select 250 or 500 users manually for a heavier run. Both include 40 agents.
 
 A version tag such as `v1.0.0` runs CI before publishing a GitHub Release. The Windows ZIP and Linux tarball contain source files and require Node.js. Load the Linux container image with `docker load -i WikiRazom-Docker.tar.gz`. The release workflow's manual run checks the packages without publishing them.

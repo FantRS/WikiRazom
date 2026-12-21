@@ -15,6 +15,7 @@
   // NodeNext cannot check them, so they are excluded here and type-checked by tsconfig.webtests.json. Vitest runs them all.
   "exclude": [
     "test/ai.test.ts",
+    "test/editor-markdown.test.ts",
     "test/page-icon-cover.test.ts",
     "test/web-ai-cutoff.test.ts",
     "test/web-ai-off-copy.test.ts",

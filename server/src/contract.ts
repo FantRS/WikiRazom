@@ -51,6 +51,7 @@ export const MCP_TOOLS: { name: string; level: Level; description: string }[] = 
     { name: "insert_diagram", level: "propose", description: "Вставити діаграму Mermaid" },
     { name: "insert_formula", level: "propose", description: "Вставити формулу" },
     { name: "insert_callout", level: "propose", description: "Вставити виноску" },
+    { name: "insert_collapsible", level: "propose", description: "Вставити згортку" },
     { name: "insert_table", level: "propose", description: "Вставити таблицю" },
     { name: "insert_checklist", level: "propose", description: "Вставити чек-лист" },
 ];
