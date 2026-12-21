@@ -441,3 +441,21 @@ CREATE TABLE IF NOT EXISTS agent_requests (
     decided_by TEXT REFERENCES users(id) ON DELETE SET NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS agent_pending_space ON agent_requests(agent_id,lower(space_key)) WHERE status='pending';
+
+-- Imported objects and where they came from (server/src/import/sources.ts): a repeat import updates what changed at the
+-- source and never creates duplicates. source = importer + normalised base URL, e.g. 'confluence:https://wiki.example.com'.
+CREATE TABLE IF NOT EXISTS import_sources (
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('space', 'page', 'attachment')),
+    source_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    source_version INTEGER,
+    target_version INTEGER,
+    source_url TEXT NOT NULL DEFAULT '',
+    source_author TEXT NOT NULL DEFAULT '',
+    source_created_at TIMESTAMPTZ,
+    source_updated_at TIMESTAMPTZ,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (source, kind, source_id)
+);
+CREATE INDEX IF NOT EXISTS import_sources_target_idx ON import_sources(target_id);

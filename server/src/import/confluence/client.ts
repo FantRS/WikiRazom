@@ -172,6 +172,18 @@ export class ConfluenceClient {
         return this.paged(`/rest/api/content/${encodeURIComponent(pageId)}/child/attachment?expand=version`);
     }
 
+    /** A user by key (Server/DC), account id (Cloud) or user name; undefined when Confluence does not know them. */
+    async user(ref: { userKey?: string; username?: string; accountId?: string }): Promise<CfUser | undefined> {
+        const by: [string, string] | undefined = ref.accountId ? ["accountId", ref.accountId] : ref.userKey ? ["key", ref.userKey] : ref.username ? ["username", ref.username] : undefined;
+        if (!by) return undefined;
+        try {
+            return await this.json<CfUser>(`/rest/api/user?${query(Object.fromEntries([by]))}`);
+        } catch (error) {
+            if (error instanceof ConfluenceError && error.status === 404) return undefined;
+            throw error;
+        }
+    }
+
     restrictions(pageId: string): Promise<CfPageRestrictions> {
         return this.json(`/rest/api/content/${encodeURIComponent(pageId)}/restriction/byOperation?expand=restrictions.user,restrictions.group`);
     }

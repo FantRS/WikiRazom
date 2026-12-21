@@ -1,6 +1,7 @@
 /**
  * An in-memory Confluence that answers the REST API v1 calls the importer makes: spaces, paged page listings, a minimal
- * CQL search ("space = KEY", "id in (...)"), pages with storage, attachments with their files and page restrictions.
+ * CQL search ("space = KEY", "id in (...)"), pages with storage, attachments with their files, page restrictions and
+ * users looked up by key, user name or account id.
  * Every request is recorded; failures can be scripted per path prefix; responses can be delayed to measure concurrency.
  */
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
@@ -24,7 +25,8 @@ export interface FakePage {
     author?: string;
     created?: string;
     labels?: string[];
-    position?: number;
+    /** Sibling order; "none" as Server reports it for pages never reordered. */
+    position?: number | "none";
     restrictions?: { read?: FakeRestriction; update?: FakeRestriction };
 }
 
@@ -42,6 +44,12 @@ export interface FakeAttachment {
     version?: number;
 }
 
+export interface FakeUser {
+    username: string;
+    displayName: string;
+    accountId?: string;
+}
+
 export interface FakeRequest {
     path: string;
     headers: IncomingHttpHeaders;
@@ -56,6 +64,7 @@ export class FakeConfluence {
     spaces: FakeSpace[] = [];
     pages: FakePage[] = [];
     attachments: FakeAttachment[] = [];
+    users: FakeUser[] = [];
     readonly requests: FakeRequest[] = [];
     /** Required Authorization header; requests without it get 401. */
     authorization?: string;
@@ -122,6 +131,10 @@ export class FakeConfluence {
         }
         if (parts[0] !== "rest" || parts[1] !== "api") return [404, { message: "unknown" }];
         const [, , kind, id, sub, op] = parts;
+        if (kind === "user" && !id) {
+            const user = this.users.find((u) => `key-${u.username}` === q.get("key") || u.username === q.get("username") || (u.accountId && u.accountId === q.get("accountId")));
+            return user ? [200, this.user(user.username, user.displayName, user.accountId)] : [404, { message: "no user" }];
+        }
         if (kind === "space" && id) {
             const space = this.spaces.find((s) => s.key === id);
             if (!space) return [404, { message: "no space" }];
@@ -182,7 +195,7 @@ export class FakeConfluence {
             status: "current",
             title: page.title,
             space: { key: page.space },
-            version: { number: page.version ?? 1, when: page.when ?? "2026-01-02T03:04:05.000Z", by: { username: page.author ?? "author", displayName: page.author ?? "author" } },
+            version: { number: page.version ?? 1, when: page.when ?? "2026-01-02T03:04:05.000Z", by: this.user(page.author ?? "author") },
             ancestors: this.ancestors(page),
             extensions: page.position === undefined ? {} : { position: page.position },
             _links: { webui: `/pages/viewpage.action?pageId=${page.id}` },
@@ -194,8 +207,12 @@ export class FakeConfluence {
             ...this.summary(page),
             body: { storage: { value: page.storage ?? "", representation: "storage" } },
             metadata: { labels: { results: (page.labels ?? []).map((name) => ({ prefix: "global", name })) } },
-            history: { createdDate: page.created ?? "2026-01-01T00:00:00.000Z", createdBy: { username: page.author ?? "author", displayName: page.author ?? "author" } },
+            history: { createdDate: page.created ?? "2026-01-01T00:00:00.000Z", createdBy: this.user(page.author ?? "author") },
         };
+    }
+
+    private user(username: string, displayName = username, accountId?: string): Record<string, unknown> {
+        return { type: "known", username, userKey: `key-${username}`, displayName, ...(accountId ? { accountId } : {}) };
     }
 
     private attachment(file: FakeAttachment): Record<string, unknown> {

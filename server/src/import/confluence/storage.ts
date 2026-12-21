@@ -48,7 +48,12 @@ export type WarningCode =
     | "link-unresolved"
     | "attachment-missing"
     | "user-unknown"
-    | "table-flattened";
+    | "table-flattened"
+    // Set by the importer, not the converter: a label longer than a tag allows, a home page the space could not pin,
+    // an old file version that could not be removed.
+    | "label-dropped"
+    | "home-not-pinned"
+    | "file-not-removed";
 
 export interface ImportWarning {
     code: WarningCode;

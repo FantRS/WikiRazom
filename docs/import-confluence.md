@@ -1,6 +1,7 @@
 # Confluence import: design
 
-Status: draft for review. Nothing here is implemented yet.
+Status: spaces, the page tree, text, labels, attachments, repeat runs, the report, the dry run and the CLI are implemented.
+Permissions (`--permissions`, `--users`, `--user-map`) and the space export ZIP are not yet.
 
 ## Goal
 
@@ -29,6 +30,7 @@ REST calls used:
 | `GET /rest/api/content/search?cql=…` (paged) | selection by CQL |
 | `GET /rest/api/content/{id}?expand=body.storage,version,ancestors,space,metadata.labels,history` | one page |
 | `GET /rest/api/content/{id}/child/attachment?expand=version` (paged) + `_links.download` | attachments |
+| `GET /rest/api/user?key=…` (Server/DC) or `?accountId=…` (Cloud) | display names of mentioned people, once per person |
 | `GET /rest/api/content/{id}/restriction/byOperation` | page restrictions |
 | `GET /rest/api/space/{key}?expand=permissions` (Cloud); JSON-RPC `getSpacePermissionSets` (Server/DC, no REST equivalent; to be verified on 6.x and 8.x) | space permissions, when `--permissions` is on |
 
@@ -44,7 +46,7 @@ CONFLUENCE_USER=… CONFLUENCE_PASSWORD=… npm run import:confluence -w server 
   --url https://confluence.example.com --as admin@example.com \
   --space DOCS --space HR [--target DOCS=docs] [--pages ids.txt] [--cql "…"] \
   [--permissions] [--users existing|create] [--user-map users.csv] \
-  [--dry-run --out ./import-preview] [--report ./import-report.jsonl]
+  [--dry-run --out ./import-preview] [--report ./import-report.jsonl] [--source-note] [--recreate-deleted] [--concurrency 4]
 ```
 
 | Option | Meaning |
@@ -61,6 +63,8 @@ CONFLUENCE_USER=… CONFLUENCE_PASSWORD=… npm run import:confluence -w server 
 | `--dry-run` | Read and convert, write nothing. With `--out`, the converted Markdown is written as files for review |
 | `--report` | JSON Lines report, one line per page (below) |
 | `--source-note` | Put a `> [!NOTE]` line with the original URL at the top of each page (same as the Google Drive import). Off by default |
+| `--recreate-deleted` | Create again the pages imported before and deleted in WikiRazom since |
+| `--concurrency` | Requests to Confluence at once, default 4 |
 
 With PGlite the wiki server must be stopped (one process per data directory). With PostgreSQL the import may run while the
 server is up; the server indexes the new pages for search on its next sweep.
@@ -174,20 +178,35 @@ CREATE INDEX IF NOT EXISTS import_sources_target_idx ON import_sources(target_id
 | Same version as last import | any | Skip |
 | Newer version | Unchanged since the import (`version = target_version`) | Update |
 | Newer version | Edited in WikiRazom since the import | **Proposal** with the new text (no overwrite); reported as a conflict |
-| Moved in Confluence | — | Move to the new parent |
-| Deleted in Confluence | — | Left as is; reported |
+| Moved in Confluence | Unchanged since the import | Move to the new parent |
+| Moved in Confluence | Edited in WikiRazom since the import | Left where it is: the people who edit it decide where it lives |
+| Deleted in Confluence (whole-space import only) | — | Left as is; reported as `removed-at-source` |
 
-Deleted WikiRazom pages that are in the table are not re-created unless `--recreate-deleted` is given.
+Deleted WikiRazom pages that are in the table are not re-created unless `--recreate-deleted` is given; they are reported as
+`deleted-here`. A page moved in WikiRazom without an edit is moved back on the next run that finds it under another parent
+than the import put it: the table keeps no Confluence parent to tell a local move from a Confluence one.
+
+Attachments are recorded with their Confluence version. A new file version does not change the page version in Confluence,
+so every run lists the files of every imported page (one request per page): a new or changed file makes the page an update
+(or a conflict). The old file is removed once the page is rewritten and no live page links to it any more; a page in
+conflict keeps it. A file the wiki refused (type, size, antivirus) is remembered and tried again only when it or its page
+changes; a network failure is tried again on the next run.
+
+The record key is the Confluence address given with `--url`. A space that already holds pages imported from another
+address is refused, so the same Confluence reached as `http://` and `https://`, or under a new domain, is never copied twice.
+
+A failure stays local: an unreadable page or ancestor, a space key taken by an archived space, or a page that cannot be
+written is reported as `failed` and the rest of the import goes on.
 
 ## Writes
 
 Through `createServices(db)` as the `--as` actor, like `seed.ts`. Per page:
 
-1. Pass 1, in tree order: create missing pages (title, parent, tags) and record them, so every page id is known before any
-   text is converted.
+1. Pass 1, in tree order: create missing pages (title, parent) and record them, so every page id is known before any
+   text is converted; move pages whose parent changed. A space home page created now is pinned while the space has room.
 2. Pass 2: upload new or changed attachments.
-3. Pass 3: convert the text with all page and attachment ids resolved and save it (`updatePage`, message
-   "Imported from Confluence"), or a proposal for a conflict (above).
+3. Pass 3: convert the text with all page and attachment ids resolved and save it with the labels as tags (`updatePage`,
+   message "Imported from Confluence"), or a proposal for a conflict (above). A label longer than a tag allows is reported.
 4. Pass 4 (`--permissions`): groups, space grants, page grants.
 
 A newly created page therefore has two revisions: the empty one from pass 1 and the imported text.
@@ -197,8 +216,10 @@ A newly created page therefore has two revisions: the empty one from pass 1 and 
 One JSON line per page:
 
 ```json
-{"sourceId":"123","url":"https://…","title":"…","targetId":"…","action":"created|updated|skipped|conflict|failed",
- "attachments":{"imported":3,"refused":1},"warnings":["table with merged cells flattened","macro 'roadmap' not imported"]}
+{"sourceId":"123","url":"https://…","title":"…","space":"DOCS","targetId":"…",
+ "action":"created|updated|skipped|conflict|failed|deleted-here|removed-at-source","moved":true,
+ "attachments":{"imported":3,"refused":[{"fileName":"setup.exe","reason":"…"}]},
+ "warnings":[{"code":"table-flattened"},{"code":"macro-unsupported","detail":"roadmap"}],"error":"…"}
 ```
 
 plus a summary at the end: counts per action, warnings by kind, refused attachments by reason, unknown users.
@@ -213,7 +234,8 @@ plus a summary at the end: counts per action, warnings by kind, refused attachme
 | `server/src/import/confluence/macros.ts` | Macro converter registry |
 | `server/src/import/confluence/labels.ts` | Text written into pages (notes, revision message), uk/en |
 | `server/src/import/confluence/permissions.ts` | Permission and restriction mapping, pure |
-| `server/src/import/confluence/run.ts` | The passes, mapping table, report |
+| `server/src/import/sources.ts` | The mapping table (`import_sources`), shared by every importer |
+| `server/src/import/confluence/run.ts` | Selection, the passes, the report |
 | `server/scripts/import-confluence.ts` | CLI |
 
 Later, an admin page can start the same `run.ts` as a background job.

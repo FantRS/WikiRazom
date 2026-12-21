@@ -74,14 +74,14 @@ const SLUG_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_EMAIL_CHARS = 254;
 /** Longest review interval accepted. 100 years: far below the INTEGER column and keeps every due date representable. */
 const MAX_REVIEW_DAYS = 36_500;
-const MAX_TAG_CHARS = 50;
+export const MAX_TAG_CHARS = 50;
 const MAX_ID_CHARS = 128;
 const INT4_MAX = 2_147_483_647;
 /** Longest export path segment and whole export trail, in characters. Deeper trees keep the top and nearest levels. */
 const MAX_EXPORT_SEGMENT_CHARS = 120;
 const MAX_EXPORT_TRAIL_CHARS = 480;
 /** Showcase: pinned pages per space, owners shown per space, and page rows the structure view reads at most. */
-const MAX_PINNED = 6;
+export const MAX_PINNED = 6;
 const MAX_OWNERS = 5;
 const MAX_PAGE_META = 2000;
 /** Showcase card excerpts are shorter than the discovery ones (160). */

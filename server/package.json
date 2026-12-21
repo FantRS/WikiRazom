@@ -14,6 +14,7 @@
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "stop": "tsx scripts/stop.ts",
+    "import:confluence": "tsx scripts/import-confluence.ts",
     "test": "vitest run --project unit",
     "test:perf": "vitest run --project perf",
     "test:all": "npm run test && npm run test:perf",
