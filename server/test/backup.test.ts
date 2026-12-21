@@ -20,6 +20,7 @@ import { type Db, newId, openDb } from "../src/db.js";
 import { createServices } from "../src/services.js";
 import type { Actor } from "../src/types.js";
 import { backup, findPgBin, restore } from "../scripts/backup-lib.js";
+import { initdbArgs } from "../scripts/pg-initdb.js";
 
 const skipPg = process.env.SKIP_PG === "1";
 const exeName = (name: string): string => (process.platform === "win32" ? `${name}.exe` : name);
@@ -180,7 +181,7 @@ describe.skipIf(skipPg)("backup/restore: PostgreSQL", () => {
         const pwFile = join(dir, "pw.txt");
         writeFileSync(pwFile, "wrz");
         const bin = embeddedBin;
-        execFileSync(join(bin, exeName("initdb")), ["-D", join(dir, "data"), "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+        execFileSync(join(bin, exeName("initdb")), initdbArgs(join(dir, "data"), "wrz", pwFile), { stdio: "ignore" });
         // Запитуємо доступний порт IPv4 одразу перед запуском, бо довільний номер може вже використовуватися.
         const probe = createServer();
         await new Promise<void>((resolve, reject) => {

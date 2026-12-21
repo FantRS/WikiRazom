@@ -18,6 +18,7 @@ import type { Services } from "../../src/contract.js";
 import { type Db, newId } from "../../src/db.js";
 import { createServices } from "../../src/services.js";
 import type { Actor, Level } from "../../src/types.js";
+import { initdbArgs } from "../pg-initdb.js";
 
 export const LOADTEST_PASSWORD = "loadtest-pass-123";
 
@@ -100,7 +101,7 @@ export async function startEmbeddedPostgres(dataDir: string, scratchDir: string,
     if (init) {
         const pwFile = join(scratchDir, "pg-pw.txt");
         writeFileSync(pwFile, "wrz");
-        execFileSync(pgBinary("initdb"), ["-D", dataDir, "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+        execFileSync(pgBinary("initdb"), initdbArgs(dataDir, "wrz", pwFile), { stdio: "ignore" });
         rmSync(pwFile, { force: true });
     }
     execFileSync(

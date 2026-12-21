@@ -3,13 +3,13 @@ import { z } from "zod";
 import { settingsFor } from "./settings/store.js";
 import { badRequest, conflict } from "./types.js";
 import { normalizeMarkdown } from "./markdown.js";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hashPassword } from "./auth.js";
-import { type Db, newId, openDb } from "./db.js";
+import { type Db, newId } from "./db.js";
 import { normalizeEmail } from "./identity.js";
 import { indexPage } from "./search/store.js";
-import { claimPidFile, dataDirFromEnv, removePidFile, usesPgliteFiles } from "./stop-channel.js";
+import { withToolDb } from "./tool-db.js";
 
 export const setupOptions = z.object({
     workspaceName: z.string().trim().min(1).max(80),
@@ -102,27 +102,22 @@ export async function needsSetup(db: Db): Promise<boolean> {
     return !found;
 }
 
+/** Exit status of `setup.ts --needed` for a database that is already set up; 0 means it still needs the setup. */
+const ALREADY_SET_UP = 10;
+
 async function main(): Promise<void> {
     const envFile = new URL("../.env", import.meta.url);
     if (existsSync(envFile)) process.loadEnvFile(envFile);
-    const dir = process.env.PGLITE_DIR ?? "./data/pglite";
-    if (!process.env.DATABASE_URL && dir !== "memory") mkdirSync(dir, { recursive: true });
-    const dataDir = dataDirFromEnv();
-    let claimed = false;
-    if (usesPgliteFiles()) { claimPidFile(dataDir, { pid: process.pid, port: 0, startedAt: new Date().toISOString() }); claimed = true; }
-    let db: Db | undefined;
-    try {
-        db = await openDb();
-        const email = process.env.WIKIRAZOM_ADMIN_EMAIL ?? "";
-        const name = process.env.WIKIRAZOM_ADMIN_NAME ?? "";
-        const password = process.env.WIKIRAZOM_ADMIN_PASSWORD ?? "";
-        if (!email || !name || !password) throw new Error("Потрібні WIKIRAZOM_ADMIN_EMAIL, WIKIRAZOM_ADMIN_NAME та WIKIRAZOM_ADMIN_PASSWORD. Для локального старту відкрийте сторінку входу.");
-        const input = { email, name, password };
-        const result = await initializeTeam(db, input);
-        console.log(`Початкове налаштування завершено. Адміністратор: ${result.email}. Простір «${result.spaceName}», сторінка «${result.pageTitle}».`);
-    } finally {
-        try { await db?.close(); } finally { if (claimed) removePidFile(dataDir); }
+    if (process.argv.includes("--needed")) {
+        if (!(await withToolDb(needsSetup))) process.exitCode = ALREADY_SET_UP;
+        return;
     }
+    const email = process.env.WIKIRAZOM_ADMIN_EMAIL ?? "";
+    const name = process.env.WIKIRAZOM_ADMIN_NAME ?? "";
+    const password = process.env.WIKIRAZOM_ADMIN_PASSWORD ?? "";
+    if (!email || !name || !password) throw new Error("Потрібні WIKIRAZOM_ADMIN_EMAIL, WIKIRAZOM_ADMIN_NAME та WIKIRAZOM_ADMIN_PASSWORD. Для локального старту відкрийте сторінку входу.");
+    const result = await withToolDb((db) => initializeTeam(db, { email, name, password }));
+    console.log(`Початкове налаштування завершено. Адміністратор: ${result.email}. Простір «${result.spaceName}», сторінка «${result.pageTitle}».`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

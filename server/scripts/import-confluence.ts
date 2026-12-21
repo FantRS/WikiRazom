@@ -9,13 +9,10 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { type Db, openDb } from "../src/db.js";
-import { normalizeEmail } from "../src/identity.js";
 import { type ConfluenceAuth, ConfluenceClient } from "../src/import/confluence/client.js";
 import { importConfluence, type ImportSelection, type ImportSummary, type PagePreview, type PageReport } from "../src/import/confluence/run.js";
 import { createServices } from "../src/services.js";
-import { claimPidFile, dataDirFromEnv, removePidFile, usesPgliteFiles } from "../src/stop-channel.js";
-import type { Actor } from "../src/types.js";
+import { adminActor, withToolDb } from "../src/tool-db.js";
 
 const USAGE = `Використання: npm run import:confluence -w server -- --url <адреса Confluence> --as <email адміністратора>
   --space KEY ...         імпортувати простори повністю
@@ -76,17 +73,6 @@ function auth(env: NodeJS.ProcessEnv): ConfluenceAuth | undefined {
     return undefined;
 }
 
-/** The workspace admin the import writes as. */
-async function adminActor(db: Db, email: string): Promise<Actor> {
-    const row = await db.one<{ id: string; name: string; email: string; is_admin: boolean; disabled: boolean }>(
-        "SELECT id, name, email, is_admin, disabled FROM users WHERE email = $1",
-        [normalizeEmail(email)],
-    );
-    if (!row || row.disabled) throw new UsageError(`Активного користувача ${email} немає`);
-    if (!row.is_admin) throw new UsageError(`${email} не адміністратор робочого простору`);
-    return { type: "user", id: row.id, name: row.name, email: row.email, isAdmin: true };
-}
-
 /** A title as a file or folder name on any system: never "." or "..", never a reserved Windows device name. */
 function fileName(title: string): string {
     const name = title.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_").trim().slice(0, 100);
@@ -125,43 +111,36 @@ async function main(): Promise<void> {
     const envFile = new URL("../.env", import.meta.url);
     if (existsSync(envFile)) process.loadEnvFile(envFile);
     if (!args.url || !args.as) throw new UsageError("Потрібні --url і --as");
+    const as = args.as;
     if (args.out && !args["dry-run"]) throw new UsageError("--out працює лише з --dry-run");
     const select = selection(args);
     const client = new ConfluenceClient({ baseUrl: args.url, auth: auth(process.env), concurrency: args.concurrency ? Number(args.concurrency) : undefined });
 
     // Opened before the data directory is taken: a bad path fails here, with nothing to release.
     const report = args.report ? openSync(args.report, "w") : undefined;
-    const dataDir = dataDirFromEnv();
-    const claimed = usesPgliteFiles();
-    if (claimed) claimPidFile(dataDir, { pid: process.pid, port: 0, startedAt: new Date().toISOString() });
-    let db: Db | undefined;
     try {
-        db = await openDb();
-        const summary = await importConfluence({
-            client,
-            db,
-            services: createServices(db),
-            actor: await adminActor(db, args.as),
-            select,
-            targets: targets(args),
-            dryRun: args["dry-run"],
-            sourceNote: args["source-note"],
-            recreateDeleted: args["recreate-deleted"],
-            onPage: (page) => {
-                progress(page);
-                if (report !== undefined) writeSync(report, `${JSON.stringify(page)}\n`);
-            },
-            onPreview: args.out ? (preview) => writePreview(args.out!, preview) : undefined,
+        await withToolDb(async (db) => {
+            const summary = await importConfluence({
+                client,
+                db,
+                services: createServices(db),
+                actor: await adminActor(db, as),
+                select,
+                targets: targets(args),
+                dryRun: args["dry-run"],
+                sourceNote: args["source-note"],
+                recreateDeleted: args["recreate-deleted"],
+                onPage: (page) => {
+                    progress(page);
+                    if (report !== undefined) writeSync(report, `${JSON.stringify(page)}\n`);
+                },
+                onPreview: args.out ? (preview) => writePreview(args.out!, preview) : undefined,
+            });
+            printSummary(summary);
+            if (summary.pages.failed) process.exitCode = 1;
         });
-        printSummary(summary);
-        if (summary.pages.failed) process.exitCode = 1;
     } finally {
         if (report !== undefined) closeSync(report);
-        try {
-            await db?.close();
-        } finally {
-            if (claimed) removePidFile(dataDir);
-        }
     }
 }
 

@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { findPgBin, restore } from "./backup-lib.js";
+import {initdbArgs} from "./pg-initdb.js";
 
 // Відновлення лише у власний тимчасовий кластер. Адресу робочої БД не приймаємо.
 export async function verifyRestore(archive:string, check?: (client: pg.Client) => Promise<void>) {
@@ -22,7 +23,7 @@ export async function verifyRestore(archive:string, check?: (client: pg.Client) 
         await new Promise<void>(ok=>listener.close(()=>ok()));
         const pw=join(dir,"init");
         writeFileSync(pw,password,{mode:0o600});
-        execFileSync(findPgBin("initdb"),["-D",data,"-E","UTF8","-A","scram-sha-256","-U","verify","--pwfile",pw],{stdio:"ignore"});
+        execFileSync(findPgBin("initdb"),initdbArgs(data,"verify",pw,"scram-sha-256"),{stdio:"ignore"});
         rmSync(pw);
         ctl("-o","-h 127.0.0.1 -p "+port+" -c unix_socket_directories=","-l",join(dir,"pg.log"),"start");
         started=true;

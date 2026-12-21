@@ -19,6 +19,7 @@ import { flushSearchIndex } from "../../src/search/indexer.js";
 import { backfillSearchIndex } from "../../src/search/store.js";
 import { createServices } from "../../src/services.js";
 import type { Actor } from "../../src/types.js";
+import { initdbArgs } from "../../scripts/pg-initdb.js";
 
 export interface SearchCorpus {
     svc: Services;
@@ -129,7 +130,7 @@ export async function startSearchCorpus(): Promise<SearchCorpus> {
     const exe = (name: string) => join(bin, process.platform === "win32" ? `${name}.exe` : name);
     const pwFile = join(dir, "pw.txt");
     writeFileSync(pwFile, "wrz");
-    execFileSync(exe("initdb"), ["-D", join(dir, "data"), "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+    execFileSync(exe("initdb"), initdbArgs(join(dir, "data"), "wrz", pwFile), { stdio: "ignore" });
     const pgCtl = () => execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-m", "fast", "stop"], { stdio: "ignore" });
     execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-o", `-p ${port}`, "-l", join(dir, "log.txt"), "-w", "start"], { stdio: "ignore" });
     const { default: pgLib } = await import("pg");

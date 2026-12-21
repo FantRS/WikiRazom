@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Перевірити перший запуск Compose і повторний старт
+      - name: Перевірити перший запуск Compose, повторний старт і оновлення
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)" PUBLIC_URL=http://127.0.0.1:3000
           export WIKIRAZOM_ADMIN_EMAIL=ci@example.org WIKIRAZOM_ADMIN_NAME=CI WIKIRAZOM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
@@ -87,5 +87,8 @@ jobs:
           curl -fsS "$PUBLIC_URL/api/health"
           docker compose restart server web
           docker compose up -d --wait
+          curl -fsS "$PUBLIC_URL/api/health"
+          env -u WIKIRAZOM_ADMIN_EMAIL -u WIKIRAZOM_ADMIN_NAME -u WIKIRAZOM_ADMIN_PASSWORD bash scripts/deploy.sh </dev/null | tee /tmp/redeploy.log
+          grep -x 'Already set up: updating' /tmp/redeploy.log
           curl -fsS "$PUBLIC_URL/api/health"
           docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT count(*) FROM users WHERE is_admin' | grep -x 1

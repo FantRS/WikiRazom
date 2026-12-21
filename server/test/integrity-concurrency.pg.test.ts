@@ -13,6 +13,7 @@ import type { Services } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
 import { createServices } from "../src/services.js";
 import type { Actor } from "../src/types.js";
+import { initdbArgs } from "../scripts/pg-initdb.js";
 
 const skip = process.env.SKIP_PG === "1";
 
@@ -42,7 +43,7 @@ describe.skipIf(skip)("PostgreSQL integrity under concurrency", () => {
         const exe = (name: string) => join(bin, process.platform === "win32" ? `${name}.exe` : name);
         const pwFile = join(dir, "pw.txt");
         writeFileSync(pwFile, "wrz");
-        execFileSync(exe("initdb"), ["-D", join(dir, "data"), "-U", "wrz", "-A", "password", "--pwfile", pwFile, "-E", "UTF8"], { stdio: "ignore" });
+        execFileSync(exe("initdb"), initdbArgs(join(dir, "data"), "wrz", pwFile), { stdio: "ignore" });
         pgCtl = () => execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-m", "fast", "stop"], { stdio: "ignore" });
         execFileSync(exe("pg_ctl"), ["-D", join(dir, "data"), "-o", `-p ${port}`, "-l", join(dir, "log.txt"), "-w", "start"], { stdio: "ignore" });
         const { default: pgLib } = await import("pg");
