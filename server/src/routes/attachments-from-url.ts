@@ -237,7 +237,7 @@ function fileNameFor(sentName: string, mimeType: string): string {
 }
 
 /** Reads the body up to `limit` bytes. A larger body (or a declared one) is refused with 413 and the connection is closed. */
-async function readCapped(response: UpstreamResponse, limit: number, signal: AbortSignal): Promise<Buffer> {
+export async function readCapped(response: UpstreamResponse, limit: number, signal: AbortSignal): Promise<Buffer> {
     const declared = firstHeader(response.headers["content-length"]);
     if (declared !== undefined && Number(declared) > limit) {
         response.destroy();

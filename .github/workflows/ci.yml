@@ -25,7 +25,6 @@ jobs:
       - run: npm ci --prefix studio
       - run: npm run typecheck
       - run: npm run build
-      - run: node server/scripts/check-guides.mjs
       - run: node web/scripts/contrast.mjs
       - name: Знайти утиліти резервного копіювання PostgreSQL
         run: echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
@@ -86,7 +85,7 @@ jobs:
           export WIKIRAZOM_ADMIN_EMAIL=ci@example.org WIKIRAZOM_ADMIN_NAME=CI WIKIRAZOM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           bash scripts/deploy.sh
           curl -fsS "$PUBLIC_URL/api/health"
-          docker compose restart app
+          docker compose restart server web
           docker compose up -d --wait
           curl -fsS "$PUBLIC_URL/api/health"
           docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT count(*) FROM users WHERE is_admin' | grep -x 1

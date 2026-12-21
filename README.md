@@ -2,7 +2,7 @@
 
 A self-hosted wiki for teams and AI agents. Keep articles, diagrams and files in one workspace. People can edit in the browser, while agents use MCP to search, propose changes and link related pages. Permissions and revision history let teams review and recover changes.
 
-[Українська документація](README.uk.md) · [MCP guide](docs/agents.md) · [Performance roadmap](docs/performance-plan.md) · [CI runs](https://github.com/artempopov199812345-cpu/WikiRazom/actions)
+[Українська документація](README.uk.md) · [MCP guide](docs/agents.md) · [CI runs](https://github.com/artempopov199812345-cpu/WikiRazom/actions)
 
 ## Try it locally
 
@@ -20,7 +20,7 @@ Use `npm run local` for subsequent starts and `npm run stop` from another termin
 
 ## Run with PostgreSQL
 
-With Docker Compose and Bash, run `bash scripts/deploy.sh` from the repository root. Set `POSTGRES_PASSWORD` and `PUBLIC_URL` in your environment or a private, untracked `.env` first. Use a long random alphanumeric database password and the exact external origin without a trailing slash. The script prompts for the initial administrator and starts the app on 127.0.0.1:3000. For subsequent starts use `docker compose up -d --wait`.
+With Docker Compose and Bash, run `bash scripts/deploy.sh` from the repository root. Set `POSTGRES_PASSWORD` and `PUBLIC_URL` in your environment or a private, untracked `.env` first. Use a long random alphanumeric database password and the exact external origin without a trailing slash. The script prompts for the initial administrator and starts two containers: `web` (the site, which also passes the API through) on 127.0.0.1:3000 and `server` (API and MCP, for other services and agents) on 127.0.0.1:3001; set `SERVER_PORT` to change the latter. For subsequent starts use `docker compose up -d --wait`.
 
 Compose uses PostgreSQL 17 for both the wiki and Studio. Keep the database volume and the application volume together when backing up. Back up the settings encryption key separately. Restoring the database without it prevents signing deliveries for newly created or rotated webhooks. Existing plaintext webhook secrets remain readable until rotation. For network access, configure HTTPS and forward the original Host header. Review the [deployment and recovery guide](README.uk.md) and [release checklist](docs/release-check.md) before opening access.
 

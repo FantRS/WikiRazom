@@ -7,6 +7,7 @@
  * editor uses; normalization is stable after one pass, so the editor round-trip becomes a no-op.
  */
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
+import { FenceTracker } from "./content/markdown-scan.js";
 import type { MarkdownPool } from "./workers/markdown-pool.js";
 
 let editor: ServerBlockNoteEditor | undefined;
@@ -69,7 +70,6 @@ export async function convertMarkdown(md: string): Promise<string> {
     }
 }
 
-const FENCE = /^\s*(```|~~~)/;
 const QUOTE_LINE = /^ {0,3}>/;
 /** "> [!TYPE]", optionally with the trailing hard-break backslash an earlier converter pass left behind. */
 const CALLOUT_HEAD = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\\?[ \t]*$/i;
@@ -79,10 +79,11 @@ const CALLOUT_TOKEN = "WRZCALLOUTBLOCK";
 function cheapCanonical(md: string): string {
     const lines = md.trimEnd().split("\n");
     const out: string[] = [];
-    let inFence = false;
+    const fences = new FenceTracker();
     for (let n = 0; n < lines.length; n++) {
         const line = lines[n];
-        if (FENCE.test(line)) inFence = !inFence;
+        fences.step(line);
+        const inFence = fences.inside;
         if (!inFence && CALLOUT_HEAD.test(line)) {
             const block = [line];
             while (n + 1 < lines.length && QUOTE_LINE.test(lines[n + 1])) block.push(lines[++n]);
@@ -121,11 +122,11 @@ function protectCallouts(md: string): { text: string; callouts: string[] } {
     const lines = md.split("\n");
     const out: string[] = [];
     const callouts: string[] = [];
-    let inFence = false;
+    const fences = new FenceTracker();
     for (let n = 0; n < lines.length; n++) {
         const line = lines[n];
-        if (FENCE.test(line)) inFence = !inFence;
-        if (inFence || !CALLOUT_HEAD.test(line)) {
+        fences.step(line);
+        if (fences.inside || !CALLOUT_HEAD.test(line)) {
             out.push(line);
             continue;
         }

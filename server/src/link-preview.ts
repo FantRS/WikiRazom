@@ -1,9 +1,9 @@
-import { readFile, stat } from "node:fs/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "./db.js";
 import { pageChainLevels, spaceLevel } from "./permissions.js";
 import type { SettingsStore } from "./settings/index.js";
 import { type Actor, atLeast } from "./types.js";
+import type { WebShell } from "./web-shell.js";
 
 /**
  * Link cards for bots (Telegram, Slack, Facebook, Discord...). A bot fetches a link without a login, so by default every
@@ -133,24 +133,6 @@ export function withPreviewTags(indexHtml: string, tags: readonly string[]): str
     return /<\/head>/i.test(stripped) ? stripped.replace(/[ \t]*<\/head>/i, () => `${block}</head>`) : `${block}${stripped}`;
 }
 
-/** index.html kept in memory. A new build (new mtime or size) is read on the next bot request, without a restart. */
-export class IndexHtmlCache {
-    private stamp = "";
-    private html = "";
-
-    constructor(private readonly file: string) {}
-
-    async read(): Promise<string> {
-        const info = await stat(this.file);
-        const stamp = `${info.mtimeMs}:${info.size}`;
-        if (stamp !== this.stamp) {
-            this.html = await readFile(this.file, "utf8");
-            this.stamp = stamp;
-        }
-        return this.html;
-    }
-}
-
 interface Names {
     page?: string;
     space: string;
@@ -194,8 +176,8 @@ async function namesFor(db: Db, target: Exclude<PreviewTarget, { kind: "home" }>
 export interface LinkPreviewOptions {
     db: Db;
     settings: SettingsStore;
-    /** Path of the built index.html. */
-    indexHtml: string;
+    /** The SPA shell the card is put into. */
+    shell: WebShell;
 }
 
 /**
@@ -203,14 +185,13 @@ export interface LinkPreviewOptions {
  * request from a browser, passes on unchanged. Registered before the static plugin so that "/" is covered too.
  */
 export function registerLinkPreviews(app: FastifyInstance, opts: LinkPreviewOptions): void {
-    const index = new IndexHtmlCache(opts.indexHtml);
     app.addHook("onRequest", async (req: FastifyRequest, reply: FastifyReply) => {
         if (req.method !== "GET" || !isLinkPreviewBot(req.headers["user-agent"])) return;
         const path = req.url.split("?")[0];
         const target = previewTarget(path);
         if (!target) return;
-        // An unreadable index.html is left to the normal route, which answers as it always has.
-        const html = await index.read().catch(() => undefined);
+        // An unreadable shell is left to the normal route, which answers as it always has.
+        const html = await opts.shell.read().catch(() => undefined);
         if (html === undefined) return;
 
         const brand = opts.settings.get("general.workspaceName") || DEFAULT_BRAND;

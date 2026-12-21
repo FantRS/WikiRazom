@@ -1,6 +1,6 @@
 /**
  * Discovery API client: favourites, recent changes, recently viewed, neighbours in tree order.
- * Contract: docs/design-audit.md ("Discovery API"). Favourites are a small shared store so the star button,
+ * Contract: docs/API.md ("Discovery"). Favourites are a small shared store so the star button,
  * the sidebar, the home page and the search palette stay in sync without refetching each other.
  */
 import { useEffect, useSyncExternalStore } from "react";

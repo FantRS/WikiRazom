@@ -1,6 +1,6 @@
 /**
- * Discovery: recent changes, recently viewed pages, favourites and neighbours in tree order (docs/design-audit.md,
- * "Discovery API"). Every read is filtered by the permission engine (permissions.ts): a page the actor cannot read
+ * Discovery: recent changes, recently viewed pages, favourites and neighbours in tree order (docs/API.md,
+ * "Discovery"). Every read is filtered by the permission engine (permissions.ts): a page the actor cannot read
  * never appears in a list, a count or a neighbour, and an unreadable page answers exactly like a missing one.
  * Personal lists (views, favourites, my drafts, my pages to review) belong to humans; agents are refused.
  */

@@ -2351,7 +2351,7 @@
   "На сторінці немає рядків даних.": "This page has no data rows.",
   "На схемі немає блоків «Старт/кінець»": "No bricks in diagram ?Art/end",
   "На телефоні внизу є навігація: Головна, Пошук, Обране і Простори.": "The phone below has a navigation: Main, Search, Chosen, and Space.",
-  "На цьому ПК налаштовано PostgreSQL 19. Використовуйте WikiRazom.cmd.": "This PC is configured for PostgreSQL 19. Use WikiRazom.cmd.",
+  "На цьому ПК налаштовано PostgreSQL 19. Використовуйте scripts\\windows\\start.cmd.": "This PC is configured for PostgreSQL 19. Use scripts\\windows\\start.cmd.",
   "На цю сторінку посилаються ·": "This page is referred to as \"@.\"",
   "На цій сторінці": "On This Page",
   "Навушники": "Earmuffs",

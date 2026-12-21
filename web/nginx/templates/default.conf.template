@@ -1,0 +1,81 @@
+# The site container: nginx serves the built SPA files itself and passes everything else (API, MCP, Studio and the
+# pages, whose HTML shell the server answers with its own headers and link cards) to the server.
+# The nginx image fills ${...} from the environment at start: WIKI_SERVER_URL (Dockerfile, docker-compose.yml) and
+# NGINX_LOCAL_RESOLVERS (Docker's DNS, found by the image when NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1).
+
+map $http_upgrade $wiki_connection {
+    default upgrade;
+    "" "";
+}
+
+# Behind an HTTPS proxy the original scheme is kept; a direct request reports its own.
+map $http_x_forwarded_proto $wiki_forwarded_proto {
+    default $http_x_forwarded_proto;
+    "" $scheme;
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+    root /usr/share/nginx/html;
+    # The server enforces its own upload limits.
+    client_max_body_size 0;
+    # Files are precompressed at build time (.gz next to each one).
+    gzip_static on;
+
+    # The server's address is resolved per request, so the site starts and keeps serving files while the server is down.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $wiki_server ${WIKI_SERVER_URL};
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Vite names bundles with a content hash: they never change.
+    location /assets/ {
+        include /etc/nginx/wikirazom/static-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Brand files at the root (icons, manifest) change rarely.
+    location ~* \.(?:svg|png|webmanifest)$ {
+        include /etc/nginx/wikirazom/static-headers.conf;
+        add_header Cache-Control "public, max-age=3600" always;
+        try_files $uri @server;
+    }
+
+    # The shell goes through the server, which adds its security policy.
+    location = /index.html {
+        include /etc/nginx/wikirazom/proxy.conf;
+        proxy_pass $wiki_server;
+    }
+
+    location / {
+        include /etc/nginx/wikirazom/static-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri @server;
+    }
+
+    location @server {
+        include /etc/nginx/wikirazom/proxy.conf;
+        proxy_pass $wiki_server;
+    }
+}
+
+# index.html for the server only (WEB_SHELL_URL): not published outside the compose network.
+server {
+    listen 8081;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location / {
+        return 404;
+    }
+}

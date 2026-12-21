@@ -91,3 +91,12 @@ docx, xlsx, pptx, zip (SVG заборонено). Вміст має відпов
 
 MCP endpoint: `POST /mcp` (Streamable HTTP, stateless), `Authorization: Bearer wrz_...`. See `server/src/mcp.ts`.
 MCP tool `list_attachments {pageId}` (read) returns names, types, sizes and URLs; file bytes are never sent over MCP.
+
+## Discovery
+
+Recent changes, recently viewed pages, favourites and tree neighbours, used by Home, Sidebar, Search palette and Page.
+
+- `GET /api/discovery/recent-changes?limit=20&spaceId=` → `[{ pageId, title, spaceId, spaceKey, spaceName, spaceIcon, updatedAt, updatedBy: {id, name, type}, version, excerpt }]` (only pages the actor can read; latest first).
+- `GET /api/discovery/recently-viewed?limit=10` → same item shape plus `viewedAt`; views are recorded server-side when a user opens a page (`POST /api/discovery/views/:pageId`, called by the page view; idempotent within 10 min; humans only).
+- `GET /api/favorites` → items in the same shape plus `starredAt`; `PUT /api/favorites/:pageId` and `DELETE /api/favorites/:pageId` (humans only; read access required; hidden or deleted pages disappear from the list automatically).
+- `GET /api/pages/:id/neighbours` → `{ previous: {pageId,title} | null, next: {...} | null }` in tree order (depth-first, siblings by position), only readable pages.

@@ -91,7 +91,9 @@ async function main(): Promise<void> {
         && /^postgresql:\/\/wikirazom@127[.]0[.]0[.]1:55419\/(wikirazom|wiki_qa)$/.test(process.env.DATABASE_URL ?? "");
     const localSetup = HOST === "127.0.0.1" && process.env.NODE_ENV !== "production"
         && (localPg || (usesPgliteFiles() && process.env.WIKIRAZOM_LOCAL_SETUP === "1"));
-    const app = await buildApp({ localSetup, db, webDist: WEB_DIST, logger: true, studio, digest, settings });
+    // WEB_SHELL_URL: the web container serves the site files and this server answers pages with its index.html.
+    const webShellUrl = process.env.WEB_SHELL_URL || undefined;
+    const app = await buildApp({ localSetup, db, webDist: WEB_DIST, webShellUrl, logger: true, studio, digest, settings });
     dispatcher.start();
     scheduler.start();
     retention.start();

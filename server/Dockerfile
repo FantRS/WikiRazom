@@ -1,15 +1,13 @@
-# Залежності встановлюються для всього воркспейсу (server, web) з lock-файлу.
+# The server: API, MCP, the embedded Studio and background jobs. The site files are served by the web container
+# (web/Dockerfile); without WEB_SHELL_URL and a web/dist build the server answers the API only.
+# Built from the repository root (docker-compose.yml): the workspace lock file lives there.
 FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
-RUN npm ci
-
-# Збираємо SPA. Серверний код запускається через tsx без окремої компіляції.
-FROM deps AS build
-COPY . .
-RUN npm run build -w web
+# Runtime dependencies of the server only: the code runs through tsx without a compile step.
+RUN npm ci --workspace server --omit=dev
 
 FROM node:26-alpine AS runtime
 ENV NODE_ENV=production \
@@ -18,11 +16,10 @@ ENV NODE_ENV=production \
 WORKDIR /app
 RUN addgroup -S app && adduser -S -G app app \
  && mkdir -p /app/data && chown app:app /app/data
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./
-COPY --from=build /app/server ./server
-COPY --from=build /app/studio ./studio
-COPY --from=build /app/web/dist ./web/dist
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY server ./server
+COPY studio ./studio
 # Дані схем студії й вкладення лежать у томі, поза образом: перестворення контейнера їх не губить.
 ENV STUDIO_DATA_DIR=/app/data/studio
 USER app

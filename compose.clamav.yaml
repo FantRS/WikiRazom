@@ -1,5 +1,5 @@
 services:
-  app:
+  server:
     environment:
       WIKI_SCAN: clamav
       WIKI_CLAMD_HOST: clamav

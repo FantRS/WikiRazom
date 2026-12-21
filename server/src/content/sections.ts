@@ -6,18 +6,18 @@
 import type { DiffLine } from "../contract.js";
 import { lineDiffAsync, lineDiffCapped } from "../text-ops.js";
 import { badRequest } from "../types.js";
-import { findHeading, hasHeading, isFenceLine, scanDocument, splitLines, trimBlankLines, bodyLines, type ScannedDocument, type Heading } from "./markdown-scan.js";
+import { FenceTracker, findHeading, hasHeading, scanDocument, splitLines, trimBlankLines, bodyLines, type ScannedDocument, type Heading } from "./markdown-scan.js";
 
 export type Placement = "before" | "after";
 
 /** Largest text one find_replace may produce: the 1 MB budget of a single request (content_guide, "Ліміти"). */
 export const FIND_REPLACE_MAX_CHARS = 1024 * 1024;
 
-/** True when the lines end inside a code fence. Same toggling rule as scanDocument, so a piece and the page agree. */
+/** True when the lines end inside a code fence. Same fence rule as scanDocument, so a piece and the page agree. */
 function endsInsideFence(lines: readonly string[]): boolean {
-    let open = false;
-    for (const line of lines) if (isFenceLine(line)) open = !open;
-    return open;
+    const fences = new FenceTracker();
+    for (const line of lines) fences.step(line);
+    return fences.inside;
 }
 
 const BLOCK_OPEN_FENCE = "Блок коду не закрито: немає рядка ``` після нього. Без закриття наступні розділи сховаються від пошуку.";

@@ -15,5 +15,17 @@ web/dist/
 *.tar.gz
 *.bak
 
-# Stray compiled output next to TypeScript sources (the server runs .ts via tsx).
+# Stray compiled output next to TypeScript sources
 server/src/**/*.js
+
+# Scripts
+/scripts/*
+/scripts/windows/*
+!/scripts/deploy.sh
+!/scripts/windows/
+!/scripts/windows/start.cmd
+!/scripts/windows/stop.cmd
+!/scripts/windows/backup.cmd
+
+# Local development
+/docs/internal/

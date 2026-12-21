@@ -5,7 +5,7 @@
 import { chartProblem } from "./chart.js";
 import { KPI_FENCE_LANG, kpiProblem } from "./kpi.js";
 import { CALLOUT_KINDS, mathProblems, mermaidProblems } from "./blocks.js";
-import { FENCE_LINE, splitLines } from "./markdown-scan.js";
+import { FenceTracker, splitLines } from "./markdown-scan.js";
 
 export const PAGE_SIZE_WARN_BYTES = 256 * 1024;
 /** Distinct page links looked up per check. Links past this are reported as unchecked, not broken. */
@@ -36,16 +36,18 @@ function scanFences(md: string): { blocks: Block[]; outside: { text: string; lin
     const blocks: Block[] = [];
     const outside: { text: string; line: number }[] = [];
     let open: { language: string; line: number; body: string[] } | null = null;
+    const fences = new FenceTracker();
     for (let index = 0; index < lines.length; index++) {
         const text = lines[index];
-        if (FENCE_LINE.test(text)) {
-            if (open) {
-                blocks.push({ language: open.language, body: open.body.join("\n"), line: open.line });
-                open = null;
-            } else {
-                const language = /^\s*(?:```|~~~)\s*([^\s`]*)/.exec(text)?.[1] ?? "";
-                open = { language, line: index + 1, body: [] };
-            }
+        const role = fences.step(text);
+        if (role === "close" && open) {
+            blocks.push({ language: open.language, body: open.body.join("\n"), line: open.line });
+            open = null;
+            continue;
+        }
+        if (role === "open") {
+            const language = /^\s*(?:`{3,}|~{3,})\s*([^\s`]*)/.exec(text)?.[1] ?? "";
+            open = { language, line: index + 1, body: [] };
             continue;
         }
         if (open) open.body.push(text);

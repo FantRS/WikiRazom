@@ -23,7 +23,7 @@ async function main(): Promise<void> {
         return;
     }
     if (!process.env.DATABASE_URL && !process.env.PGLITE_DIR && existsSync("data/pg19.enabled")) {
-        throw new Error("Налаштовано PostgreSQL 19. Використовуйте Резервна копія WikiRazom.cmd або явно задайте ціль для відновлення.");
+        throw new Error("Налаштовано PostgreSQL 19. Використовуйте scripts\\windows\\backup.cmd або явно задайте ціль для відновлення.");
     }
     const target = resolveTarget();
     const out = values.out ?? defaultBackupPath(target);

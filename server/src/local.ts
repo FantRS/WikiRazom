@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 // Локальний запуск завжди використовує базу цієї копії. Ключі платних API з профілю не успадковуємо.
 if (existsSync(resolve("data/pg19.enabled"))) {
-    throw new Error("На цьому ПК налаштовано PostgreSQL 19. Використовуйте WikiRazom.cmd.");
+    throw new Error("На цьому ПК налаштовано PostgreSQL 19. Використовуйте scripts\\windows\\start.cmd.");
 }
 if (!existsSync(resolve("../web/dist/index.html"))) {
     throw new Error("Спочатку зберіть вебінтерфейс командою npm run build.");

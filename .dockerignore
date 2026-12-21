@@ -12,6 +12,8 @@ server/scripts/loadtest/out
 **/*.tmp
 .git
 docs
+server/Dockerfile
+web/Dockerfile
 studio/Dockerfile
 studio/docker-compose.yml
 studio/deploy

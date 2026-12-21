@@ -24,13 +24,14 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix studio
       - run: npm run build
-      - run: docker build --tag wikirazom:release .
+      - run: docker build --file server/Dockerfile --tag wikirazom:release .
+      - run: docker build --file web/Dockerfile --tag wikirazom-web:release .
       - name: Підготувати архів вихідного коду та контрольну суму
         run: |
           mkdir -p release
           git archive --format=tar.gz --prefix=WikiRazom/ --output=release/WikiRazom-Linux.tar.gz HEAD
           git archive --format=zip --prefix=WikiRazom/ --output=release/WikiRazom-Windows.zip HEAD
-          docker save wikirazom:release | gzip > release/WikiRazom-Docker.tar.gz
+          docker save wikirazom:release wikirazom-web:release | gzip > release/WikiRazom-Docker.tar.gz
           cp README.md release/INSTALL.md
           cd release
           sha256sum WikiRazom-* INSTALL.md > SHA256SUMS

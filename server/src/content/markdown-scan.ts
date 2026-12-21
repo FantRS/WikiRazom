@@ -11,6 +11,36 @@
 import { badRequest, notFound } from "../types.js";
 
 export const FENCE_LINE = /^\s*(```|~~~)/;
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})/;
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t\r]*$/;
+
+/** Role of a line in fenced code: the opening or closing fence line, a line inside, or text outside. */
+export type FenceRole = "open" | "close" | "code" | "text";
+
+/**
+ * Follows fenced code line by line as CommonMark does: a fence closes only on a bare run of its own character at least
+ * as long as the opener, so a ```` block may hold ``` lines.
+ */
+export class FenceTracker {
+    private opener: string | null = null;
+
+    get inside(): boolean {
+        return this.opener !== null;
+    }
+
+    step(line: string): FenceRole {
+        if (this.opener === null) {
+            const open = FENCE_OPEN.exec(line);
+            if (!open) return "text";
+            this.opener = open[1];
+            return "open";
+        }
+        const close = FENCE_CLOSE.exec(line);
+        if (!close || close[1][0] !== this.opener[0] || close[1].length < this.opener.length) return "code";
+        this.opener = null;
+        return "close";
+    }
+}
 const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 
 export interface Heading {
@@ -49,13 +79,9 @@ export function slugify(text: string): string {
 export function scanDocument(md: string): ScannedDocument {
     const lines = splitLines(md);
     const raw: { text: string; level: number; line: number }[] = [];
-    let inFence = false;
+    const fences = new FenceTracker();
     lines.forEach((line, index) => {
-        if (FENCE_LINE.test(line)) {
-            inFence = !inFence;
-            return;
-        }
-        if (inFence) return;
+        if (fences.step(line) !== "text") return;
         const m = ATX_HEADING.exec(line);
         if (!m) return;
         const text = (m[2] ?? "").replace(/(?:^|[ \t]+)#+$/, "").trim();

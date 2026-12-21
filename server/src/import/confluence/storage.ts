@@ -1,0 +1,424 @@
+/**
+ * Confluence storage format (XHTML with ac: and ri: elements) to WikiRazom Markdown.
+ *
+ * Pure: page, attachment and user references are resolved through the context, so every import source and the dry run
+ * share it. The result is close to the editor's canonical form; the services layer normalizes it on save. What cannot be
+ * carried over is never dropped silently: it becomes a warning, and an unknown macro also leaves a visible note.
+ */
+import { checklistBlock, codeFence, tableBlock } from "../../content/blocks.js";
+import type { ImportLabels } from "./labels.js";
+import { defaultMacros, macroCall, type MacroOutput, type MacroRegistry } from "./macros.js";
+import { childElements, firstChild, isElement, parseStorage, textOf, type XmlElement, type XmlNode } from "./xml.js";
+
+export interface PageRef {
+    title: string;
+    spaceKey?: string;
+}
+
+export interface AttachmentRef {
+    fileName: string;
+    /** The page that holds the file, when it is not the page being converted. */
+    page?: PageRef;
+}
+
+export interface UserRef {
+    userKey?: string;
+    username?: string;
+    accountId?: string;
+}
+
+export interface StorageContext {
+    /** WikiRazom address of an imported page (/p/<id>), or undefined when the page is not part of the import. */
+    pageHref(ref: PageRef): string | undefined;
+    /** Address of a page in Confluence, for links to pages that are not imported. */
+    sourcePageHref(ref: PageRef): string | undefined;
+    attachmentHref(ref: AttachmentRef): string | undefined;
+    userName(ref: UserRef): string | undefined;
+    /** Attachments of the page being converted, for the "attachments" macro. */
+    attachments: readonly { fileName: string; href: string }[];
+    /** Address of the page being converted in Confluence. */
+    sourceUrl: string;
+    labels: ImportLabels;
+    macros?: MacroRegistry;
+}
+
+export type WarningCode =
+    | "macro-unsupported"
+    | "macro-dropped"
+    | "link-unresolved"
+    | "attachment-missing"
+    | "user-unknown"
+    | "table-flattened";
+
+export interface ImportWarning {
+    code: WarningCode;
+    detail?: string;
+}
+
+export interface ConvertedPage {
+    markdown: string;
+    warnings: ImportWarning[];
+}
+
+/** What a macro converter can use: rendering of nested content, references, escaping and the warning sink. */
+export interface StorageRenderer {
+    readonly ctx: StorageContext;
+    blocks(nodes: readonly XmlNode[]): string;
+    inline(nodes: readonly XmlNode[]): string;
+    /** Plain text escaped for running Markdown text. */
+    text(value: string): string;
+    link(label: string, href: string): string;
+    /** A ri:page, ri:blog-post, ri:attachment, ri:user or ri:url reference as Markdown, with `label` as the text if given. */
+    reference(ref: XmlElement, label?: string): string;
+    warn(code: WarningCode, detail?: string): void;
+}
+
+export function storageToMarkdown(storage: string, ctx: StorageContext): ConvertedPage {
+    const renderer = new Renderer(ctx);
+    const markdown = renderer.blocks(parseStorage(storage));
+    return { markdown, warnings: renderer.warnings };
+}
+
+const MACROS = new Set(["ac:structured-macro", "ac:macro"]);
+const CONTAINERS = new Set(["p", "div", "section", "article", "center", "ac:layout", "ac:layout-section", "ac:layout-cell"]);
+const HEADING = /^h([1-6])$/;
+// The page title is shown above the text, so a Confluence h1 becomes "##" and every level moves down by one.
+const HEADING_SHIFT = 1;
+
+const EMOTICONS: Readonly<Record<string, string>> = {
+    smile: "🙂", sad: "🙁", cheeky: "😛", laugh: "😄", wink: "😉", "thumbs-up": "👍", "thumbs-down": "👎",
+    information: "ℹ️", tick: "✅", cross: "❌", warning: "⚠️", plus: "➕", minus: "➖", question: "❓",
+    "light-on": "💡", "light-off": "💡", "yellow-star": "⭐", "red-star": "⭐", "green-star": "⭐", "blue-star": "⭐",
+    heart: "❤️", "broken-heart": "💔",
+};
+
+const HARD_BREAK = "\\\n";
+const MAX_COLSPAN = 1000;
+
+/** Blocks of an element, or running text that joins the paragraph around it; undefined for plain inline elements. */
+type Rendered = { blocks: string[] } | { inline: string } | undefined;
+
+class Renderer implements StorageRenderer {
+    readonly warnings: ImportWarning[] = [];
+    private readonly macros: MacroRegistry;
+
+    constructor(readonly ctx: StorageContext) {
+        this.macros = ctx.macros ?? defaultMacros();
+    }
+
+    warn(code: WarningCode, detail?: string): void {
+        this.warnings.push(detail === undefined ? { code } : { code, detail });
+    }
+
+    text(value: string): string {
+        // "&" only where it would start an entity reference such as &nbsp;.
+        return collapse(value).replace(/[\\`*_[\]<>~]|&(?=#?\w+;)/g, "\\$&");
+    }
+
+    link(label: string, href: string): string {
+        return `[${label}](${href.replace(/[ ()]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)})`;
+    }
+
+    blocks(nodes: readonly XmlNode[]): string {
+        return this.blockList(nodes).join("\n\n");
+    }
+
+    inline(nodes: readonly XmlNode[]): string {
+        return nodes.map((node) => this.inlineNode(node)).join("");
+    }
+
+    /** Blocks of a node list; running text between block elements becomes paragraphs. */
+    private blockList(nodes: readonly XmlNode[]): string[] {
+        const out: string[] = [];
+        let run = "";
+        const flush = (): void => {
+            const paragraph = escapeLineStarts(fold(run));
+            if (paragraph) out.push(paragraph);
+            run = "";
+        };
+        for (const node of nodes) {
+            const rendered = isElement(node) ? this.element(node) : undefined;
+            if (rendered === undefined) run += this.inlineNode(node);
+            else if ("inline" in rendered) run += rendered.inline;
+            else {
+                flush();
+                out.push(...rendered.blocks.filter((block) => block.trim()));
+            }
+        }
+        flush();
+        return out;
+    }
+
+    private inlineNode(node: XmlNode): string {
+        if (!isElement(node)) return this.text(node);
+        const rendered = this.element(node);
+        if (rendered !== undefined) return "inline" in rendered ? rendered.inline : ` ${oneLine(rendered.blocks.join(" "))} `;
+        const inner = (): string => this.inline(node.children);
+        switch (node.name) {
+            case "br":
+                return HARD_BREAK;
+            case "strong":
+            case "b":
+                return wrap("**", inner());
+            case "em":
+            case "i":
+                return wrap("*", inner());
+            case "s":
+            case "del":
+            case "strike":
+                return wrap("~~", inner());
+            case "code":
+            case "tt":
+                return inlineCode(textOf(node));
+            case "a": {
+                const href = node.attrs.href;
+                const label = inner().trim();
+                return href ? this.link(label || this.text(href), href) : label;
+            }
+            case "img":
+                return node.attrs.src ? `!${this.link(this.text(node.attrs.alt ?? ""), node.attrs.src)}` : "";
+            case "time":
+                return this.text(node.attrs.datetime ?? textOf(node));
+            case "ac:link":
+                return this.acLink(node);
+            case "ac:image":
+                return this.acImage(node);
+            case "ac:emoticon":
+                return node.attrs["ac:emoji-fallback"] ?? EMOTICONS[node.attrs["ac:name"] ?? ""] ?? "";
+            case "ac:placeholder":
+            case "ac:parameter":
+                return "";
+            default:
+                // u, span, font, sub, sup, ac:inline-comment-marker and unknown elements: their content only.
+                return inner();
+        }
+    }
+
+    /** Block-level elements and macros. */
+    private element(el: XmlElement): Rendered {
+        const heading = HEADING.exec(el.name);
+        if (heading) {
+            const text = oneLine(fold(this.inline(el.children)));
+            // A trailing run of "#" after a space would be read as the closing sequence and dropped.
+            const kept = text.replace(/(^|\s)(#+)$/, "$1\\$2");
+            return { blocks: text ? [`${"#".repeat(Math.min(6, Number(heading[1]) + HEADING_SHIFT))} ${kept}`] : [] };
+        }
+        if (CONTAINERS.has(el.name)) return { blocks: this.blockList(el.children) };
+        if (MACROS.has(el.name)) return fromMacro(this.macros.convert(macroCall(el), this));
+        switch (el.name) {
+            case "ul":
+            case "ol":
+                return { blocks: [this.list(el, el.name === "ol")] };
+            case "blockquote":
+                return { blocks: [quote(this.blocks(el.children))] };
+            case "pre":
+                return { blocks: [codeFence("", textOf(el))] };
+            case "hr":
+                return { blocks: ["---"] };
+            case "table":
+                return { blocks: [this.table(el)] };
+            case "ac:task-list":
+                return { blocks: [this.tasks(el)] };
+            case "ac:adf-extension": {
+                // Newer Cloud content: the fallback is the storage rendering of a node the old format cannot express.
+                const fallback = firstChild(el, "ac:adf-fallback");
+                return { blocks: fallback ? this.blockList(fallback.children) : [] };
+            }
+            default:
+                return undefined;
+        }
+    }
+
+    reference(ref: XmlElement, label?: string): string {
+        switch (ref.name) {
+            case "ri:page":
+            case "ri:blog-post": {
+                const page = pageRef(ref);
+                const text = label || this.text(page.title);
+                const internal = this.ctx.pageHref(page);
+                if (internal) return this.link(text, internal);
+                this.warn("link-unresolved", page.title);
+                const external = this.ctx.sourcePageHref(page);
+                return external ? this.link(text, external) : text;
+            }
+            case "ri:attachment": {
+                const file = attachmentRef(ref);
+                const text = label || this.text(file.fileName);
+                const href = this.ctx.attachmentHref(file);
+                if (href) return this.link(text, href);
+                this.warn("attachment-missing", file.fileName);
+                return text;
+            }
+            case "ri:user": {
+                const user: UserRef = { userKey: ref.attrs["ri:userkey"], username: ref.attrs["ri:username"], accountId: ref.attrs["ri:account-id"] };
+                const name = this.ctx.userName(user);
+                if (!name) this.warn("user-unknown", user.username ?? user.userKey ?? user.accountId);
+                return label || this.text(name ?? user.username ?? "");
+            }
+            case "ri:url": {
+                const href = ref.attrs["ri:value"];
+                return href ? this.link(label || this.text(href), href) : label ?? "";
+            }
+            default:
+                // ri:space, ri:shortcut and the like have no counterpart; the text stays.
+                return label ?? "";
+        }
+    }
+
+    private acLink(el: XmlElement): string {
+        const plain = firstChild(el, "ac:plain-text-link-body");
+        const rich = firstChild(el, "ac:link-body");
+        const label = plain ? this.text(textOf(plain)).trim() : rich ? this.inline(rich.children).trim() : undefined;
+        const target = childElements(el).find((child) => child.name.startsWith("ri:"));
+        // Without a target the link points at an anchor on the same page; WikiRazom anchors its own headings.
+        return target ? this.reference(target, label) : label ?? "";
+    }
+
+    private acImage(el: XmlElement): string {
+        const alt = this.text(el.attrs["ac:alt"] ?? el.attrs["ac:title"] ?? "");
+        const target = firstChild(el, "ri:attachment", "ri:url");
+        if (!target) return "";
+        if (target.name === "ri:url") return target.attrs["ri:value"] ? `!${this.link(alt, target.attrs["ri:value"])}` : "";
+        const file = attachmentRef(target);
+        const href = this.ctx.attachmentHref(file);
+        if (href) return `!${this.link(alt || this.text(file.fileName), href)}`;
+        this.warn("attachment-missing", file.fileName);
+        return "";
+    }
+
+    private list(el: XmlElement, ordered: boolean): string {
+        return childElements(el)
+            .filter((child) => child.name === "li")
+            .map((item, index) => {
+                const marker = ordered ? `${index + 1}.` : "-";
+                const indent = " ".repeat(marker.length + 1);
+                // The editor keeps one line of text per item: its paragraphs join with spaces, a nested list follows
+                // on the next line, and other blocks after a blank one (the editor lifts those out of the list).
+                let body = "";
+                let inText = false;
+                for (const block of this.blockList(item.children)) {
+                    const paragraph = isParagraph(block);
+                    const separator = !body ? "" : paragraph && inText ? " " : isList(block) ? "\n" : "\n\n";
+                    body += separator + (paragraph ? oneLine(block) : block);
+                    inText = paragraph;
+                }
+                return `${marker} ${body.split("\n").map((line, i) => (i && line ? indent + line : line)).join("\n")}`.trimEnd();
+            })
+            .join("\n");
+    }
+
+    private table(el: XmlElement): string {
+        const grid: string[][] = [];
+        let flattened = false;
+        const rows = rowsOf(el);
+        rows.forEach((row, rowIndex) => {
+            grid[rowIndex] ??= [];
+            let column = 0;
+            for (const cell of childElements(row).filter((child) => child.name === "td" || child.name === "th")) {
+                while (grid[rowIndex][column] !== undefined) column++;
+                // Spans are clipped as browsers do: rows to the end of the table, columns to the HTML limit.
+                const colspan = Math.min(MAX_COLSPAN, Math.max(1, Number(cell.attrs.colspan) || 1));
+                const rowspan = Math.min(rows.length - rowIndex, Math.max(1, Number(cell.attrs.rowspan) || 1));
+                const blocks = this.blockList(cell.children);
+                // A pipe table holds one line per cell: merged cells and block content lose their shape.
+                if (colspan > 1 || rowspan > 1 || blocks.length > 1 || blocks.some((block) => !isParagraph(block))) flattened = true;
+                const text = oneLine(blocks.join(" "));
+                for (let r = 0; r < rowspan; r++) {
+                    grid[rowIndex + r] ??= [];
+                    for (let c = 0; c < colspan; c++) grid[rowIndex + r][column + c] = r === 0 && c === 0 ? text : "";
+                }
+                column += colspan;
+            }
+        });
+        const width = Math.max(0, ...grid.map((row) => row.length));
+        if (width === 0) return "";
+        if (flattened) this.warn("table-flattened");
+        // A pipe table needs a header row: the first row is it, whether or not Confluence marked it with th.
+        const [headers, ...body] = grid.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
+        return tableBlock(headers, body);
+    }
+
+    private tasks(el: XmlElement): string {
+        const items: { text: string; checked: boolean }[] = [];
+        const collect = (list: XmlElement): void => {
+            for (const task of childElements(list).filter((child) => child.name === "ac:task")) {
+                const body = firstChild(task, "ac:task-body");
+                const nested = body ? childElements(body).filter((child) => child.name === "ac:task-list") : [];
+                const own = body ? body.children.filter((node) => !nested.includes(node as XmlElement)) : [];
+                const status = firstChild(task, "ac:task-status");
+                items.push({ text: oneLine(fold(this.inline(own))), checked: status !== undefined && textOf(status).trim() === "complete" });
+                // A checklist has one level: nested tasks follow their parent.
+                nested.forEach(collect);
+            }
+        };
+        collect(el);
+        const filled = items.filter((item) => item.text);
+        return filled.length ? checklistBlock(filled) : "";
+    }
+}
+
+const fromMacro = (output: MacroOutput): Rendered =>
+    output === null ? { inline: "" } : "inline" in output ? { inline: output.inline } : { blocks: [output.block] };
+
+function rowsOf(table: XmlElement): XmlElement[] {
+    return childElements(table).flatMap((child) =>
+        child.name === "tr"
+            ? [child]
+            : ["thead", "tbody", "tfoot"].includes(child.name)
+              ? childElements(child).filter((row) => row.name === "tr")
+              : [],
+    );
+}
+
+function pageRef(el: XmlElement): PageRef {
+    const spaceKey = el.attrs["ri:space-key"];
+    return { title: el.attrs["ri:content-title"] ?? "", ...(spaceKey ? { spaceKey } : {}) };
+}
+
+function attachmentRef(el: XmlElement): AttachmentRef {
+    const holder = firstChild(el, "ri:page", "ri:blog-post");
+    return { fileName: el.attrs["ri:filename"] ?? "", ...(holder ? { page: pageRef(holder) } : {}) };
+}
+
+const collapse = (text: string): string => text.replace(/[\s\u00a0]+/g, " ");
+
+/** Inline Markdown as one paragraph: runs of spaces folded, spaces around hard breaks and at the edges dropped. */
+const fold = (run: string): string =>
+    run
+        .replace(/ {2,}/g, " ")
+        .replace(/ *\\\n */g, HARD_BREAK)
+        .replace(/^(?:\\\n| )+|(?:\\\n| )+$/g, "");
+
+/** Text that must stay on one line (a heading, a table cell, a checklist item): hard breaks become spaces. */
+const oneLine = (markdown: string): string => markdown.replace(/\s*\\?\n\s*/g, " ").trim();
+
+/** A line of a paragraph that starts like a heading, quote, list item or rule would turn into one. */
+const escapeLineStarts = (paragraph: string): string =>
+    paragraph
+        .split("\n")
+        .map((line) => line.replace(/^(\d+)([.)](?: |$))/, "$1\\$2").replace(/^(#{1,6}(?: |$)|[-+](?: |$)|-{3,}$)/, "\\$1"))
+        .join("\n");
+
+const isList = (block: string): boolean => /^(?:[-*+]|\d+\.) /.test(block);
+
+const isParagraph = (block: string): boolean => !/^(?:#{1,6} |[-*+] |\d+\. |>|\||`{3,}|---$)/.test(block);
+
+/** Emphasis around the trimmed text: Markdown needs the markers next to the text, spaces and hard breaks outside. */
+function wrap(marker: string, content: string): string {
+    const match = /^((?:\s|\\\n)*)([\s\S]*?)((?:\s|\\\n)*)$/.exec(content);
+    return match?.[2] ? `${match[1]}${marker}${match[2]}${marker}${match[3]}` : content;
+}
+
+function inlineCode(text: string): string {
+    const flat = collapse(text);
+    if (!flat.trim()) return flat;
+    const ticks = "`".repeat(Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+    const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
+    return `${ticks}${pad}${flat}${pad}${ticks}`;
+}
+
+const quote = (markdown: string): string =>
+    markdown
+        .split("\n")
+        .map((line) => (line.trim() ? `> ${line}` : ">"))
+        .join("\n");

@@ -18,8 +18,11 @@ services:
       timeout: 3s
       retries: 20
 
-  app:
-    build: .
+  # API, MCP, the embedded Studio and background jobs. Other services and agents may call it directly on its own port.
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     # Docker sends SIGKILL after 10 s by default. The server's stop takes up to 15 s (the 10 s drain, then the hard stop at
     # 15 s, see index.ts), so the grace period must be longer than that.
@@ -46,17 +49,33 @@ services:
       # Ключ шифрування секретів налаштувань (необов'язково). Порожнє значення означає «ключ з settings.key у томі».
       # Перенесіть наявний ключ у .env, щоб він не жив лише в томі (див. «Резервне копіювання» у README).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
+      # Оболонку сайту (index.html) сервер бере з контейнера web і додає до неї свої заголовки та картки посилань.
+      WEB_SHELL_URL: http://web:8081/index.html
     volumes:
       - appdata:/app/data
-    # Порт прив'язано до localhost: назовні його віддає HTTPS-проксі на цьому ж сервері.
+    # Прямий доступ до API для інших сервісів на цьому ж сервері, в обхід контейнера сайту.
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${SERVER_PORT:-3001}:3000"
     # Docker keeps container logs without a size limit by default: rotate them so the host disk cannot fill up.
-    logging:
+    logging: &logging
       driver: json-file
       options:
         max-size: "10m"
         max-file: "5"
+
+  # The site: nginx serves the built SPA and passes the API, MCP, Studio and pages to the server. It does not depend on
+  # the server: either container can be restarted or redeployed without the other.
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    environment:
+      WIKI_SERVER_URL: http://server:3000
+    # Порт прив'язано до localhost: назовні його віддає HTTPS-проксі на цьому ж сервері.
+    ports:
+      - "127.0.0.1:3000:8080"
+    logging: *logging
 
 volumes:
   pgdata:

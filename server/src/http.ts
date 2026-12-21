@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile, statfs } from "node:fs/promises";
+import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import fastifyCookie from "@fastify/cookie";
@@ -41,6 +41,7 @@ import { registerVoiceRoutes } from "./routes/voice.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { type SettingsStore, settingsFor } from "./settings/index.js";
 import { registerLinkPreviews } from "./link-preview.js";
+import { FileShell, RemoteShell, type WebShell } from "./web-shell.js";
 
 declare module "fastify" {
     interface FastifyRequest {
@@ -57,8 +58,13 @@ export interface BuildAppOptions {
     localSetup?: boolean;
     db: Db;
     services?: Services;
-    /** Built SPA directory. When it holds index.html, unknown GET pages fall back to it. */
+    /** Built SPA directory. When it holds index.html, the server serves the site and unknown GET pages fall back to it. */
     webDist?: string;
+    /**
+     * Internal address of index.html when another container serves the site files (docker-compose.yml): unknown GET pages
+     * are answered with that shell. Used only when webDist has no build.
+     */
+    webShellUrl?: string;
     logger?: boolean;
     /** Diagram studio mounted under /studio/ (raw requests bypass Fastify so the studio reads its own bodies). */
     studio?: StudioBridge;
@@ -408,11 +414,13 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         return reply.code(500).send({ error: { code: "internal", message: "Внутрішня помилка" } });
     });
 
-    const indexHtml = await registerWeb(app, opts.webDist, db, settings);
+    const shell = await registerWeb(app, opts, db, settings);
     app.setNotFoundHandler(async (req, reply) => {
         const path = pathOf(req.url);
-        if (indexHtml && req.method === "GET" && !isApiOrMcp(path)) {
-            return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(await readFile(indexHtml));
+        if (shell && req.method === "GET" && !isApiOrMcp(path)) {
+            const html = await shell.read().catch((err: unknown) => void req.log.error({ err }, "оболонка сайту недоступна"));
+            if (html === undefined) throw new AppError(503, "unavailable", "Сайт тимчасово недоступний");
+            return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(html);
         }
         return reply.code(404).send({ error: { code: "not_found", message: "Не знайдено" } });
     });
@@ -478,13 +486,25 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 }
 
 /**
- * Serves the built SPA. Returns the index.html path when a fallback page exists. Bots that fetch a link get the card
- * from link-preview.ts; the hook is added before the static plugin so that it also answers "/".
+ * The site: the local build served as files, or only the shell of a site another container serves. Returns the shell
+ * that unknown pages fall back to. Bots that fetch a link get the card from link-preview.ts; the hook is added before the
+ * static plugin so that it also answers "/".
  */
-async function registerWeb(app: FastifyInstance, webDist: string | undefined, db: Db, settings: SettingsStore): Promise<string | undefined> {
-    if (!webDist || !existsSync(webDist)) return undefined;
+async function registerWeb(
+    app: FastifyInstance,
+    { webDist, webShellUrl }: Pick<BuildAppOptions, "webDist" | "webShellUrl">,
+    db: Db,
+    settings: SettingsStore,
+): Promise<WebShell | undefined> {
+    if (!webDist || !existsSync(webDist)) {
+        if (!webShellUrl) return undefined;
+        const shell = new RemoteShell(webShellUrl);
+        registerLinkPreviews(app, { db, settings, shell });
+        return shell;
+    }
     const indexHtml = join(webDist, "index.html");
-    if (existsSync(indexHtml)) registerLinkPreviews(app, { db, settings, indexHtml });
+    const shell = existsSync(indexHtml) ? new FileShell(indexHtml) : undefined;
+    if (shell) registerLinkPreviews(app, { db, settings, shell });
     await app.register(fastifyStatic, {
         root: webDist,
         prefix: "/",
@@ -499,7 +519,7 @@ async function registerWeb(app: FastifyInstance, webDist: string | undefined, db
             else reply.header("Cache-Control", "no-cache");
         },
     });
-    return existsSync(indexHtml) ? indexHtml : undefined;
+    return shell;
 }
 
 /** CSP of the wiki SPA shell (web/dist/index.html: one module script and one stylesheet from this origin, favicon as data: URL). */

@@ -34,8 +34,8 @@ describe("docker-compose.yml forwards the settings key from .env", () => {
 describe("the README backup section covers the appdata volume", () => {
     const backup = readmeSection("Резервне копіювання");
 
-    it("archives /app/data after stopping the app, next to the pg_dump", () => {
-        const stop = backup.indexOf("docker compose stop app");
+    it("archives /app/data after stopping the server, next to the pg_dump", () => {
+        const stop = backup.indexOf("docker compose stop server");
         const archive = backup.indexOf("tar -czf - -C /app/data .");
         expect(stop).toBeGreaterThanOrEqual(0);
         expect(archive).toBeGreaterThan(stop);

@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+import { IMPORT_LABELS } from "../src/import/confluence/labels.js";
+import { defaultMacros } from "../src/import/confluence/macros.js";
+import { type StorageContext, storageToMarkdown } from "../src/import/confluence/storage.js";
+import { StorageParseError } from "../src/import/confluence/xml.js";
+import { normalizeMarkdown } from "../src/markdown.js";
+
+// Invented content: no page, file or person here comes from a real wiki.
+const SOURCE_URL = "https://wiki.example.test/pages/viewpage.action?pageId=100";
+
+const ctx = (extra: Partial<StorageContext> = {}): StorageContext => ({
+    pageHref: (ref) => (ref.title === "Довідник" && (ref.spaceKey ?? "DOC") === "DOC" ? "/p/page1" : undefined),
+    sourcePageHref: (ref) => `https://wiki.example.test/display/${ref.spaceKey ?? "DOC"}/${encodeURIComponent(ref.title)}`,
+    attachmentHref: (ref) => (ref.fileName === "plan.png" && !ref.page ? "/api/attachments/att1" : ref.page?.title === "Довідник" ? "/api/attachments/att2" : undefined),
+    userName: (ref) => (ref.userKey === "u1" ? "Олена Тест" : undefined),
+    attachments: [{ fileName: "plan.png", href: "/api/attachments/att1" }],
+    sourceUrl: SOURCE_URL,
+    labels: IMPORT_LABELS.uk,
+    ...extra,
+});
+
+const convert = (storage: string, extra?: Partial<StorageContext>) => storageToMarkdown(storage, ctx(extra));
+const md = (storage: string, extra?: Partial<StorageContext>): string => convert(storage, extra).markdown;
+const macro = (name: string, inner = ""): string => `<ac:structured-macro ac:name="${name}">${inner}</ac:structured-macro>`;
+const param = (name: string, value: string): string => `<ac:parameter ac:name="${name}">${value}</ac:parameter>`;
+const body = (html: string): string => `<ac:rich-text-body>${html}</ac:rich-text-body>`;
+
+describe("text and structure", () => {
+    it("moves headings down one level, since the page title is the top heading", () => {
+        expect(md("<h1>Вступ</h1><h2>Деталі</h2><h6>Дрібниця</h6>")).toBe("## Вступ\n\n### Деталі\n\n###### Дрібниця");
+    });
+
+    it("keeps inline formatting with spaces outside the markers", () => {
+        expect(md("<p>Це <strong>жирний </strong>і <em>курсив</em>, <s>старе</s>, <u>підкреслене</u>.</p>")).toBe(
+            "Це **жирний** і *курсив*, ~~старе~~, підкреслене.",
+        );
+    });
+
+    it("escapes characters that would become Markdown syntax", () => {
+        expect(md("<p>a*b_c [x] &lt;tag&gt; ~ `q` \\</p>")).toBe("a\\*b\\_c \\[x\\] \\<tag\\> \\~ \\`q\\` \\\\");
+    });
+
+    it("escapes a paragraph line that would start a list, heading or rule", () => {
+        expect(md("<p>1. не список<br/>- і не пункт<br/># не заголовок</p><p>---</p>")).toBe(
+            "1\\. не список\\\n\\- і не пункт\\\n\\# не заголовок\n\n\\---",
+        );
+    });
+
+    it("resolves HTML entities and keeps unknown ones as text", () => {
+        expect(md("<p>a&nbsp;b &mdash; c &amp; d &bogus; &notit;</p>")).toBe("a b — c & d \\&bogus; \\&notit;");
+    });
+
+    it("keeps entity names written as text from turning into characters", () => {
+        expect(md("<p>Пишіть &amp;nbsp; або &amp;#169;</p>")).toBe("Пишіть \\&nbsp; або \\&#169;");
+    });
+
+    it("keeps a trailing hash of a heading and lone list or heading markers", () => {
+        expect(md("<h2>Задача #</h2><p>-</p><p>#</p><p>1.</p>")).toBe("### Задача \\#\n\n\\-\n\n\\#\n\n1\\.");
+    });
+
+    it("puts a line break at the edge of bold text outside the markers", () => {
+        expect(md("<p><strong>Назва<br/></strong>далі</p>")).toBe("**Назва**\\\nдалі");
+    });
+
+    it("renders inline code with a fence longer than its backticks", () => {
+        expect(md("<p><code>a*b</code> <code>x`y</code></p>")).toBe("`a*b` ``x`y``");
+    });
+
+    it("keeps line breaks as hard breaks and folds whitespace", () => {
+        expect(md("<p>  перший   рядок<br/>  другий  </p>")).toBe("перший рядок\\\nдругий");
+    });
+
+    it("renders lists, nested lists and multi-paragraph items", () => {
+        const html = "<ul><li>один<ul><li>вкладений</li></ul></li><li><p>два</p><p>продовження</p></li></ul><ol><li>перший</li><li>другий</li></ol>";
+        expect(md(html)).toBe("- один\n  - вкладений\n- два продовження\n\n1. перший\n2. другий");
+    });
+
+    it("renders quotes, rules, preformatted text and layout cells", () => {
+        const html =
+            "<blockquote><p>цитата</p></blockquote><hr/><pre>x = 1</pre>" +
+            "<ac:layout><ac:layout-section><ac:layout-cell><p>ліва</p></ac:layout-cell><ac:layout-cell><p>права</p></ac:layout-cell></ac:layout-section></ac:layout>";
+        expect(md(html)).toBe("> цитата\n\n---\n\n```\nx = 1\n```\n\nліва\n\nправа");
+    });
+
+    it("maps emoticons to emoji and prefers the emoji fallback Confluence gives", () => {
+        expect(md('<p><ac:emoticon ac:name="tick"/> <ac:emoticon ac:name="blue-star" ac:emoji-fallback="🔵"/></p>')).toBe("✅ 🔵");
+    });
+
+    it("renders the fallback of newer Cloud nodes", () => {
+        expect(md('<ac:adf-extension><ac:adf-node type="x"/><ac:adf-fallback><p>запасний текст</p></ac:adf-fallback></ac:adf-extension>')).toBe(
+            "запасний текст",
+        );
+    });
+
+    it("refuses storage that is not well-formed", () => {
+        expect(() => md("<p>не закрито")).toThrow(StorageParseError);
+    });
+});
+
+describe("tables and tasks", () => {
+    it("renders a table with the first row as the header and escapes pipes", () => {
+        const html = "<table><tbody><tr><th>Назва</th><th>Значення</th></tr><tr><td>a | b</td><td><p>1</p></td></tr></tbody></table>";
+        const result = convert(html);
+        expect(result.markdown).toBe("| Назва | Значення |\n| --- | --- |\n| a \\| b | 1 |");
+        expect(result.warnings).toEqual([]);
+    });
+
+    it("flattens merged cells and block content, with a warning", () => {
+        const html =
+            '<table><tr><td rowspan="2">злите</td><td>1</td></tr><tr><td>2</td></tr><tr><td colspan="2"><ul><li>x</li><li>y</li></ul></td></tr></table>';
+        const result = convert(html);
+        expect(result.markdown).toBe("| злите | 1 |\n| --- | --- |\n|  | 2 |\n| - x - y |  |");
+        expect(result.warnings).toEqual([{ code: "table-flattened" }]);
+    });
+
+    it("clips a row span at the end of the table", () => {
+        expect(md('<table><tr><td rowspan="1000">a</td><td>b</td></tr></table>')).toBe("| a | b |\n| --- | --- |");
+    });
+
+    it("renders task lists as one checklist, nested tasks after their parent", () => {
+        const task = (status: string, text: string, nested = ""): string =>
+            `<ac:task><ac:task-id>1</ac:task-id><ac:task-status>${status}</ac:task-status><ac:task-body>${text}${nested}</ac:task-body></ac:task>`;
+        const html = `<ac:task-list>${task("complete", "зроблено")}${task("incomplete", "<strong>ні</strong>", `<ac:task-list>${task("complete", "підзадача")}</ac:task-list>`)}</ac:task-list>`;
+        expect(md(html)).toBe("- [x] зроблено\n- [ ] **ні**\n- [x] підзадача");
+    });
+});
+
+describe("links, files and people", () => {
+    it("links an imported page to its WikiRazom address", () => {
+        const html = '<p><ac:link><ri:page ri:content-title="Довідник"/><ac:plain-text-link-body><![CDATA[див. <тут>]]></ac:plain-text-link-body></ac:link></p>';
+        expect(convert(html)).toEqual({ markdown: "[див. \\<тут\\>](/p/page1)", warnings: [] });
+    });
+
+    it("links a page outside the import back to Confluence, with a warning", () => {
+        const result = convert('<p><ac:link><ri:page ri:content-title="Інша сторінка" ri:space-key="HR"/></ac:link></p>');
+        expect(result.markdown).toBe("[Інша сторінка](https://wiki.example.test/display/HR/%D0%86%D0%BD%D1%88%D0%B0%20%D1%81%D1%82%D0%BE%D1%80%D1%96%D0%BD%D0%BA%D0%B0)");
+        expect(result.warnings).toEqual([{ code: "link-unresolved", detail: "Інша сторінка" }]);
+    });
+
+    it("keeps the rich link body and drops links to anchors on the same page", () => {
+        const html =
+            '<p><ac:link><ri:page ri:content-title="Довідник"/><ac:link-body><em>курсивне</em> посилання</ac:link-body></ac:link> і <ac:link ac:anchor="x"><ac:plain-text-link-body><![CDATA[якір]]></ac:plain-text-link-body></ac:link></p>';
+        expect(md(html)).toBe("[*курсивне* посилання](/p/page1) і якір");
+    });
+
+    it("links files of this page and of other pages", () => {
+        const html =
+            '<p><ac:link><ri:attachment ri:filename="plan.png"/></ac:link> <ac:link><ri:attachment ri:filename="x.pdf"><ri:page ri:content-title="Довідник"/></ri:attachment></ac:link></p>';
+        expect(md(html)).toBe("[plan.png](/api/attachments/att1) [x.pdf](/api/attachments/att2)");
+    });
+
+    it("renders images and reports the ones whose file is missing", () => {
+        const html =
+            '<p><ac:image ac:alt="схема"><ri:attachment ri:filename="plan.png"/></ac:image><ac:image><ri:attachment ri:filename="lost.png"/></ac:image><ac:image><ri:url ri:value="https://img.example.test/a b.png"/></ac:image></p>';
+        const result = convert(html);
+        expect(result.markdown).toBe("![схема](/api/attachments/att1)![](https://img.example.test/a%20b.png)");
+        expect(result.warnings).toEqual([{ code: "attachment-missing", detail: "lost.png" }]);
+    });
+
+    it("writes a mention as the person's name, or reports an unknown person", () => {
+        const result = convert('<p><ac:link><ri:user ri:userkey="u1"/></ac:link>, <ac:link><ri:user ri:username="ghost"/></ac:link></p>');
+        expect(result.markdown).toBe("Олена Тест, ghost");
+        expect(result.warnings).toEqual([{ code: "user-unknown", detail: "ghost" }]);
+    });
+
+    it("keeps plain links and their text", () => {
+        expect(md('<p><a href="https://example.test/a (1)">сайт</a> <a href="https://example.test/b"></a></p>')).toBe(
+            "[сайт](https://example.test/a%20%281%29) [https://example.test/b](https://example.test/b)",
+        );
+    });
+});
+
+describe("macros", () => {
+    it("turns info, tip, note, warning and panel into callouts", () => {
+        const html = ["info", "tip", "note", "warning", "panel"].map((name) => macro(name, body(`<p>${name}</p>`))).join("");
+        expect(md(html)).toBe(
+            "> [!NOTE]\n> info\n\n> [!TIP]\n> tip\n\n> [!WARNING]\n> note\n\n> [!CAUTION]\n> warning\n\n> [!NOTE]\n> panel",
+        );
+    });
+
+    it("puts a callout title on its first line in bold", () => {
+        expect(md(macro("info", param("title", "Увага*") + body("<p>Рядок 1</p><p>Рядок 2</p>")))).toBe(
+            "> [!NOTE]\n> **Увага\\***\n>\n> Рядок 1\n>\n> Рядок 2",
+        );
+    });
+
+    it("turns code macros into fences that their content cannot close", () => {
+        const code = (language: string, text: string): string =>
+            macro("code", (language ? param("language", language) : "") + `<ac:plain-text-body><![CDATA[${text}]]></ac:plain-text-body>`);
+        expect(md(code("SQL", "SELECT 1 WHERE a < b;"))).toBe("```sql\nSELECT 1 WHERE a < b;\n```");
+        expect(md(code("none", "```\nx\n```"))).toBe("````\n```\nx\n```\n````");
+        expect(md(macro("noformat", "<ac:plain-text-body><![CDATA[plain]]></ac:plain-text-body>"))).toBe("```\nplain\n```");
+        const legacy = '<ac:macro ac:name="code"><ac:default-parameter>Java</ac:default-parameter><ac:plain-text-body><![CDATA[x]]></ac:plain-text-body></ac:macro>';
+        expect(md(legacy)).toBe("```java\nx\n```");
+    });
+
+    it("shows an expand as its title in bold followed by the content", () => {
+        expect(md(macro("expand", param("title", "Деталі") + body("<p>сховане</p>")))).toBe("**Деталі**\n\nсховане");
+        expect(md(macro("expand", body("<p>без заголовка</p>")))).toBe("без заголовка");
+    });
+
+    it("keeps a status in the running text", () => {
+        expect(md(`<p>Стан: ${macro("status", param("colour", "Green") + param("title", "Готово"))}.</p>`)).toBe("Стан: **Готово**.");
+    });
+
+    it("keeps the content of layout macros and drops hidden excerpts", () => {
+        const html = macro("section", body(macro("column", body("<p>колонка</p>")))) + macro("excerpt", param("hidden", "true") + body("<p>прихований</p>"));
+        expect(md(html)).toBe("колонка");
+    });
+
+    it("turns include and file macros into links, and lists the page's attachments", () => {
+        const html =
+            macro("include", param("", '<ac:link><ri:page ri:content-title="Довідник"/></ac:link>')) +
+            macro("view-file", param("name", '<ri:attachment ri:filename="plan.png"/>')) +
+            macro("attachments");
+        expect(md(html)).toBe("[Довідник](/p/page1)\n\n[plan.png](/api/attachments/att1)\n\n- [plan.png](/api/attachments/att1)");
+    });
+
+    it("drops navigation silently and view-time lists with a warning", () => {
+        const result = convert(macro("toc") + macro("children") + macro("recently-updated") + "<p>текст</p>");
+        expect(result).toEqual({ markdown: "текст", warnings: [{ code: "macro-dropped", detail: "recently-updated" }] });
+    });
+
+    it("leaves a visible note for an unknown macro and keeps its content", () => {
+        const result = convert(macro("drawio", param("diagramName", "схема")) + macro("ui-tabs", body("<p>вміст вкладки</p>")));
+        const note = (name: string): string => `> [!WARNING]\n> Макрос «${name}» не перенесено з Confluence. [Оригінал](${SOURCE_URL})`;
+        expect(result.markdown).toBe(`${note("drawio")}\n\n${note("ui-tabs")}\n\nвміст вкладки`);
+        expect(result.warnings).toEqual([
+            { code: "macro-unsupported", detail: "drawio" },
+            { code: "macro-unsupported", detail: "ui-tabs" },
+        ]);
+    });
+
+    it("writes the note in the workspace language", () => {
+        expect(md(macro("drawio"), { labels: IMPORT_LABELS.en })).toBe(
+            `> [!WARNING]\n> The "drawio" macro was not imported from Confluence. [Original](${SOURCE_URL})`,
+        );
+    });
+
+    it("keeps a single Jira issue key and treats an issue list as unknown", () => {
+        const result = convert(`<p>${macro("jira", param("key", "ABC-12"))}</p>` + macro("jira", param("jqlQuery", "project = ABC")));
+        expect(result.markdown.startsWith("ABC-12\n\n> [!WARNING]")).toBe(true);
+        expect(result.warnings).toEqual([{ code: "macro-unsupported", detail: "jira" }]);
+    });
+
+    it("uses converters a team registers for its own macros", () => {
+        const macros = defaultMacros().register("drawio", (call, render) => ({ block: `Діаграма: ${render.text(call.params.get("diagramName")?.children.join("") ?? "")}` }));
+        expect(md(macro("DrawIO", param("diagramName", "схема_1")), { macros })).toBe("Діаграма: схема\\_1");
+    });
+});
+
+describe("canonical form", () => {
+    it("produces Markdown the editor keeps: normalizing it twice changes nothing more", async () => {
+        const html =
+            "<h1>Інструкція</h1><p>Вступ з <strong>жирним</strong>.</p>" +
+            macro("info", param("title", "Важливо") + body("<p>Перший</p><p>Другий</p>")) +
+            "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>" +
+            '<ac:task-list><ac:task><ac:task-status>complete</ac:task-status><ac:task-body>готово</ac:task-body></ac:task></ac:task-list>' +
+            "<ul><li><p>пункт</p><p>з продовженням</p><ul><li>вкладений</li></ul></li></ul>" +
+            macro("code", param("language", "js") + "<ac:plain-text-body><![CDATA[run();]]></ac:plain-text-body>");
+        const once = await normalizeMarkdown(md(html));
+        expect(await normalizeMarkdown(once)).toBe(once);
+        expect(once).toContain("> [!NOTE]\n> **Важливо**");
+        expect(once).toContain("* [x] готово");
+        expect(once).toContain("* пункт з продовженням\n  * вкладений");
+        expect(once).toContain("```js\nrun();\n```");
+    }, 60_000);
+});

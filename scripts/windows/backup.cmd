@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d "%~dp0server"
+cd /d "%~dp0..\..\server"
 if exist "data\pg19.enabled" (
   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File scripts/pg19.ps1 backup
   if errorlevel 1 goto failed

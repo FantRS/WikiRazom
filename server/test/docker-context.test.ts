@@ -1,8 +1,9 @@
 /**
  * Docker build context: secrets (server/.env, root .env, .local-credentials.txt) and load-test output (accounts with
- * plaintext passwords, agent tokens, PostgreSQL data) must not reach the image. The rules in the root .dockerignore are
- * matched here with Docker's semantics (a rule excludes the path and everything below it; a double-star segment matches
- * zero or more directories; the last matching rule wins), so a regression fails in the unit run without needing Docker.
+ * plaintext passwords, agent tokens, PostgreSQL data) must not reach an image. The rules in the root .dockerignore, shared
+ * by server/Dockerfile and web/Dockerfile, are matched here with Docker's semantics (a rule excludes the path and
+ * everything below it; a double-star segment matches zero or more directories; the last matching rule wins), so a
+ * regression fails in the unit run without needing Docker.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -77,7 +78,7 @@ describe(".dockerignore keeps load-test output out of the image", () => {
 
 describe(".dockerignore leaves runtime sources in the build context", () => {
     it.each([
-        "Dockerfile",
+        "web/nginx/templates/default.conf.template",
         "studio/client/en.json",
         "studio/client/localize.cjs",
         "package.json",

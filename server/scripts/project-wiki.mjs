@@ -59,7 +59,7 @@ async function run() {
   const client=new Client({name:"wiki-git",version:"1.0"});
   let tokenId;
   try {
-    const work=plan(root,join(root,"docs","git-guides"));
+    const work=plan(root,join(root,"docs","internal","git-guides"));
     const fingerprint=JSON.stringify(work);
     if(lastPlan===fingerprint)return;
     const {token,info}=await svc.createToken(owner,agent.id,{name:"Git sync",spaceIds:[space.id],

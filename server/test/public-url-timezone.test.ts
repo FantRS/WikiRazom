@@ -1,5 +1,5 @@
 /**
- * PUBLIC_URL and TZ for the Docker stack, checked without Docker: the app service's environment in docker-compose.yml,
+ * PUBLIC_URL and TZ for the Docker stack, checked without Docker: the server service's environment in docker-compose.yml,
  * the README quick start that writes .env, the start-up order in index.ts (the settings store before the studio), and
  * general.publicUrl, the setting the studio takes its public address from.
  */
@@ -40,13 +40,13 @@ function serviceEnvironment(service: string): Map<string, string> {
     return env;
 }
 
-describe("docker-compose.yml app service", () => {
+describe("docker-compose.yml server service", () => {
     it("requires PUBLIC_URL from .env instead of letting the server fall back to localhost", () => {
-        expect(serviceEnvironment("app").get("PUBLIC_URL")).toMatch(/^\$\{PUBLIC_URL:\?[^}]+\}$/);
+        expect(serviceEnvironment("server").get("PUBLIC_URL")).toMatch(/^\$\{PUBLIC_URL:\?[^}]+\}$/);
     });
 
     it("sets the process timezone from APP_TZ, defaulting to Europe/Kyiv (the container otherwise runs in UTC)", () => {
-        expect(serviceEnvironment("app").get("TZ")).toBe("${APP_TZ:-Europe/Kyiv}");
+        expect(serviceEnvironment("server").get("TZ")).toBe("${APP_TZ:-Europe/Kyiv}");
         expect(() => new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Kyiv" })).not.toThrow();
     });
 });

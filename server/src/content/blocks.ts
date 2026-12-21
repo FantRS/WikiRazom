@@ -78,20 +78,23 @@ export function mathProblems(tex: string): string[] {
     return problems;
 }
 
-function fence(language: string, source: string): string {
-    return `\`\`\`${language}\n${source.replace(/\n+$/, "")}\n\`\`\``;
+/** A fenced code block whose fence is longer than any backtick run in the source, so the source cannot close it. */
+export function codeFence(language: string, source: string): string {
+    const longest = Math.max(0, ...(source.match(/`+/g) ?? []).map((run) => run.length));
+    const marks = "`".repeat(Math.max(3, longest + 1));
+    return `${marks}${language}\n${source.replace(/\n+$/, "")}\n${marks}`;
 }
 
 export function mermaidFence(source: string): string {
     const problems = mermaidProblems(source);
     if (problems.length) throw badRequest(problems.join("; "));
-    return fence("mermaid", source.trim());
+    return codeFence("mermaid", source.trim());
 }
 
 export function mathFence(tex: string): string {
     const problems = mathProblems(tex);
     if (problems.length) throw badRequest(problems.join("; "));
-    return fence("math", tex.trim());
+    return codeFence("math", tex.trim());
 }
 
 export const CALLOUT_KINDS = ["note", "tip", "important", "warning", "caution"] as const;

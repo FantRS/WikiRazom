@@ -30,7 +30,7 @@ function queryText(req: FastifyRequest, key: string): string | undefined {
     return typeof raw === "string" && raw !== "" ? raw : undefined;
 }
 
-/** Discovery endpoints (docs/design-audit.md). Permission rules live in discovery.ts and permissions.ts. */
+/** Discovery endpoints (docs/API.md). Permission rules live in discovery.ts and permissions.ts. */
 export function registerDiscoveryRoutes(app: FastifyInstance, { db }: RouteCtx): void {
     app.get("/api/discovery/recent-changes", async (req) =>
         recentChanges(db, actorOf(req), {

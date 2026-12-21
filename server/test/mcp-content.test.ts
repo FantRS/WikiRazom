@@ -115,6 +115,11 @@ describe("markdown scan", () => {
         expect(scan.headings.map((h) => h.id)).toEqual(["вступ-0", "вступ-1"]);
     });
 
+    it("keeps ``` lines inside a longer fence as code, as CommonMark does", () => {
+        const md = "## Вступ\n\n````md\n```bash\n# install\n```\n````\n\n## Кінець";
+        expect(scanDocument(md).headings.map((h) => h.text)).toEqual(["Вступ", "Кінець"]);
+    });
+
     it("computes the direct body and the subtree end", () => {
         const scan = scanDocument(CANON);
         const details = findHeading(scan.headings, "деталі-0");

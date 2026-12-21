@@ -70,8 +70,8 @@ jobs:
           export COMPOSE_FILE=docker-compose.yml:compose.clamav.yaml
           docker compose config --quiet
           docker compose up -d --wait --wait-timeout 480 clamav
-          docker compose build app
-          docker compose run --rm -T --no-deps app node --import tsx --input-type=module -e '
+          docker compose build server
+          docker compose run --rm -T --no-deps server node --import tsx --input-type=module -e '
             import { scanFile } from "./server/src/scanner.ts";
             if (process.env.WIKI_SCAN !== "clamav") throw Error("Scanner configuration missing");
             await scanFile(Buffer.from("WikiRazom scanner test"));

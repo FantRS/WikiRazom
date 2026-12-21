@@ -1,6 +1,6 @@
 # WikiRazom
 
-[English](README.md) · [План оптимізації](docs/performance-plan.md)
+[English](README.md)
 
 ## Чисте встановлення
 
@@ -10,15 +10,14 @@
 npm run quickstart
 ```
 
-Для PostgreSQL використовуйте **Зупинити WikiRazom.cmd**. Для окремої інсталяції PGlite використовуйте `npm run stop`. Перед закриттям PGlite має завершити запис на диск. Дані живуть у `server/data/pglite`, схеми у `server/data/studio`. Не копіюйте сюди файли бази з іншої вікі. Копіювання вихідного коду не переносить сторінки й облікові записи.
+Для PostgreSQL використовуйте **scripts\windows\stop.cmd**. Для окремої інсталяції PGlite використовуйте `npm run stop`. Перед закриттям PGlite має завершити запис на диск. Дані живуть у `server/data/pglite`, схеми у `server/data/studio`. Не копіюйте сюди файли бази з іншої вікі. Копіювання вихідного коду не переносить сторінки й облікові записи.
 
-Щоб зберегти локальні дані, зупиніть вікі, двічі натисніть **Резервна копія WikiRazom.cmd** і дочекайтеся повідомлення про створення архіву в `server/backups`. Перенесіть архів на інший захищений носій. Копія містить приватні дані команди. Після цього можна знову запустити вікі.
+Щоб зберегти локальні дані, зупиніть вікі, двічі натисніть **scripts\windows\backup.cmd** і дочекайтеся повідомлення про створення архіву в `server/backups`. Перенесіть архів на інший захищений носій. Копія містить приватні дані команди. Після цього можна знову запустити вікі.
 
 Майстер доступний на порожній локальній PGlite або через налаштований локальний профіль PostgreSQL 19 поза production. На ПК із кількома користувачами створіть першого адміністратора через CLI до запуску сервера. У режимі `npm start` вебреєстрацію вимкнено. Для чистої серверної інсталяції задайте в середовищі `WIKIRAZOM_ADMIN_EMAIL`, `WIKIRAZOM_ADMIN_NAME` та `WIKIRAZOM_ADMIN_PASSWORD`, виконайте `npm run setup` з тією ж конфігурацією БД, приберіть змінні адміністратора й запустіть `npm start`. Для PostgreSQL задайте `DATABASE_URL`. Команда відмовиться створювати другого власника.
 
 `npm run seed` призначено тільки для окремої демобази з вигаданими прикладами. Для звичайного запуску її не виконуйте. Розробка інтерфейсу через `npm run dev:web` використовує порт 5173 і проксі на порт 3000. Для порту 3426 задайте `API_TARGET=http://127.0.0.1:3426`.
 
-Дивіться також [перевірку готовності та сценарії користування](docs/readiness.md).
 
 ## Підключення агента
 
@@ -206,19 +205,19 @@ Docker: в образі `node` немає `pg_dump`, тому unified-архів
 не розшифрує секрети з адмінки (SMTP, Telegram, ключі ШІ): їх доведеться ввести знову.
 
 ```bash
-docker compose stop app      # сервер не пише під час копіювання, знімок узгоджений
+docker compose stop server      # сервер не пише під час копіювання, знімок узгоджений
 docker compose exec -T postgres pg_dump -U wikirazom -d wikirazom --format=custom > wiki.dump
-docker compose run --rm --no-deps -T app sh -c "tar -czf - -C /app/data ." > appdata.tar.gz
-docker compose start app
+docker compose run --rm --no-deps -T server sh -c "tar -czf - -C /app/data ." > appdata.tar.gz
+docker compose start server
 ```
 
 Відновлення (postgres має працювати; на новому сервері спершу `docker compose up -d postgres`):
 
 ```bash
-docker compose stop app
+docker compose stop server
 docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --no-acl -U wikirazom -d wikirazom < wiki.dump
-docker compose run --rm --no-deps -T app sh -c "tar -xzf - -C /app/data" < appdata.tar.gz
-docker compose start app
+docker compose run --rm --no-deps -T server sh -c "tar -xzf - -C /app/data" < appdata.tar.gz
+docker compose start server
 ```
 
 `tar` поверх непорожнього тому не прибирає файли, яких немає в архіві: для повного відновлення беріть порожній том.
@@ -227,9 +226,9 @@ docker compose start app
 секрети, і збереження секрету відхилиться з 409):
 
 ```bash
-docker compose exec app cat /app/data/settings.key                  # ключ у base64, один рядок
+docker compose exec server cat /app/data/settings.key                  # ключ у base64, один рядок
 echo "SETTINGS_ENCRYPTION_KEY=<рядок з попередньої команди>" >> .env
-docker compose up -d app
+docker compose up -d server web
 ```
 
 `docker-compose.yml` передає `SETTINGS_ENCRYPTION_KEY` із `.env` у контейнер; якщо змінної немає, ключ береться з `settings.key`.
@@ -263,15 +262,17 @@ npm run stop -- --data ./data      # якщо сервер працює з ін�
 
 Швидкий старт (Docker Compose)
 
+Compose запускає два контейнери застосунку: `web` (сайт на nginx, він же передає API на сервер) на 127.0.0.1:3000 і `server` (API, MCP, Студія, фонові задачі) на 127.0.0.1:3001 для інших сервісів і агентів; порт сервера змінює `SERVER_PORT`. Кожен можна перезапустити чи оновити окремо.
+
 Для першого запуску задайте `POSTGRES_PASSWORD` та `PUBLIC_URL` і виконайте `bash scripts/deploy.sh`. Скрипт запитає дані адміністратора. Для повторного запуску використовуйте `docker compose up -d --wait`. Якщо налаштовуєте вручну, передайте змінні адміністратора через середовище.
 
 ```bash
 printf 'POSTGRES_PASSWORD=придумайте_пароль_латиницею_і_цифрами\nPUBLIC_URL=https://ваш.домен\n' > .env
-docker compose build app
+docker compose build server web
 docker compose up -d postgres
 # Змінні адміністратора передаються з середовища лише на час першого запуску.
-docker compose run --rm -e WIKIRAZOM_ADMIN_EMAIL -e WIKIRAZOM_ADMIN_NAME -e WIKIRAZOM_ADMIN_PASSWORD app node --import tsx server/src/setup.ts
-docker compose up -d app
+docker compose run --rm -e WIKIRAZOM_ADMIN_EMAIL -e WIKIRAZOM_ADMIN_NAME -e WIKIRAZOM_ADMIN_PASSWORD server node --import tsx server/src/setup.ts
+docker compose up -d server web
 ```
 
 - Сервіси: `postgres:17` з томом `pgdata` і healthcheck (`pg_isready`); `app` чекає на здорову базу, перезапускається
