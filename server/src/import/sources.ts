@@ -5,7 +5,7 @@
  */
 import type { Db } from "../db.js";
 
-export type SourceKind = "space" | "page" | "attachment";
+export type SourceKind = "space" | "page" | "attachment" | "comment";
 
 export interface SourceRecord {
     kind: SourceKind;

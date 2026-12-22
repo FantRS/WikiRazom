@@ -8,6 +8,8 @@ export interface ImportLabels {
     expand: string;
     sourceNote: string;
     revisionMessage: string;
+    /** First line of a comment whose Confluence author has no account in the wiki. */
+    commentBy(name: string): string;
 }
 
 export const IMPORT_LABELS: Readonly<Record<ImportLocale, ImportLabels>> = {
@@ -17,6 +19,7 @@ export const IMPORT_LABELS: Readonly<Record<ImportLocale, ImportLabels>> = {
         expand: "Розгорнути",
         sourceNote: "Імпортовано з Confluence",
         revisionMessage: "Імпорт з Confluence",
+        commentBy: (name) => `*Автор у Confluence: ${name}*`,
     },
     en: {
         macroNotImported: (name) => `The "${name}" macro was not imported from Confluence.`,
@@ -24,6 +27,7 @@ export const IMPORT_LABELS: Readonly<Record<ImportLocale, ImportLabels>> = {
         expand: "Expand",
         sourceNote: "Imported from Confluence",
         revisionMessage: "Imported from Confluence",
+        commentBy: (name) => `*Author in Confluence: ${name}*`,
     },
 };
 

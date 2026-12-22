@@ -10,6 +10,10 @@ import { type Db, newId, openDb } from "../src/db.js";
 import { ConfluenceClient } from "../src/import/confluence/client.js";
 import { type ConfluenceImportOptions, importConfluence, type PagePreview, type PageReport } from "../src/import/confluence/run.js";
 import { createServices } from "../src/services.js";
+import { settingsFor } from "../src/settings/store.js";
+import { verifyPassword } from "../src/auth.js";
+import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
+import { directoryExport } from "./helpers/confluence-directory.js";
 import type { Actor } from "../src/types.js";
 import { FakeConfluence } from "./helpers/confluence-fake.js";
 
@@ -267,5 +271,339 @@ describe("Confluence import selection", () => {
         expect(child.action).toBe("created");
         const page = await svc.getPage(admin, child.targetId!);
         expect(page).toMatchObject({ spaceKey: "NEW", parentId: null });
+    });
+});
+
+describe("Confluence import permissions", () => {
+    const ann = "ann@test.local";
+    const bob = "bob@test.local";
+    const users: Record<string, string> = {};
+    const level = async (email: string, pageId: string) =>
+        (await svc.effectiveLevel(admin, { principalType: "user", principalId: users[email], resourceType: "page", resourceId: pageId })).level;
+    const grantsOf = async (pageId: string) =>
+        Object.fromEntries((await svc.listGrants(admin, "page", pageId)).map((g) => [g.principalName, g.level]));
+
+    beforeAll(async () => {
+        for (const email of [ann, bob]) users[email] = (await svc.createUser(admin, { email, name: email, password: "user-pass-12345" })).id;
+        fake.groups.writers = [ann, "new@test.local"];
+        fake.spaces.push({ key: "ACL", name: "Доступ" }, { key: "SEC", name: "Без прав" });
+        fake.spacePermissions.ACL = [
+            { type: "VIEWSPACE", groupName: "confluence-users" },
+            { type: "VIEWSPACE" },
+            { type: "EDITSPACE", groupName: "writers" },
+            { type: "EXPORTSPACE", groupName: "writers" },
+        ];
+        fake.pages.push(
+            { id: "p1", space: "ACL", title: "Відкрита" },
+            { id: "p2", space: "ACL", title: "Закрита", restrictions: { read: { users: [ann, "ghost"] } } },
+            { id: "p3", space: "ACL", title: "Під закритою", parentId: "p2" },
+            { id: "p4", space: "ACL", title: "Лише читання", restrictions: { update: { users: [ann] } } },
+            { id: "p5", space: "ACL", title: "Під лише читанням", parentId: "p4" },
+            { id: "p6", space: "ACL", title: "Для всіх", restrictions: { read: { groups: ["confluence-users"] } } },
+            { id: "q1", space: "SEC", title: "Сторінка", restrictions: { read: { users: [ann] } } },
+        );
+    });
+
+    it("plans grants on a dry run without writing grants, groups or users", async () => {
+        const { reports } = await runImport({ select: { spaces: ["ACL"] }, permissions: true, users: "create", dryRun: true });
+        const planned = Object.fromEntries(reports.map((r) => [r.title, r.grants?.map((g) => `${g.principal}=${g.level}`)]));
+        expect(planned).toEqual({
+            Відкрита: undefined,
+            Закрита: ["everyone=none", `${ann}=edit`],
+            "Під закритою": undefined,
+            "Лише читання": ["everyone=read", "writers=comment", `${ann}=edit`],
+            "Під лише читанням": ["everyone=read", "writers=edit"],
+            "Для всіх": undefined,
+        });
+        expect((await svc.listGroups(admin)).map((g) => g.name)).not.toContain("writers");
+        expect((await svc.listUsers(admin)).map((u) => u.email)).not.toContain("new@test.local");
+    });
+
+    it("imports space permissions and page restrictions as grants that give the same access as in Confluence", async () => {
+        const { summary, byTitle } = await runImport({ select: { spaces: ["ACL"] }, permissions: true });
+        const id = (title: string) => byTitle(title).targetId!;
+        const space = await svc.getSpace(admin, "ACL");
+        expect(Object.fromEntries((await svc.listGrants(admin, "space", space.id)).map((g) => [g.principalName, g.level]))).toEqual({ Всі: "read", writers: "edit" });
+        expect((await svc.listGroups(admin)).find((g) => g.name === "writers")?.members.map((m) => m.id)).toEqual([users[ann]]);
+
+        expect(await grantsOf(id("Закрита"))).toEqual({ Всі: "none", [ann]: "edit" });
+        expect(await grantsOf(id("Під закритою"))).toEqual({});
+        expect(await grantsOf(id("Для всіх"))).toEqual({});
+        const access: Record<string, string[]> = {};
+        for (const title of ["Відкрита", "Закрита", "Під закритою", "Лише читання", "Під лише читанням"]) access[title] = [await level(ann, id(title)), await level(bob, id(title))];
+        expect(access).toEqual({
+            Відкрита: ["edit", "read"],
+            Закрита: ["edit", "none"],
+            "Під закритою": ["edit", "none"],
+            "Лише читання": ["edit", "read"],
+            "Під лише читанням": ["edit", "read"],
+        });
+        expect(summary.unknownUsers).toEqual(expect.arrayContaining(["username:ghost", "username:new@test.local"]));
+        expect(summary.warnings["anonymous-access-dropped"]).toBe(1);
+    });
+
+    it("creates missing people with --users create and adds them to their groups, keeping agents and changing no grant that is in place", async () => {
+        const writers = (await svc.listGroups(admin)).find((g) => g.name === "writers")!;
+        const agent = await svc.createAgent(admin, { name: "Бот" });
+        await svc.setGroupMembers(admin, writers.id, [{ type: "user", id: users[ann] }, { type: "agent", id: agent.id }]);
+        const off = await svc.createUser(admin, { email: "off@test.local", name: "Вимкнений", password: "user-pass-12345" });
+        await svc.updateUser(admin, off.id, { disabled: true });
+        fake.groups.writers.push("off@test.local", "outside@elsewhere.test");
+        const before = await db.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'grant.set'");
+        const settings = settingsFor(db);
+        await settings.update(admin, { "security.allowedEmailDomains": ["test.local"] });
+        try {
+            const { summary } = await runImport({ select: { spaces: ["ACL"] }, permissions: true, users: "create" });
+            const created = (await svc.listUsers(admin)).find((u) => u.email === "new@test.local");
+            expect(created).toBeDefined();
+            const members = (await svc.listGroups(admin)).find((g) => g.name === "writers")!.members.map((m) => `${m.type}:${m.id}`).sort();
+            expect(members).toEqual([`user:${users[ann]}`, `user:${created!.id}`, `agent:${agent.id}`].sort());
+            expect((await svc.listUsers(admin)).filter((u) => u.email === "off@test.local")).toHaveLength(1);
+            expect(summary.unknownUsers.sort()).toEqual(["username:author", "username:ghost", "username:outside@elsewhere.test"]);
+            expect(await db.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'grant.set'")).toEqual(before);
+        } finally {
+            await settings.update(admin, { "security.allowedEmailDomains": null });
+        }
+    });
+
+    it("creates a person named twice in one restriction once, and leaves out a space group whose members Confluence does not list", async () => {
+        fake.groups.editors = ["dup@test.local"];
+        fake.groups.reviewers = ["dup@test.local"];
+        fake.spacePermissions.ACL.push({ type: "EDITSPACE", groupName: "hidden-directory" });
+        fake.pages.push({ id: "p7", space: "ACL", title: "Двічі", restrictions: { read: { groups: ["editors", "reviewers"] } } });
+        const { summary, byTitle } = await runImport({ select: { spaces: ["ACL"] }, permissions: true, users: "create" });
+        expect(byTitle("Двічі").action).toBe("created");
+        const dup = (await svc.listUsers(admin)).filter((u) => u.email === "dup@test.local");
+        expect(dup).toHaveLength(1);
+        expect(summary.unknownUsers).not.toContain("username:dup@test.local");
+        expect(await svc.listGrants(admin, "page", byTitle("Двічі").targetId!)).toEqual(expect.arrayContaining([expect.objectContaining({ principalId: dup[0].id })]));
+        expect(summary.warnings["permission-holder-skipped"]).toBe(1);
+        expect((await svc.listGroups(admin)).map((g) => g.name)).not.toContain("hidden-directory");
+    });
+
+    it("keeps the wiki's grants of a space whose permissions Confluence does not show, and applies restrictions only once it has some", async () => {
+        const first = await runImport({ select: { spaces: ["SEC"] }, permissions: true });
+        expect(first.summary.warnings).toMatchObject({ "space-permissions-unreadable": 1, "permissions-no-space-grants": 1 });
+        const page = first.byTitle("Сторінка").targetId!;
+        expect(await grantsOf(page)).toEqual({});
+
+        const space = await svc.getSpace(admin, "SEC");
+        await svc.setGrant(admin, { resourceType: "space", resourceId: space.id, principalType: "group", principalId: "everyone", level: "edit" });
+        const second = await runImport({ select: { spaces: ["SEC"] }, permissions: true });
+        expect(second.summary.warnings["permissions-no-space-grants"]).toBeUndefined();
+        expect([await level(ann, page), await level(bob, page)]).toEqual(["edit", "none"]);
+    });
+
+    it("asks again with expand when Confluence lists the people of a restriction only then, as Cloud does", async () => {
+        fake.expandedRestrictions = true;
+        try {
+            const { byTitle, summary } = await runImport({ select: { spaces: ["ACL"] }, permissions: true });
+            expect(summary.pages.failed).toBe(0);
+            expect([await level(ann, byTitle("Закрита").targetId!), await level(bob, byTitle("Закрита").targetId!)]).toEqual(["edit", "none"]);
+        } finally {
+            fake.expandedRestrictions = false;
+        }
+    });
+
+    it("reports the grants a page holds that Confluence does not give, and leaves them in place", async () => {
+        const { byTitle: first } = await runImport({ select: { spaces: ["ACL"] }, permissions: true });
+        const open = first("Відкрита").targetId!;
+        await svc.setGrant(admin, { resourceType: "page", resourceId: open, principalType: "user", principalId: users[bob], level: "edit" });
+        const { byTitle } = await runImport({ select: { spaces: ["ACL"] }, permissions: true });
+        expect(byTitle("Відкрита").warnings).toContainEqual({ code: "grant-not-in-confluence" });
+        expect(byTitle("Лише читання").warnings).not.toContainEqual({ code: "grant-not-in-confluence" });
+        expect(await level(bob, open)).toBe("edit");
+    });
+
+    it("does not create a page whose restrictions could not be read or came without their lists, nor anything below it", async () => {
+        fake.pages.push(
+            { id: "f1", space: "ACL", title: "Збій", storage: "<p>таємно</p>" },
+            { id: "f2", space: "ACL", title: "Під збоєм", parentId: "f1", storage: "<p>теж таємно</p>" },
+            { id: "f3", space: "ACL", title: "Без списків", rawRestrictions: { read: { operation: "read", restrictions: { user: { _expandable: {} }, group: { _expandable: {} } } }, update: {} } },
+        );
+        fake.attachments.push({ id: "fa9", pageId: "f1", title: "salary.txt", data: Buffer.from("таємно"), mediaType: "text/plain" });
+        fake.fail("/rest/api/content/f1/restriction", { status: 500 });
+        const { byTitle } = await runImport({ select: { spaces: ["ACL"] }, permissions: true });
+        const tree = (await svc.getTree(admin, (await svc.getSpace(admin, "ACL")).id)).map((n) => n.title);
+        for (const title of ["Збій", "Під збоєм", "Без списків"]) {
+            expect(byTitle(title)).toMatchObject({ action: "failed", targetId: null });
+            expect(tree).not.toContain(title);
+        }
+        expect(await db.query("SELECT 1 FROM attachments WHERE file_name = 'salary.txt'")).toEqual([]);
+    });
+});
+
+describe("Confluence import directory", () => {
+    const team = ["zed", "boss"];
+    const directory = () =>
+        ConfluenceDirectory.parse(
+            directoryExport(
+                [["zed", "zed@dir.test"], ["boss", "boss@dir.test"], ["gone", "gone@dir.test", { active: "F" }], ["plain", "plain@dir.test", { credential: "{SSHA}x" }], ["keep", "keep@dir.test"]],
+                [
+                    ...["zed", "boss", "gone", "plain", "keep"].map((u): [string, string] => ["confluence-users", u]),
+                    ["confluence-administrators", "boss"],
+                    ["confluence-administrators", "keep"],
+                    ...team.map((u): [string, string] => ["dir-team", u]),
+                    ["   ", "zed"],
+                ],
+                [
+                    [null, "USECONFLUENCE", "confluence-users", null],
+                    [null, "ADMINISTRATECONFLUENCE", "confluence-administrators", null],
+                    ["DIR", "VIEWSPACE", "confluence-users", null],
+                    ["DIR", "EDITSPACE", "dir-team", null],
+                    // Zed may also view on his own: in Confluence that adds to his group's edit.
+                    ["DIR", "VIEWSPACE", null, "zed"],
+                ],
+            ),
+        );
+    const user = async (email: string) => (await svc.listUsers(admin)).find((u) => u.email === email);
+    let keepId: string;
+
+    beforeAll(async () => {
+        keepId = (await svc.createUser(admin, { email: "keep@dir.test", name: "Вже тут", password: "own-pass-12345" })).id;
+        fake.spaces.push({ key: "DIR", name: "Каталог" });
+        fake.pages.push({ id: "dir1", space: "DIR", title: "Для Зеда", restrictions: { read: { users: ["zed"] } } });
+    });
+
+    it("plans accounts on a dry run without creating any", async () => {
+        const { summary } = await runImport({ select: { spaces: [] }, directory: directory(), dryRun: true });
+        expect(summary.accounts).toMatchObject({ created: 4, "made-admin": 1 });
+        expect(await user("zed@dir.test")).toBeUndefined();
+    });
+
+    it("gives every person an account with their Confluence password, admin rights and groups, and takes space permissions from it", async () => {
+        const seen = fake.requests.length;
+        const { summary, byTitle } = await runImport({ select: { spaces: ["DIR"] }, directory: directory(), permissions: true });
+        expect(summary.accounts).toEqual({ created: 4, "made-admin": 1, "random-password": 1, "group-refused": 1 });
+        // The fake's pages are by "author", who has no account; everyone the directory names has one.
+        expect(summary.unknownUsers).toEqual(["username:author"]);
+        expect(fake.requests.slice(seen).some((r) => r.path.includes("/rpc/") || r.path.includes("/group/"))).toBe(false);
+
+        const hashOf = async (email: string) => (await db.one<{ password_hash: string }>("SELECT password_hash FROM users WHERE email = $1", [email]))!.password_hash;
+        expect(await verifyPassword("Пароль-123", await hashOf("zed@dir.test"))).toBe(true);
+        expect(await verifyPassword("own-pass-12345", await hashOf("keep@dir.test"))).toBe(true);
+        expect(await verifyPassword("Пароль-123", await hashOf("plain@dir.test"))).toBe(false);
+        expect([(await user("boss@dir.test"))?.isAdmin, (await user("keep@dir.test"))?.isAdmin, (await user("zed@dir.test"))?.isAdmin]).toEqual([true, true, false]);
+        expect((await user("gone@dir.test"))?.disabled).toBe(true);
+
+        const groups = await svc.listGroups(admin);
+        expect(groups.map((g) => g.name)).not.toContain("confluence-users");
+        const zed = (await user("zed@dir.test"))!.id;
+        const boss = (await user("boss@dir.test"))!.id;
+        expect(groups.find((g) => g.name === "dir-team")?.members.map((m) => m.id).sort()).toEqual([zed, boss].sort());
+        expect(groups.find((g) => g.name === "confluence-administrators")?.members.map((m) => m.id).sort()).toEqual([boss, keepId].sort());
+
+        const space = await svc.getSpace(admin, "DIR");
+        expect(Object.fromEntries((await svc.listGrants(admin, "space", space.id)).map((g) => [g.principalName, g.level]))).toEqual({ Всі: "read", "dir-team": "edit", ZED: "edit" });
+        const level = async (id: string) => (await svc.effectiveLevel(admin, { principalType: "user", principalId: id, resourceType: "page", resourceId: byTitle("Для Зеда").targetId! })).level;
+        // An admin sees every page; a person outside the restriction does not.
+        expect([await level(zed), await level(boss), await level((await user("plain@dir.test"))!.id)]).toEqual(["edit", "admin", "none"]);
+    });
+
+    it("changes nothing on a repeat run", async () => {
+        const before = (await svc.listUsers(admin)).length;
+        const { summary } = await runImport({ select: { spaces: [] }, directory: directory() });
+        expect(summary.accounts).toEqual({ existing: 5, "group-refused": 1 });
+        expect((await svc.listUsers(admin)).length).toBe(before);
+    });
+});
+
+describe("Confluence import authors, comments and favourites", () => {
+    const directory = () =>
+        ConfluenceDirectory.parse(directoryExport([["writer", "writer@au.test"], ["editor", "editor@au.test"]], [], [], [["writer", "au1"], ["editor", "missing"]]));
+    const ids: Record<string, string> = {};
+    const pageRow = (id: string) =>
+        db.one<{ created_by_id: string; created_at: Date; updated_by_id: string; updated_at: Date; version: number }>("SELECT created_by_id, created_at, updated_by_id, updated_at, version FROM pages WHERE id = $1", [id]);
+    const revisions = async (id: string) =>
+        (await db.query<{ version: number; actor_id: string; created_at: Date }>("SELECT version, actor_id, created_at FROM revisions WHERE page_id = $1 ORDER BY version", [id])).map((r) => [r.version, r.actor_id, r.created_at.toISOString()]);
+
+    beforeAll(async () => {
+        for (const name of ["writer", "editor"]) ids[name] = (await svc.createUser(admin, { email: `${name}@au.test`, name, password: "user-pass-12345" })).id;
+        fake.spaces.push({ key: "AU", name: "Автори" });
+        fake.pages.push({ id: "au1", space: "AU", title: "Авторська", storage: "<p>Текст</p>", author: "writer", created: "2025-03-01T10:00:00.000Z", editor: "editor", when: "2025-04-02T11:00:00.000Z", version: 3 });
+        fake.comments.push(
+            { id: "cm1", pageId: "au1", author: "writer", created: "2025-05-01T09:00:00.000Z", body: "<p>Перший</p>" },
+            { id: "cm2", pageId: "au1", author: "editor", created: "2025-05-02T09:00:00.000Z", body: "<p>Про виділене</p>", quote: "важливий текст", resolved: true },
+            { id: "cm3", pageId: "au1", author: "ghost", created: "2025-05-03T09:00:00.000Z", body: "<p>Відповідь</p>", parentId: "cm2" },
+            { id: "cm4", pageId: "au1", author: "writer", created: "2025-05-04T09:00:00.000Z", body: "<p> </p>" },
+        );
+    });
+
+    it("puts the Confluence creator, last editor and their dates on the page and its revisions", async () => {
+        const { byTitle } = await runImport({ select: { spaces: ["AU"] }, directory: directory() });
+        const id = byTitle("Авторська").targetId!;
+        expect(await pageRow(id)).toMatchObject({ created_by_id: ids.writer, created_at: new Date("2025-03-01T10:00:00.000Z"), updated_by_id: ids.editor, updated_at: new Date("2025-04-02T11:00:00.000Z") });
+        expect(await revisions(id)).toEqual([
+            [1, ids.writer, "2025-03-01T10:00:00.000Z"],
+            [2, ids.editor, "2025-04-02T11:00:00.000Z"],
+        ]);
+    });
+
+    it("imports comments by their authors at their times, inline ones on their text, replies with what they answer", async () => {
+        const id = (await svc.getSpace(admin, "AU")).id;
+        const page = (await svc.getTree(admin, id)).find((n) => n.title === "Авторська")!.id;
+        const comments = await svc.listComments(admin, page);
+        expect(comments.map((c) => [c.author.id, c.createdAt, c.body, c.anchor?.quote ?? null, c.resolved])).toEqual([
+            [ids.writer, "2025-05-01T09:00:00.000Z", "Перший", null, false],
+            [ids.editor, "2025-05-02T09:00:00.000Z", "Про виділене", "важливий текст", true],
+            [admin.id, "2025-05-03T09:00:00.000Z", "*Автор у Confluence: ghost*\n\nВідповідь", "важливий текст", false],
+        ]);
+    });
+
+    it("adds only new comments on a repeat run, and keeps the editor of a page edited in the wiki", async () => {
+        const id = (await svc.getSpace(admin, "AU")).id;
+        const page = (await svc.getTree(admin, id)).find((n) => n.title === "Авторська")!.id;
+        const current = await svc.getPage(admin, page);
+        await svc.updatePage(admin, page, { baseVersion: current.version, title: current.title, contentMd: "Змінено у вікі" });
+        fake.comments.push({ id: "cm5", pageId: "au1", author: "editor", created: "2025-06-01T09:00:00.000Z", body: "<p>Новий</p>" });
+        const { byTitle, summary } = await runImport({ select: { spaces: ["AU"] }, directory: directory() });
+        expect([byTitle("Авторська").action, byTitle("Авторська").comments, summary.comments]).toEqual(["skipped", 1, 1]);
+        expect((await svc.listComments(admin, page)).map((c) => c.body).at(-1)).toBe("Новий");
+        expect(await svc.countComments(admin, page)).toBe(4);
+        expect(await pageRow(page)).toMatchObject({ created_by_id: ids.writer, updated_by_id: admin.id });
+    });
+
+    it("adds people's Confluence favourites of the imported pages as their own, once they can read them", async () => {
+        const id = (await svc.getSpace(admin, "AU")).id;
+        const page = (await svc.getTree(admin, id)).find((n) => n.title === "Авторська")!.id;
+        // A space without grants is for admins only: nobody else's favourite fits there yet.
+        expect(await db.query("SELECT user_id FROM favorites WHERE page_id = $1", [page])).toEqual([]);
+        await svc.setGrant(admin, { resourceType: "space", resourceId: id, principalType: "group", principalId: "everyone", level: "read" });
+        for (const run of [1, 2]) {
+            const { summary } = await runImport({ select: { spaces: ["AU"] }, directory: directory() });
+            expect([run, summary.favourites]).toEqual([run, 1]);
+        }
+        expect(await db.query("SELECT user_id FROM favorites WHERE page_id = $1", [page])).toEqual([{ user_id: ids.writer }]);
+    });
+});
+
+describe("Confluence import files", () => {
+    beforeAll(() => {
+        fake.spaces.push({ key: "FILES", name: "Файли" });
+        fake.pages.push({ id: "fl1", space: "FILES", title: "Файли" });
+        fake.attachments.push(
+            { id: "fa1", pageId: "fl1", title: "photo.png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]), mediaType: "image/png" },
+            { id: "fa2", pageId: "fl1", title: "doc.pdf", data: Buffer.from("%PDF-1.4 test"), mediaType: "application/pdf" },
+            { id: "fa3", pageId: "fl1", title: "lost.png", data: Buffer.alloc(0), mediaType: "image/png", lost: true },
+        );
+    });
+
+    it("tries a refused file again only with retryRefused, and reports a file Confluence lost", async () => {
+        const settings = settingsFor(db);
+        const types = settings.get("content.allowedUploadTypes");
+        await settings.update(admin, { "content.allowedUploadTypes": types.filter((t) => t !== "application/pdf") });
+        try {
+            const first = (await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли");
+            expect(first.attachments).toMatchObject({ imported: 1, refused: [{ fileName: "doc.pdf" }, { fileName: "lost.png", reason: "Файлу немає в Confluence" }] });
+            const pageId = first.targetId!;
+            expect((await svc.listAttachments(admin, pageId)).map((f) => f.mimeType)).toEqual(["image/png"]);
+
+            await settings.update(admin, { "content.allowedUploadTypes": types });
+            expect((await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").action).toBe("skipped");
+            const retried = (await runImport({ select: { spaces: ["FILES"] }, retryRefused: true })).byTitle("Файли");
+            expect(retried).toMatchObject({ action: "updated", attachments: { imported: 1, refused: [{ fileName: "lost.png" }] } });
+        } finally {
+            await settings.update(admin, { "content.allowedUploadTypes": types });
+        }
     });
 });

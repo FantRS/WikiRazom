@@ -10,7 +10,9 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type ConfluenceAuth, ConfluenceClient } from "../src/import/confluence/client.js";
+import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
 import { importConfluence, type ImportSelection, type ImportSummary, type PagePreview, type PageReport } from "../src/import/confluence/run.js";
+import type { UserPolicy } from "../src/import/confluence/principals.js";
 import { createServices } from "../src/services.js";
 import { adminActor, withToolDb } from "../src/tool-db.js";
 
@@ -24,6 +26,13 @@ const USAGE = `Використання: npm run import:confluence -w server -- 
   --report FILE           звіт JSON Lines, рядок на сторінку
   --source-note           на початку сторінки примітка з посиланням на оригінал
   --recreate-deleted      створити знову сторінки, видалені у вікі після попереднього імпорту
+  --retry-refused         спробувати знову файли, які вікі відхилила раніше (наприклад, після дозволу типу)
+  --permissions           перенести права просторів і обмеження сторінок
+  --users existing|create з --permissions: людей без облікового запису лише показати у звіті (типово) або створити
+  --user-map FILE         CSV «користувач Confluence,email» для Confluence, що не показує пошту
+  --directory FILE        вивантаження людей, груп і прав з бази Confluence Server/DC (запит у docs/import-confluence.md):
+                          кожен отримує обліковий запис зі своїм паролем; права просторів беруться звідти.
+                          Без --space, --pages і --cql переносить лише людей і групи
   --concurrency N         одночасних запитів до Confluence (типово 4)
 Доступ: CONFLUENCE_USER і CONFLUENCE_PASSWORD (або API-токен Cloud) чи CONFLUENCE_TOKEN (персональний токен Data Center).`;
 
@@ -43,6 +52,11 @@ const parse = () =>
         report: { type: "string" },
         "source-note": { type: "boolean" },
         "recreate-deleted": { type: "boolean" },
+        "retry-refused": { type: "boolean" },
+        permissions: { type: "boolean" },
+        users: { type: "string" },
+        "user-map": { type: "string" },
+        directory: { type: "string" },
         concurrency: { type: "string" },
         help: { type: "boolean", short: "h" },
     },
@@ -53,7 +67,7 @@ type Args = ReturnType<typeof parse>;
 function selection(args: Args): ImportSelection {
     const pageIds = args.pages ? readFileSync(args.pages, "utf8").split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
     const select = { spaces: args.space ?? [], pageIds, cql: args.cql };
-    if (!select.spaces.length && !pageIds.length && !select.cql) throw new UsageError("Вкажіть що імпортувати: --space, --pages або --cql");
+    if (!select.spaces.length && !pageIds.length && !select.cql && !args.directory) throw new UsageError("Вкажіть що імпортувати: --space, --pages, --cql або --directory");
     return select;
 }
 
@@ -65,6 +79,19 @@ function targets(args: Args): Record<string, string> {
             return [from, to];
         }),
     );
+}
+
+function users(args: Args): UserPolicy {
+    const value = args.users ?? "existing";
+    if (value !== "existing" && value !== "create") throw new UsageError(`--users очікує existing або create, отримано «${value}»`);
+    return value;
+}
+
+/** Lines "user,email"; a header or a line without an address is skipped. */
+function userMap(file: string | undefined): Map<string, string> {
+    if (!file) return new Map();
+    const pairs = readFileSync(file, "utf8").split(/\r?\n/).map((line) => line.split(",").map((cell) => cell.trim()));
+    return new Map(pairs.filter(([user, email]) => user && email?.includes("@")).map(([user, email]): [string, string] => [user, email]));
 }
 
 function auth(env: NodeJS.ProcessEnv): ConfluenceAuth | undefined {
@@ -97,6 +124,8 @@ function printSummary(summary: ImportSummary): void {
     console.log(`Сторінки: ${counts(summary.pages)}`);
     console.log(`Попередження: ${counts(summary.warnings)}`);
     console.log(`Файли не прийнято: ${counts(summary.refusedFiles)}`);
+    if (summary.accounts) console.log(`Облікові записи: ${counts(summary.accounts)}`);
+    console.log(`Коментарі: ${summary.comments}${summary.favourites === undefined ? "" : `, обране: ${summary.favourites}`}`);
     if (summary.unknownUsers.length) console.log(`Невідомі користувачі: ${summary.unknownUsers.join(", ")}`);
 }
 
@@ -113,7 +142,14 @@ async function main(): Promise<void> {
     if (!args.url || !args.as) throw new UsageError("Потрібні --url і --as");
     const as = args.as;
     if (args.out && !args["dry-run"]) throw new UsageError("--out працює лише з --dry-run");
+    if ((args.users || args["user-map"]) && !args.permissions) throw new UsageError("--users і --user-map працюють лише з --permissions");
     const select = selection(args);
+    const access = {
+        permissions: args.permissions,
+        users: users(args),
+        userMap: userMap(args["user-map"]),
+        directory: args.directory ? await ConfluenceDirectory.read(args.directory) : undefined,
+    };
     const client = new ConfluenceClient({ baseUrl: args.url, auth: auth(process.env), concurrency: args.concurrency ? Number(args.concurrency) : undefined });
 
     // Opened before the data directory is taken: a bad path fails here, with nothing to release.
@@ -130,6 +166,8 @@ async function main(): Promise<void> {
                 dryRun: args["dry-run"],
                 sourceNote: args["source-note"],
                 recreateDeleted: args["recreate-deleted"],
+                retryRefused: args["retry-refused"],
+                ...access,
                 onPage: (page) => {
                     progress(page);
                     if (report !== undefined) writeSync(report, `${JSON.stringify(page)}\n`);

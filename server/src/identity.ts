@@ -25,6 +25,31 @@ export function normalizeEmail(raw: unknown): string {
     return trimmed.normalize("NFKC").toLowerCase();
 }
 
+/** RFC 5321 limit on a whole address. Longer input is refused before any scan of it. */
+const MAX_EMAIL_CHARS = 254;
+
+/**
+ * Plausible address: one "@", a non-empty local part, a domain with a dot that is neither first nor last, no whitespace.
+ * Linear time (the former pattern backtracked quadratically on long dotted domains).
+ */
+/** The normalized address when `raw` is a plausible one, else undefined: for matching imported people, where a bad address matches nobody. */
+export function plausibleEmail(raw: unknown): string | undefined {
+    try {
+        const email = normalizeEmail(raw);
+        return isPlausibleEmail(email) ? email : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+export function isPlausibleEmail(s: string): boolean {
+    if (s.length > MAX_EMAIL_CHARS || /\s/.test(s)) return false;
+    const at = s.indexOf("@");
+    if (at < 1 || s.indexOf("@", at + 1) !== -1) return false;
+    const domain = s.slice(at + 1);
+    return domain.length >= 3 && domain.slice(1, -1).includes(".");
+}
+
 /** Canonical display name for groups and agents: NFC, surrounding whitespace removed. */
 export function normalizeName(raw: string): string {
     return raw.normalize("NFC").trim();

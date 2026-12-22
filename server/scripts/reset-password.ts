@@ -6,24 +6,14 @@
  * setup password left in .env is never reused by accident. The password rules of the workspace apply, and every
  * session of the account ends, as when an administrator changes it in the wiki.
  */
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { randomPassword } from "../src/auth.js";
 import { createServices } from "../src/services.js";
-import { settingsFor } from "../src/settings/store.js";
 import { adminActor, withToolDb } from "../src/tool-db.js";
 
 const USAGE = `Використання: npm run reset-password -w server -- --email <email адміністратора> [--password-from-env]
 Без --password-from-env новий пароль генерується і показується один раз; з ним береться з WIKIRAZOM_ADMIN_PASSWORD.`;
-
-/** At least 24 characters and the workspace's minimum, with letters and digits for the "letters and digits" rule. */
-function randomPassword(minLength: number): string {
-    const length = Math.max(24, minLength);
-    for (;;) {
-        const value = randomBytes(length).toString("base64url").slice(0, length);
-        if (/\d/.test(value) && /[a-z]/i.test(value)) return value;
-    }
-}
 
 async function main(): Promise<void> {
     const { values } = parseArgs({
@@ -40,7 +30,7 @@ async function main(): Promise<void> {
     if (given && !process.env.WIKIRAZOM_ADMIN_PASSWORD) throw new Error("--password-from-env потребує WIKIRAZOM_ADMIN_PASSWORD");
     const { email, password } = await withToolDb(async (db) => {
         const admin = await adminActor(db, values.email!);
-        const password = given ? process.env.WIKIRAZOM_ADMIN_PASSWORD! : randomPassword(settingsFor(db).get("security.passwordMinLength"));
+        const password = given ? process.env.WIKIRAZOM_ADMIN_PASSWORD! : randomPassword(db);
         await createServices(db).updateUser(admin, admin.id, { password });
         return { email: admin.email, password };
     });

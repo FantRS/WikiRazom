@@ -50,10 +50,13 @@ export type WarningCode =
     | "user-unknown"
     | "table-flattened"
     // Set by the importer, not the converter: a label longer than a tag allows, a home page the space could not pin,
-    // an old file version that could not be removed.
+    // an old file version that could not be removed, a restriction list Confluence cut short.
     | "label-dropped"
     | "home-not-pinned"
-    | "file-not-removed";
+    | "file-not-removed"
+    | "restriction-truncated"
+    | "comment-skipped"
+    | "grant-not-in-confluence";
 
 export interface ImportWarning {
     code: WarningCode;

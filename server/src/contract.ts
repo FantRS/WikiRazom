@@ -408,7 +408,8 @@ export interface Services {
 
     // ---- admin (workspace admin only, humans only)
     listUsers(a: Actor): Promise<UserDto[]>;
-    createUser(a: Actor, i: { email: string; name: string; password: string; isAdmin?: boolean }): Promise<UserDto>;
+    /** With `passwordHash` (an import only, never from the API): the hash another system made, kept until the next sign-in. */
+    createUser(a: Actor, i: { email: string; name: string; isAdmin?: boolean; disabled?: boolean } & ({ password: string } | { passwordHash: string })): Promise<UserDto>;
     updateUser(a: Actor, id: string, i: { name?: string; isAdmin?: boolean; disabled?: boolean; password?: string }): Promise<UserDto>;
     listGroups(a: Actor): Promise<GroupDto[]>;
     createGroup(a: Actor, i: { name: string; description?: string }): Promise<GroupDto>;

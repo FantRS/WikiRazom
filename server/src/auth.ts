@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { createHash, pbkdf2 as pbkdf2Cb, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Db } from "./db.js";
 import { newId } from "./db.js";
@@ -6,6 +6,21 @@ import { settingsFor } from "./settings/store.js";
 import { type Actor, badRequest, isLevel, type Level, type TokenScope } from "./types.js";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
+const pbkdf2 = promisify(pbkdf2Cb);
+
+/**
+ * Atlassian's {PKCS5S2} (Confluence, Jira, Crowd): PBKDF2-HMAC-SHA1, 10 000 rounds, a 16-byte salt and a 32-byte key,
+ * base64 together. Accepted for accounts imported with their old password, and replaced by scrypt at their first sign-in.
+ */
+const PKCS5S2 = "{PKCS5S2}";
+function pkcs5s2(stored: string): { salt: Buffer; key: Buffer } | undefined {
+    if (!stored.startsWith(PKCS5S2)) return undefined;
+    const raw = Buffer.from(stored.slice(PKCS5S2.length), "base64");
+    return raw.length === 48 ? { salt: raw.subarray(0, 16), key: raw.subarray(16) } : undefined;
+}
+
+/** Whether `stored` is a password hash this server can check: its own, or one imported from Atlassian. */
+export const isPasswordHash = (stored: string): boolean => pkcs5s2(stored) !== undefined || /^scrypt\$[^$]+\$[^$]+$/.test(stored);
 
 export async function hashPassword(password: string): Promise<string> {
     const salt = randomBytes(16);
@@ -13,12 +28,36 @@ export async function hashPassword(password: string): Promise<string> {
     return `scrypt$${salt.toString("base64")}$${key.toString("base64")}`;
 }
 
+/**
+ * A random password nobody is shown or told, unless a tool prints it once: at least 24 characters and the workspace's
+ * minimum, with letters and digits, so it passes the workspace's password rules.
+ */
+export function randomPassword(db: Db): string {
+    const length = Math.max(24, settingsFor(db).get("security.passwordMinLength"));
+    for (;;) {
+        const value = randomBytes(length).toString("base64url").slice(0, length);
+        if (/\d/.test(value) && /[a-z]/i.test(value)) return value;
+    }
+}
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+    const imported = pkcs5s2(stored);
+    if (imported) {
+        // As long as a scrypt check, so the time of a refusal does not tell which accounts still hold an imported hash.
+        const [key] = await Promise.all([pbkdf2(password, imported.salt, 10_000, 32, "sha1"), scrypt(password, imported.salt, 64)]);
+        return timingSafeEqual(key, imported.key);
+    }
     const [kind, saltB64, keyB64] = stored.split("$");
     if (kind !== "scrypt" || !saltB64 || !keyB64) return false;
     const expected = Buffer.from(keyB64, "base64");
     const key = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length);
     return timingSafeEqual(key, expected);
+}
+
+/** After a sign-in proved the password: an imported hash is replaced by this server's own, unless it changed meanwhile. */
+export async function upgradePasswordHash(db: Db, userId: string, password: string, stored: string): Promise<void> {
+    if (!pkcs5s2(stored)) return;
+    await db.query("UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", [userId, stored, await hashPassword(password)]);
 }
 
 export const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");

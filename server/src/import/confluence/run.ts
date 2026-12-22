@@ -1,18 +1,23 @@
 /**
  * Confluence → WikiRazom import (docs/import-confluence.md): the selection, the target spaces, then passes over the page
- * tree. Every write goes through the services layer as a workspace admin, so validation, permission checks, the upload
+ * tree: permissions planned (with --permissions), structure with each page's grants, files, text. Every write goes through the services layer as a workspace admin, so validation, permission checks, the upload
  * rules, antivirus and audit apply as for any other change.
  */
 import { maxUploadBytes } from "../../attachments.js";
-import type { Services, SpaceDto } from "../../contract.js";
+import type { CommentAnchor, Services, SpaceDto } from "../../contract.js";
 import type { Db } from "../../db.js";
-import { MAX_PINNED, MAX_TAG_CHARS } from "../../services.js";
+import { addFavorite } from "../../discovery.js";
+import { ANCHOR_QUOTE_MAX, cleanAnchorQuote, MAX_PINNED, MAX_TAG_CHARS } from "../../services.js";
 import { settingsFor } from "../../settings/store.js";
-import { type Actor, AppError, codePointLength, SPACE_DESCRIPTION_MAX_CHARS, SPACE_NAME_MAX_CHARS } from "../../types.js";
+import { type Actor, AppError, COMMENT_MAX_CHARS, codePointLength, type Level, maxLevel, SPACE_DESCRIPTION_MAX_CHARS, SPACE_NAME_MAX_CHARS } from "../../types.js";
+import { attributeComment, attributePage } from "../attribution.js";
 import { ImportSources, type SourceKind, type SourceRecord } from "../sources.js";
-import type { CfAttachment, CfPage, CfPageSummary, CfUser, ConfluenceClient } from "./client.js";
+import { type CfAttachment, type CfComment, type CfPage, type CfPageRestrictions, type CfPageSummary, type CfSpacePermissionSet, type CfUser, type ConfluenceClient, ConfluenceError, collect } from "./client.js";
 import { IMPORT_LABELS, type ImportLabels, importLocale } from "./labels.js";
 import type { MacroRegistry } from "./macros.js";
+import { type Context, groupPrincipal, type PageContexts, type PageRestrictions, pageContexts, principalOf, type Restriction, sameContext, spacePermissionLevel, userPrincipal } from "./permissions.js";
+import type { ConfluenceDirectory } from "./directory.js";
+import { isAllUsersGroup, Principals, type UserPolicy } from "./principals.js";
 import { type ImportWarning, type PageRef, type StorageContext, storageToMarkdown, type UserRef } from "./storage.js";
 
 /** Pages to import: whole spaces, listed page ids and the result of a CQL query, each with its ancestors. */
@@ -32,10 +37,19 @@ export interface ConfluenceImportOptions {
     dryRun?: boolean;
     sourceNote?: boolean;
     recreateDeleted?: boolean;
+    /** Try again the files the wiki refused before, for instance after a type was allowed. */
+    retryRefused?: boolean;
+    /** Import space permissions and page restrictions as grants. */
+    permissions?: boolean;
+    /** With permissions: people without an account are reported (existing) or get one (create). */
+    users?: UserPolicy;
+    /** Confluence user name or user key → email, for sites that do not show emails. */
+    userMap?: ReadonlyMap<string, string>;
+    /** People, groups and permissions exported from Confluence's database: every person gets an account, before any page. */
+    directory?: ConfluenceDirectory;
     labels?: ImportLabels;
     macros?: MacroRegistry;
     prefetch?: number;
-    
     onPage?(report: PageReport): void | Promise<void>;
     onPreview?(preview: PagePreview): void | Promise<void>;
 }
@@ -62,6 +76,10 @@ export interface PageReport {
     moved?: boolean;
     attachments: { imported: number; refused: RefusedFile[] };
     warnings: ImportWarning[];
+    /** With permissions: the grants the page holds because of its Confluence restrictions (or a parent's edit restriction). */
+    grants?: { principal: string; level: Level }[];
+    /** Confluence comments added to the page by this run. */
+    comments?: number;
     error?: string;
 }
 
@@ -78,6 +96,11 @@ export interface ImportSummary {
     warnings: Record<string, number>;
     refusedFiles: Record<string, number>;
     unknownUsers: string[];
+    /** With a directory: accounts created, kept, made admin, refused. */
+    accounts?: Record<string, number>;
+    comments: number;
+    /** With a directory: Confluence favourites of the imported pages that are in the wiki. */
+    favourites?: number;
 }
 
 /** Records key: the importer and the base URL without a trailing slash, so each Confluence instance has its own. */
@@ -118,6 +141,8 @@ interface Item {
     spaceId?: string;
     /** Its version before pass 3 writes the text. */
     baseVersion?: number;
+    /** The version pass 3 wrote. */
+    written?: number;
     /** Changed in WikiRazom since the last import: Confluence changes become a proposal. */
     editedHere?: boolean;
     /** Wiki files replaced by a new version, removed once the page text no longer points at them. */
@@ -140,6 +165,8 @@ const DRY_RUN_ID = "dry-run:";
 /** Target of a file the wiki refused: tried again only when the file changes or its page is written anyway. */
 const REFUSED = "";
 const attachmentHref = (id: string): string => `/api/attachments/${id}`;
+/** Reason reported for a file Confluence lists but cannot serve. */
+const FILE_MISSING = "Файлу немає в Confluence";
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const clip = (text: string, max: number): string => (codePointLength(text) > max ? Array.from(text).slice(0, max).join("") : text);
 const depth = (page: CfPageSummary): number => page.ancestors?.length ?? 0;
@@ -166,11 +193,16 @@ class ConfluenceImport {
     private readonly files = new Map<string, Map<string, string>>();
     /** Display names by user reference; undefined for users Confluence does not know. */
     private readonly users = new Map<string, string | undefined>();
+    /** With --permissions: what pass 0 worked out, used as each page is created or kept. */
+    private access?: Access;
+    /** Confluence people and groups in the wiki, with --permissions or a directory. */
+    private people?: Principals;
     private readonly summary: ImportSummary = {
         pages: { created: 0, updated: 0, skipped: 0, conflict: 0, failed: 0, "deleted-here": 0, "removed-at-source": 0 },
         warnings: {},
         refusedFiles: {},
         unknownUsers: [],
+        comments: 0,
     };
 
     constructor(private readonly options: ConfluenceImportOptions) {
@@ -184,16 +216,20 @@ class ConfluenceImport {
 
     async run(): Promise<ImportSummary> {
         this.labels = this.options.labels ?? (await this.workspaceLabels());
-        for (const kind of ["space", "page", "attachment"] as const) this.records.set(kind, await this.sources.all(kind));
+        for (const kind of ["space", "page", "attachment", "comment"] as const) this.records.set(kind, await this.sources.all(kind));
         await this.select();
         await this.prepareSpaces();
+        await this.loadPeople();
+        await this.planAccess();
         const targets = await this.loadTargets();
         await this.structure(targets);
         await this.pinHomePages();
         await this.uploadFiles();
         await this.writeContent();
+        await this.writeFavourites();
         await this.reportRemoved(targets);
-        this.summary.unknownUsers = [...this.users].filter(([, name]) => name === undefined).map(([key]) => key);
+        const unknown = [...this.users].filter(([, name]) => name === undefined).map(([key]) => key);
+        this.summary.unknownUsers = [...new Set([...unknown, ...(this.people?.unknown ?? [])])];
         return this.summary;
     }
 
@@ -298,6 +334,138 @@ class ConfluenceImport {
         return new Map(rows.map((row) => [row.id, row]));
     }
 
+    // ---- pass 0: people (with a directory or --permissions) and permissions (with --permissions)
+
+    /** People are always matched: authors, commenters and permissions find their accounts. */
+    private async loadPeople(): Promise<void> {
+        const { db, users = "existing", userMap = new Map(), directory } = this.options;
+        this.people = await Principals.load({ db, services: this.services, actor: this.actor, client: this.client, users, userMap, directory, dryRun: this.dryRun });
+        if (directory) this.summary.accounts = await this.people.addDirectory(directory);
+    }
+
+    /**
+     * Space permissions are written, then every selected page's restrictions are read and turned into the access it
+     * must have (permissions.ts), before any page is created. A page whose restrictions cannot be read is not created,
+     * nor is anything below it: nothing Confluence hides is shown, not even a title. It is done on a later run.
+     */
+    private async planAccess(): Promise<void> {
+        if (!this.options.permissions) return;
+        const people = this.people!;
+        const access: Access = { base: new Map(), contexts: new Map(), applied: new Map() };
+        this.access = access;
+        for (const [key, space] of this.spaces) {
+            const base = await this.spaceContext(key, space.id);
+            // Without grants on the space only admins see it; restrictions are applied once it has some (a later run).
+            if (!base.size) {
+                this.count("permissions-no-space-grants");
+                continue;
+            }
+            access.base.set(key, base);
+            const unread = new Set<string>();
+            const items = [...this.items.values()].filter((item) => item.space === key && item.mode !== "failed");
+            for await (const [item, answer] of ahead(items, this.prefetch, (i) => this.client.restrictions(i.page.id))) {
+                try {
+                    if ((item.page.ancestors ?? []).some((a) => unread.has(a.id))) throw new Error("Обмеження сторінки вище не вдалося прочитати");
+                    if (answer.status === "rejected") throw answer.reason;
+                    const parent = nearest(item, access.contexts);
+                    const restrictions = await this.restrictionsOf(answer.value, item);
+                    access.contexts.set(item.page.id, pageContexts(parent ? access.contexts.get(parent)!.inherited : base, restrictions, people.groupsOf));
+                } catch (error) {
+                    unread.add(item.page.id);
+                    this.fail(item, error);
+                }
+            }
+        }
+    }
+
+    /** The space's grants with its Confluence permissions added; the wiki's own when Confluence does not show them. */
+    private async spaceContext(key: string, spaceId: string): Promise<Context> {
+        const held = await this.grantsOn("space", spaceId);
+        let sets: CfSpacePermissionSet[];
+        try {
+            sets = this.options.directory?.spacePermissions(key) ?? (await this.client.spacePermissions(key));
+        } catch (error) {
+            // Refused (no space admin), absent (Cloud has no JSON-RPC), a login page or a failing server: the space keeps its grants.
+            if (!(error instanceof ConfluenceError)) throw error;
+            this.count("space-permissions-unreadable");
+            return held;
+        }
+        const people = this.people!;
+        const wanted = new Map<string, Level>();
+        let anonymous = false;
+        for (const set of sets) {
+            const level = spacePermissionLevel(set.type);
+            if (!level) continue;
+            for (const holder of set.spacePermissions) {
+                anonymous ||= !holder.groupName && !holder.userName;
+                try {
+                    const user = holder.userName ? await people.user({ username: holder.userName }) : undefined;
+                    const principal = holder.groupName ? await people.group(holder.groupName) : user && userPrincipal(user);
+                    if (principal) wanted.set(principal, maxLevel(wanted.get(principal) ?? level, level));
+                } catch {
+                    // A group whose members Confluence does not list, or one the wiki refuses: left out, so nobody gains access.
+                    this.count("permission-holder-skipped");
+                }
+            }
+        }
+        if (anonymous) this.count("anonymous-access-dropped");
+        // Confluence adds a person's own permissions to their groups'; in the wiki their own grant hides the groups' ones.
+        const context = new Map([...held, ...wanted]);
+        for (const [key, level] of wanted) {
+            const { principalType, principalId } = principalOf(key);
+            if (principalType !== "user") continue;
+            wanted.set(key, [...people.groupsOf(principalId)].reduce<Level>((best, group) => maxLevel(best, context.get(groupPrincipal(group)) ?? best), level));
+        }
+        if (await this.setGrants("space", spaceId, wanted, held)) this.count("grant-not-in-confluence");
+        return new Map([...held, ...wanted]);
+    }
+
+    /**
+     * Grants on a page that has just been created or kept, where its access differs from what reaches it from above.
+     * Access is worked out on the Confluence tree, so a page below one whose grants failed still gets its own.
+     */
+    private async grantPage(item: Item): Promise<void> {
+        const page = this.access?.contexts.get(item.page.id);
+        if (!this.access || !page) return;
+        const { applied, base } = this.access;
+        const above = applied.get(nearest(item, applied) ?? "") ?? base.get(item.space)!;
+        if (sameContext(page.own, above)) {
+            applied.set(item.page.id, above);
+            if (!this.dryRun && (await this.grantsOn("page", item.targetId!)).size) item.report.warnings.push({ code: "grant-not-in-confluence" });
+            return;
+        }
+        item.report.grants = [...page.own].map(([key, level]) => ({ principal: this.people!.nameOf(key), level }));
+        try {
+            if (await this.setGrants("page", item.targetId!, page.own)) item.report.warnings.push({ code: "grant-not-in-confluence" });
+        } catch (error) {
+            // The page exists already: shut to everyone rather than left open under its parent; the next run sets it right.
+            await this.services.setGrant(this.actor, { resourceType: "page", resourceId: item.targetId!, principalType: "group", principalId: "everyone", level: "none" }).catch(() => undefined);
+            throw error;
+        }
+        applied.set(item.page.id, page.own);
+    }
+
+    /** A page's Confluence restrictions as WikiRazom users; a group stands for the people in it now. */
+    private async restrictionsOf(answer: CfPageRestrictions, item: Item): Promise<PageRestrictions> {
+        const people = this.people!;
+        const one = async (operation: string): Promise<Restriction | undefined> => {
+            const list = answer[operation]?.restrictions;
+            // Lists Confluence left out would read as "no restriction": the page is not imported instead.
+            if (!Array.isArray(list?.user?.results) || !Array.isArray(list?.group?.results)) throw new Error(`Confluence не віддав обмеження сторінки (${operation})`);
+            const users = list.user.results;
+            const groups = list.group.results;
+            if (!users.length && !groups.length) return undefined;
+            if (groups.some((group) => isAllUsersGroup(group.name))) return { users: [], everyone: true };
+            // A cut-off list only leaves people out, so the page stays closed to them: reported, not refused.
+            for (const part of [list.user, list.group]) {
+                if (part.limit && (part.size ?? part.results.length) >= part.limit) item.report.warnings.push({ code: "restriction-truncated" });
+            }
+            const ids = [...(await Promise.all(users.map((user) => people.user(user)))), ...(await Promise.all(groups.map((group) => people.groupUsers(group.name)))).flat()];
+            return { users: [...new Set(ids.filter((id): id is string => id !== undefined))], everyone: false };
+        };
+        return { read: await one("read"), update: await one("update") };
+    }
+
     // ---- pass 1: structure
 
     private async structure(targets: Map<string, TargetRow>): Promise<void> {
@@ -310,6 +478,8 @@ class ConfluenceImport {
                 if (target && !target.deleted) await this.keep(item, target, parentId, spaceId);
                 else if (item.record && !this.options.recreateDeleted) item.mode = "deleted-here";
                 else await this.create(item, parentId, spaceId);
+                // Right after the page exists and before any file or text: it is never open wider than in Confluence.
+                if (item.mode !== "deleted-here") await this.grantPage(item);
             } catch (error) {
                 this.fail(item, error);
             }
@@ -396,7 +566,7 @@ class ConfluenceImport {
             const record = records.get(file.id);
             const same = record?.sourceVersion === (file.version?.number ?? null);
             if (record && same && stored.get(record.targetId) === item.targetId) files.set(file.title, attachmentHref(record.targetId));
-            else if (record && same && record.targetId === REFUSED && !rewrite) files.set(file.title, this.client.webUrl(file._links?.download));
+            else if (record && same && record.targetId === REFUSED && !rewrite && !this.options.retryRefused) files.set(file.title, this.client.webUrl(file._links?.download));
             else pending.push(file);
         }
         if (!pending.length) return;
@@ -417,11 +587,12 @@ class ConfluenceImport {
                 files.set(file.title, uploaded.url);
                 item.report.attachments.imported++;
             } catch (error) {
+                const missing = error instanceof ConfluenceError && error.status === 404;
                 // A refused file stays reachable: the page links to the original.
-                item.report.attachments.refused.push({ fileName: file.title, reason: errorText(error) });
+                item.report.attachments.refused.push({ fileName: file.title, reason: missing ? FILE_MISSING : errorText(error) });
                 files.set(file.title, this.client.webUrl(file._links?.download));
-                // A refusal by the wiki (type, size, antivirus) is remembered; a network failure is tried again next run.
-                if (error instanceof AppError) await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: REFUSED, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
+                // A refusal by the wiki (type, size, antivirus) or a file Confluence lost is remembered; a network failure is tried again next run.
+                if (error instanceof AppError || missing) await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: REFUSED, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
             }
         }
     }
@@ -451,18 +622,54 @@ class ConfluenceImport {
         }
     }
 
+    /**
+     * Sets the grants of `wanted` that differ from what the space or page holds. Its other grants stay (an admin may have
+     * set them, or Confluence lifted them since): true when there are any, so the report names them for review.
+     */
+    private async setGrants(resourceType: "space" | "page", resourceId: string, wanted: Context, held?: Context): Promise<boolean> {
+        if (this.dryRun) return false;
+        const current = held ?? (await this.grantsOn(resourceType, resourceId));
+        for (const [key, level] of wanted) {
+            if (current.get(key) !== level) await this.services.setGrant(this.actor, { resourceType, resourceId, ...principalOf(key), level });
+        }
+        return [...current.keys()].some((key) => !wanted.has(key));
+    }
+
+    private async grantsOn(resourceType: "space" | "page", resourceId: string): Promise<Map<string, Level>> {
+        if (resourceId.startsWith(DRY_RUN_ID)) return new Map();
+        const grants = await this.services.listGrants(this.actor, resourceType, resourceId);
+        return new Map(grants.map((g) => [`${g.principalType}:${g.principalId}`, g.level]));
+    }
+
+    private count(code: string): void {
+        this.summary.warnings[code] = (this.summary.warnings[code] ?? 0) + 1;
+    }
+
     // ---- pass 3: text
 
     private async writeContent(): Promise<void> {
         const work = [...this.items.values()].filter((item) => NEEDS_CONTENT.has(item.mode));
         const fetched = ahead(work, this.prefetch, (item) => this.client.page(item.page.id))[Symbol.asyncIterator]();
+        // Comments are read for every live page: a new comment does not change the page's version.
+        const discussed = this.dryRun ? [] : [...this.items.values()].filter((item) => this.live(item));
+        const comments = ahead(discussed, this.prefetch, (item) => collect(this.client.comments(item.page.id)))[Symbol.asyncIterator]();
         for (const item of this.items.values()) {
+            const thread = this.dryRun || !this.live(item) ? undefined : ((await comments.next()).value as [Item, PromiseSettledResult<CfComment[]>])[1];
             if (NEEDS_CONTENT.has(item.mode)) {
                 const next = await fetched.next();
                 const [, page] = next.value as [Item, PromiseSettledResult<CfPage>];
                 try {
                     if (page.status === "rejected") throw page.reason;
                     await this.writePage(item, page.value);
+                } catch (error) {
+                    this.fail(item, error);
+                }
+            }
+            if (thread && this.live(item)) {
+                try {
+                    await this.attribute(item);
+                    if (thread.status === "rejected") throw thread.reason;
+                    await this.writeComments(item, thread.value);
                 } catch (error) {
                     this.fail(item, error);
                 }
@@ -499,10 +706,79 @@ class ConfluenceImport {
         } else {
             const written = await this.services.updatePage(this.actor, item.targetId!, { baseVersion: item.baseVersion, title: page.title, contentMd, tags, message: this.labels.revisionMessage });
             record.targetVersion = written.version;
+            item.written = written.version;
         }
         await this.sources.save(record);
         // A page in conflict keeps its text, which may still point at the old files.
         if (item.mode !== "conflict") await this.dropReplaced(item);
+    }
+
+    /** A wiki page this run keeps in step with Confluence. */
+    private live(item: Item): boolean {
+        return item.targetId !== undefined && !item.targetId.startsWith(DRY_RUN_ID) && item.mode !== "failed" && item.mode !== "deleted-here";
+    }
+
+    /** The Confluence creator and last editor, with their dates, on the page and on the revisions the import wrote. */
+    private async attribute(item: Item): Promise<void> {
+        const { history, version } = item.page;
+        const person = async (user: CfUser | undefined) => (user ? await this.people!.user(user) : undefined);
+        const created = { by: await person(history?.createdBy), at: history?.createdDate };
+        const updated = { by: await person(version?.by), at: version?.when };
+        // The revision this Confluence version became; a conflict became a proposal instead.
+        const imported = item.mode === "conflict" ? undefined : (item.written ?? item.record?.targetVersion ?? undefined);
+        await attributePage(this.options.db, item.targetId!, created, updated, imported);
+    }
+
+    /**
+     * The page's Confluence comments not imported before, oldest first, by their authors and at their times. The wiki has
+     * no threads: a reply follows the comments before it, on the same text as the comment it answers.
+     */
+    private async writeComments(item: Item, comments: CfComment[]): Promise<void> {
+        const done = this.records.get("comment")!;
+        const anchors = new Map<string, CommentAnchor | null>();
+        for (const comment of [...comments].sort((a, b) => (a.history?.createdDate ?? "").localeCompare(b.history?.createdDate ?? ""))) {
+            const parent = [...(comment.ancestors ?? [])].reverse().find((a) => anchors.has(a.id))?.id;
+            const quote = cleanAnchorQuote(comment.extensions?.inlineProperties?.originalSelection ?? "");
+            const anchor = parent ? anchors.get(parent)! : quote ? { blockId: null, quote: clip(quote, ANCHOR_QUOTE_MAX) } : null;
+            anchors.set(comment.id, anchor);
+            if (done.has(comment.id)) continue;
+            await this.resolveUsers(comment);
+            const markdown = storageToMarkdown(comment.body?.storage?.value ?? "", this.context(item)).markdown.trim();
+            if (!markdown) continue;
+            const author = comment.history?.createdBy;
+            const by = author ? await this.people!.user(author) : undefined;
+            const signed = author && !by ? `${this.labels.commentBy(author.displayName ?? author.username ?? "")}\n\n${markdown}` : markdown;
+            try {
+                const added = await this.services.addComment(this.actor, item.targetId!, clip(signed, COMMENT_MAX_CHARS), anchor);
+                await attributeComment(this.options.db, added.id, { by, at: comment.history?.createdDate }, comment.extensions?.resolution?.status === "resolved");
+                await this.sources.save({ kind: "comment", sourceId: comment.id, targetId: added.id, sourceVersion: comment.version?.number ?? null, targetVersion: null, sourceUrl: item.url });
+                item.report.comments = (item.report.comments ?? 0) + 1;
+                this.summary.comments++;
+            } catch (error) {
+                // Refused by the wiki (comments switched off, say): reported, and tried again next run.
+                if (!(error instanceof AppError)) throw error;
+                item.report.warnings.push({ code: "comment-skipped", detail: errorText(error) });
+            }
+        }
+    }
+
+    /** With a directory: the Confluence favourites of the imported pages, each as its person's own, where they can read it. */
+    private async writeFavourites(): Promise<void> {
+        const { directory, db } = this.options;
+        if (!directory || this.dryRun) return;
+        let added = 0;
+        for (const { username, pageId } of directory.favourites) {
+            const item = this.items.get(pageId);
+            const userId = item && this.live(item) ? await this.people!.user({ username }) : undefined;
+            if (!item || !userId) continue;
+            try {
+                await addFavorite(db, this.people!.actorOf(userId), item.targetId!);
+                added++;
+            } catch (error) {
+                if (!(error instanceof AppError)) throw error;
+            }
+        }
+        this.summary.favourites = added;
     }
 
     private context(item: Item): StorageContext {
@@ -535,7 +811,7 @@ class ConfluenceImport {
     }
 
     /** Names of the people the page mentions, asked from Confluence once per person for the whole run. */
-    private async resolveUsers(page: CfPage): Promise<void> {
+    private async resolveUsers(page: Pick<CfPage, "body" | "version" | "history">): Promise<void> {
         for (const user of [page.version?.by, page.history?.createdBy]) if (user) this.remember(user);
         const mentioned = [...(page.body?.storage?.value ?? "").matchAll(/<ri:user\b([^>]*)>/g)].map((m) => attrsOf(m[1])).filter((ref) => !this.users.has(userKey(ref)));
         await Promise.all(
@@ -582,6 +858,20 @@ class ConfluenceImport {
 }
 
 const titleKey = (space: string, title: string): string => `${space}\n${title}`;
+
+/** What pass 0 worked out for --permissions. */
+interface Access {
+    /** The grants of each space that has some, by Confluence key. */
+    base: Map<string, Context>;
+    /** Each readable page's access, by Confluence id. */
+    contexts: Map<string, PageContexts>;
+    /** What the permission engine applies at each page in the wiki: its own grants, or those of the nearest page above. */
+    applied: Map<string, Context>;
+}
+
+/** The nearest Confluence ancestor of a page that is a key of `among`. */
+const nearest = (item: { page: CfPageSummary }, among: ReadonlyMap<string, unknown>): string | undefined =>
+    [...(item.page.ancestors ?? [])].reverse().find((a) => among.has(a.id))?.id;
 
 const newReport = (sourceId: string, title: string, space: string, url = ""): PageReport => ({
     sourceId,

@@ -2,7 +2,7 @@ import { registerIdentity } from "./identity.js";
 import { initializeTeam, needsSetup, setupOptions } from "../setup.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createSession, destroySession, forgetUser, hashPassword, markTourSeen, tourSeen, verifyPassword } from "../auth.js";
+import { createSession, destroySession, forgetUser, hashPassword, markTourSeen, tourSeen, upgradePasswordHash, verifyPassword } from "../auth.js";
 import type { Db } from "../db.js";
 import type { SettingsStore } from "../settings/index.js";
 import { AppError, forbidden, unauthorized } from "../types.js";
@@ -206,6 +206,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
         if (!user || !passwordOk) throw unauthorized("Невірна пошта або пароль");
         if (user.disabled) throw forbidden("Обліковий запис вимкнено");
         guard.reset(email);
+        await upgradePasswordHash(db, user.id, body.password, user.password_hash);
         const token = await createSession(db, user.id);
         await settings.ready;
         // Same length as the session row created above (security.sessionDays).

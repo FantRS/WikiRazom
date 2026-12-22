@@ -1,5 +1,5 @@
 /**
- * Read-only client for the Confluence REST API v1: Server and Data Center 6.0+ (base https://host[/context]) and Cloud
+ * Read-only client for the Confluence REST API v1 (and one JSON-RPC read for space permissions): Server and Data Center 6.0+ (base https://host[/context]) and Cloud
  * (base https://site.atlassian.net/wiki). Requests share one concurrency limit, so the import never loads the source
  * wiki harder than configured; network errors, 429 (honouring Retry-After) and 5xx are retried with backoff.
  * Credentials go only to the base URL's origin: links from responses are checked before they are fetched, and fetch
@@ -63,13 +63,28 @@ export interface CfPageSummary {
     version?: CfVersion;
     ancestors?: { id: string; title: string }[];
     extensions?: { position?: number | string };
+    history?: CfHistory;
     _links?: CfLinks;
+}
+
+export interface CfHistory {
+    createdDate?: string;
+    createdBy?: CfUser;
 }
 
 export interface CfPage extends CfPageSummary {
     body?: { storage?: { value: string } };
     metadata?: { labels?: { results: { prefix?: string; name: string }[] } };
-    history?: { createdDate?: string; createdBy?: CfUser };
+}
+
+export interface CfComment {
+    id: string;
+    version?: CfVersion;
+    history?: CfHistory;
+    body?: { storage?: { value: string } };
+    /** The comments it replies to, outermost first. */
+    ancestors?: { id: string; type?: string }[];
+    extensions?: { location?: string; inlineProperties?: { originalSelection?: string }; resolution?: { status?: string } };
 }
 
 export interface CfAttachment {
@@ -81,9 +96,22 @@ export interface CfAttachment {
     _links?: CfLinks;
 }
 
+/** A list of one restriction; Confluence answers at most `limit` entries, so `size` equal to `limit` may be cut short. */
+export interface CfRestrictionList<T> {
+    results: T[];
+    size?: number;
+    limit?: number;
+}
+
 export interface CfRestrictions {
-    user?: { results: CfUser[] };
-    group?: { results: { name: string }[] };
+    user?: CfRestrictionList<CfUser>;
+    group?: CfRestrictionList<{ name: string }>;
+}
+
+/** One space permission (VIEWSPACE, EDITSPACE…) with the users and groups that hold it; neither for anonymous access. */
+export interface CfSpacePermissionSet {
+    type: string;
+    spacePermissions: { type?: string; userName?: string | null; groupName?: string | null }[];
 }
 
 /** Page restrictions by operation ("read", "update"). */
@@ -111,7 +139,8 @@ export class ConfluenceError extends Error {
 }
 
 const PAGE_EXPAND = "body.storage,version,ancestors,space,metadata.labels,history";
-const LIST_EXPAND = "version,ancestors,space";
+const LIST_EXPAND = "version,ancestors,space,history";
+const COMMENT_EXPAND = "body.storage,version,history,ancestors,extensions.inlineProperties,extensions.resolution";
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 60_000;
 
@@ -172,6 +201,11 @@ export class ConfluenceClient {
         return this.paged(`/rest/api/content/${encodeURIComponent(pageId)}/child/attachment?expand=version`);
     }
 
+    /** Every comment of a page, replies included. */
+    comments(pageId: string): AsyncIterable<CfComment> {
+        return this.paged(`/rest/api/content/${encodeURIComponent(pageId)}/child/comment?${query({ depth: "all", expand: COMMENT_EXPAND })}`);
+    }
+
     /** A user by key (Server/DC), account id (Cloud) or user name; undefined when Confluence does not know them. */
     async user(ref: { userKey?: string; username?: string; accountId?: string }): Promise<CfUser | undefined> {
         const by: [string, string] | undefined = ref.accountId ? ["accountId", ref.accountId] : ref.userKey ? ["key", ref.userKey] : ref.username ? ["username", ref.username] : undefined;
@@ -184,21 +218,50 @@ export class ConfluenceClient {
         }
     }
 
-    restrictions(pageId: string): Promise<CfPageRestrictions> {
-        return this.json(`/rest/api/content/${encodeURIComponent(pageId)}/restriction/byOperation?expand=restrictions.user,restrictions.group`);
+    /**
+     * Server 6.x lists the people only without expand (an expanded request gives the operations' names alone); Cloud and
+     * later Data Center only with it. The plain request goes first, the expanded one when it came without the lists.
+     */
+    async restrictions(pageId: string): Promise<CfPageRestrictions> {
+        const path = `/rest/api/content/${encodeURIComponent(pageId)}/restriction/byOperation`;
+        const plain = await this.json<CfPageRestrictions>(path);
+        const listed = (["read", "update"] as const).every((op) => Array.isArray(plain[op]?.restrictions?.user?.results) && Array.isArray(plain[op]?.restrictions?.group?.results));
+        return listed ? plain : this.json<CfPageRestrictions>(`${path}?expand=restrictions.user,restrictions.group`);
+    }
+
+    groupMembers(group: string): AsyncIterable<CfUser> {
+        return this.paged(`/rest/api/group/${encodeURIComponent(group)}/member`);
+    }
+
+    /**
+     * Space permissions. REST v1 has no call for them on Server and Data Center, so this is the JSON-RPC one, which
+     * needs the space admin permission; without it Confluence answers 200 with an error, reported here as 403.
+     */
+    async spacePermissions(spaceKey: string): Promise<CfSpacePermissionSet[]> {
+        const path = "/rpc/json-rpc/confluenceservice-v2/getSpacePermissionSets";
+        const answer = await this.json<CfSpacePermissionSet[] | { result?: CfSpacePermissionSet[]; error?: { message?: string } }>(path, [spaceKey]);
+        if (Array.isArray(answer)) return answer;
+        if (answer.result) return answer.result;
+        throw new ConfluenceError(403, path, answer.error?.message?.split("\n")[0] ?? "немає права адміністрування простору");
     }
 
     /** The file of an attachment, refused with 413 above `maxBytes`. */
     async download(attachment: CfAttachment, maxBytes: number): Promise<Buffer> {
         const link = attachment._links?.download;
         if (!link) throw new ConfluenceError(0, attachment.title, "немає посилання на файл");
-        return this.request(this.url(link), (response, signal, cancel) =>
-            readCapped({ status: response.status, headers: headersOf(response), body: bodyOf(response), destroy: cancel }, maxBytes, signal),
-        );
+        return this.request(this.url(link), undefined, async (response, signal, cancel) => {
+            // Server answers a file gone from its disk with a 200 "not found" page.
+            if (/^text\/html\b/i.test(response.headers.get("content-type") ?? "") && !/html/i.test(attachment.extensions?.mediaType ?? "")) {
+                cancel();
+                throw new ConfluenceError(404, link, "файлу немає в Confluence");
+            }
+            return readCapped({ status: response.status, headers: headersOf(response), body: bodyOf(response), destroy: cancel }, maxBytes, signal);
+        });
     }
 
-    private json<T>(path: string): Promise<T> {
-        return this.request(this.url(path), async (response) => {
+    /** GET, or POST of `body` as JSON. */
+    private json<T>(path: string, body?: unknown): Promise<T> {
+        return this.request(this.url(path), body, async (response) => {
             // An SSO login page or a proxy answers 200 with HTML: that is a setup problem, not a passing failure.
             if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) {
                 await response.body?.cancel();
@@ -218,21 +281,22 @@ export class ConfluenceClient {
     }
 
     /** One GET under the concurrency limit, retried on transient failures; `read` consumes the successful response. */
-    private async request<T>(url: URL, read: Reader<T>): Promise<T> {
+    private async request<T>(url: URL, body: unknown, read: Reader<T>): Promise<T> {
         for (let attempt = 0; ; attempt++) {
-            const outcome = await this.limit.run(() => this.attempt(url, read));
+            const outcome = await this.limit.run(() => this.attempt(url, body, read));
             if (outcome.ok) return outcome.value;
             if (!outcome.retry || attempt >= this.retryDelays.length) throw outcome.error;
             await this.sleep(outcome.afterMs ?? this.retryDelays[attempt]);
         }
     }
 
-    private async attempt<T>(url: URL, read: Reader<T>): Promise<Attempt<T>> {
+    private async attempt<T>(url: URL, body: unknown, read: Reader<T>): Promise<Attempt<T>> {
         const transfer = new AbortController();
         const signal = AbortSignal.any([transfer.signal, AbortSignal.timeout(this.timeoutMs)]);
         let response: Response;
         try {
-            response = await fetch(url, { headers: this.headers(), signal });
+            const post = body === undefined ? {} : { method: "POST", body: JSON.stringify(body) };
+            response = await fetch(url, { headers: this.headers(body !== undefined), signal, ...post });
         } catch (error) {
             return { ok: false, error, retry: true };
         }
@@ -249,8 +313,8 @@ export class ConfluenceClient {
         return { ok: false, error, retry: RETRY_STATUSES.has(response.status), afterMs: retryAfterMs(response) };
     }
 
-    private headers(): Record<string, string> {
-        const headers: Record<string, string> = { Accept: "application/json" };
+    private headers(json = false): Record<string, string> {
+        const headers: Record<string, string> = { Accept: "application/json", ...(json ? { "Content-Type": "application/json" } : {}) };
         const auth = this.options.auth;
         if (auth?.kind === "basic") headers.Authorization = `Basic ${Buffer.from(`${auth.user}:${auth.password}`).toString("base64")}`;
         if (auth?.kind === "bearer") headers.Authorization = `Bearer ${auth.token}`;
@@ -294,6 +358,13 @@ function retryAfterMs(response: Response): number | undefined {
     if (!value) return undefined;
     const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
     return Number.isFinite(ms) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, ms)) : undefined;
+}
+
+/** Every item of a paged listing. */
+export async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+    const out: T[] = [];
+    for await (const item of items) out.push(item);
+    return out;
 }
 
 const headersOf = (response: Response): Record<string, string> => Object.fromEntries(response.headers);

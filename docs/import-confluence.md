@@ -1,7 +1,7 @@
 # Confluence import: design
 
-Status: spaces, the page tree, text, labels, attachments, repeat runs, the report, the dry run and the CLI are implemented.
-Permissions (`--permissions`, `--users`, `--user-map`) and the space export ZIP are not yet.
+Status: spaces, the page tree, text, labels, attachments, permissions (`--permissions`, `--users`, `--user-map`), repeat
+runs, the report, the dry run and the CLI are implemented. The space export ZIP and space permissions on Cloud are not yet.
 
 ## Goal
 
@@ -9,8 +9,8 @@ Move a team's knowledge base from Atlassian Confluence (Server, Data Center or C
 page text, attachments, internal links, labels and access restrictions. The import is repeatable: a second run updates what
 changed in Confluence and never creates duplicates. The importer is generic: nothing in it is specific to one company.
 
-Out of scope for the first version: page history (only the current version is imported), comments, blog posts, Confluence
-templates, user avatars, app (plugin) data. Each can be added later on the same mapping table.
+Out of scope: page history (only the current version is imported), blog posts, Confluence templates, user avatars, app
+(plugin) data. Each can be added later on the same mapping table.
 
 ## Sources
 
@@ -31,8 +31,9 @@ REST calls used:
 | `GET /rest/api/content/{id}?expand=body.storage,version,ancestors,space,metadata.labels,history` | one page |
 | `GET /rest/api/content/{id}/child/attachment?expand=version` (paged) + `_links.download` | attachments |
 | `GET /rest/api/user?key=…` (Server/DC) or `?accountId=…` (Cloud) | display names of mentioned people, once per person |
-| `GET /rest/api/content/{id}/restriction/byOperation` | page restrictions |
-| `GET /rest/api/space/{key}?expand=permissions` (Cloud); JSON-RPC `getSpacePermissionSets` (Server/DC, no REST equivalent; to be verified on 6.x and 8.x) | space permissions, when `--permissions` is on |
+| `GET /rest/api/content/{id}/restriction/byOperation` (plain first, as Server 6.x lists the people only so; again with `expand=restrictions.user,restrictions.group` when the lists are missing, as on Cloud) | page restrictions, when `--permissions` is on |
+| `GET /rest/api/group/{name}/member` (paged) | members of a group named in a permission or restriction |
+| `POST /rpc/json-rpc/confluenceservice-v2/getSpacePermissionSets` (Server/DC, no REST equivalent; checked on 6.14) | space permissions, when `--permissions` is on. Needs the space admin permission: without it, and on Cloud (no JSON-RPC), the space keeps the grants it has in WikiRazom and the summary says so |
 
 Auth: Basic (user + password or Cloud API token) or Bearer (Data Center personal access token). Credentials come only from
 environment variables (`CONFLUENCE_USER`, `CONFLUENCE_PASSWORD` or `CONFLUENCE_TOKEN`), never from arguments, and are never
@@ -64,6 +65,7 @@ CONFLUENCE_USER=… CONFLUENCE_PASSWORD=… npm run import:confluence -w server 
 | `--report` | JSON Lines report, one line per page (below) |
 | `--source-note` | Put a `> [!NOTE]` line with the original URL at the top of each page (same as the Google Drive import). Off by default |
 | `--recreate-deleted` | Create again the pages imported before and deleted in WikiRazom since |
+| `--retry-refused` | Try again the files the wiki refused before (type, size, antivirus), for instance after an admin allowed the type or raised the size limit |
 | `--concurrency` | Requests to Confluence at once, default 4 |
 
 With PGlite the wiki server must be stopped (one process per data directory). With PostgreSQL the import may run while the
@@ -112,6 +114,7 @@ Macros (`ac:structured-macro`), through a registry so a team can add converters 
 | `code`, `noformat` | Fenced code block |
 | `toc`, `children`, `pagetree`, `anchor` | Dropped: WikiRazom shows headings and subpages itself |
 | `view-file`, `viewpdf`, `viewdoc`, `viewxls`, `viewppt`, `multimedia` | Link to the attachment |
+| `widget` (embedded video or page) | Link to its address |
 | `attachments` | List of links to the page's attachments |
 | `status` | `**TEXT**` |
 | `excerpt` | Its body |
@@ -119,7 +122,7 @@ Macros (`ac:structured-macro`), through a registry so a team can add converters 
 | `jira` | Link to the issue |
 | `details` | Its body (a table) |
 | `section`, `column` | Bodies one after another |
-| `recently-updated`, `contentbylabel`, `livesearch`, `blog-posts` | Dropped with a warning |
+| `recently-updated`, `contentbylabel`, `blog-posts`, `contributors`, `change-history` | Dropped with a warning: lists Confluence builds when the page is viewed (WikiRazom keeps its own page history) |
 | Any other macro | `> [!WARNING]` "Macro *name* was not imported" with a link to the original page; the page gets a warning |
 
 ### Attachments
@@ -138,17 +141,127 @@ reported and the page links to the original URL instead. Equal files are stored 
 | Space permission *add page* / *edit* | Space grant `edit` |
 | Space admin | Space grant `admin` |
 | Anonymous access | Not imported (WikiRazom has none); reported |
-| Page *view* restriction (inherited by descendants in Confluence) | On the page: `none` for "everyone" and `read` (or `edit` when the principal also has edit) for each listed user and group. WikiRazom grants already apply to the subtree |
-| Page *edit* restriction (not inherited in Confluence) | On the page: `read` for "everyone", `edit` for the listed principals. Because WikiRazom grants apply to the subtree, the importer copies the space's grants onto the page's direct children so they keep the space's rights |
+| Page *view* restriction (inherited by descendants in Confluence) | On the page: `none` for "everyone" and, for each listed person who could see the page before, the level they had there. Nested view restrictions narrow each other. WikiRazom grants already apply to the subtree |
+| Page *edit* restriction (not inherited in Confluence) | On the page: what reaches it from above, capped at `comment` for everyone, and the level from above for the listed people. Because WikiRazom grants apply to the subtree, a direct child of the page gets the uncapped grants copied onto it |
 
-Users are matched by email. Restrictions that name an unknown user are reported (or the user is created with
-`--users create`).
+How it is computed (`permissions.ts`): a context is the set of grants of one node, read as the permission engine reads it
+(a person's own grant, then a deny of any of their groups, then the best of their groups). Walking the tree, each page
+gets the context its restrictions make out of its parent's; grants are written only where that differs from what already
+reaches the page, so most pages hold none. A restriction never gives anyone more than they had above it.
+
+A group in a page restriction stands for the people in it at import time: each member gets a grant of their own. A
+group grant next to the "everyone" deny would lose to it, because a group deny wins over other group grants on a node.
+Groups in space permissions stay groups. A person's own space permission is raised to the best of their groups': in
+Confluence permissions add up, in the wiki a person's own grant hides their groups'.
+
+People are matched by email: the one Confluence gives, the `--user-map` entry, or the user name when it is an address
+(Server sites that sign in by email). People without an account are reported (or created with `--users create`); they
+get no access. A restriction list Confluence cut at its page size (200) is reported: it can only leave people out.
+
+The grants are set again on every run with `--permissions` (only the ones that differ). Grants are never removed: a
+restriction lifted in Confluence, or a grant someone added in WikiRazom, stays until an admin changes it. A page or space
+holding a grant Confluence does not give is reported as `grant-not-in-confluence`, for an admin to review. A page whose
+grants cannot be set is shut to everyone until a later run sets them.
+
+When the space has no grants (its Confluence permissions could not be read and nobody set any in WikiRazom), page
+restrictions are left out and reported: only admins see such a space. Set its grants, then run the import again.
+
+A page whose restrictions could not be read, or came without their user and group lists, is not created, nor is anything
+below it: nothing Confluence hides is shown, not even a title or a file. It is reported as `failed` and done on the next run.
+
+A space permission holder the wiki cannot take (a group Confluence does not list the members of, say) is left out and
+counted as `permission-holder-skipped`; a person the wiki refuses an account to (an address outside the allowed domains) is
+reported as unknown. A disabled account counts as existing: it is never recreated and not added to groups. Agents in a
+group named like a Confluence group stay in it. `--users` and `--user-map` need `--permissions`.
+
+### People from the database (`--directory`)
+
+The REST API shows no password and, to anyone but a space admin, no space permission; Server sites that sign in by user
+name show no email either. On Server and Data Center an operator with read access to Confluence's database exports
+people, group members and permissions once, and passes the file with `--directory FILE`:
+
+```sh
+mysql --default-character-set=utf8mb4 -N -B -r confluence < export.sql > directory.jsonl   # then keep the file private
+```
+
+`export.sql` for MySQL (checked on Confluence 6.14 with MySQL 5.7; other databases need the same three selects with their
+JSON function):
+
+```sql
+SELECT JSON_OBJECT('kind', 'user', 'username', u.user_name, 'userKey', m.user_key, 'email', u.email_address, 'name', u.display_name,
+                   'active', u.active, 'credential', u.credential, 'lastLogin', DATE_FORMAT(l.SUCCESSDATE, '%Y-%m-%dT%H:%i:%s'))
+  FROM cwd_user u
+  JOIN cwd_directory d ON d.id = u.directory_id AND d.active = 'T'
+  JOIN cwd_app_dir_mapping ad ON ad.directory_id = u.directory_id
+  JOIN user_mapping m ON m.lower_username = u.lower_user_name
+  LEFT JOIN logininfo l ON l.USERNAME = m.user_key
+ WHERE NOT EXISTS (SELECT 1 FROM cwd_user u2 JOIN cwd_directory d2 ON d2.id = u2.directory_id AND d2.active = 'T'
+                     JOIN cwd_app_dir_mapping ad2 ON ad2.directory_id = u2.directory_id
+                    WHERE u2.lower_user_name = u.lower_user_name AND ad2.list_index < ad.list_index)
+UNION ALL
+SELECT JSON_OBJECT('kind', 'member', 'group', g.group_name, 'username', u.user_name)
+  FROM cwd_membership ms
+  JOIN cwd_group g ON g.id = ms.parent_id
+  JOIN cwd_user u ON u.id = ms.child_user_id
+  JOIN cwd_directory d ON d.id = u.directory_id AND d.active = 'T'
+  JOIN cwd_app_dir_mapping ad ON ad.directory_id = u.directory_id
+ WHERE NOT EXISTS (SELECT 1 FROM cwd_user u2 JOIN cwd_directory d2 ON d2.id = u2.directory_id AND d2.active = 'T'
+                     JOIN cwd_app_dir_mapping ad2 ON ad2.directory_id = u2.directory_id
+                    WHERE u2.lower_user_name = u.lower_user_name AND ad2.list_index < ad.list_index)
+UNION ALL
+SELECT JSON_OBJECT('kind', 'permission', 'space', s.SPACEKEY, 'type', p.PERMTYPE, 'group', p.PERMGROUPNAME, 'username', m.username)
+  FROM SPACEPERMISSIONS p LEFT JOIN SPACES s ON s.SPACEID = p.SPACEID LEFT JOIN user_mapping m ON m.user_key = p.PERMUSERNAME
+UNION ALL
+SELECT JSON_OBJECT('kind', 'favourite', 'username', m.username, 'pageId', CAST(cl.CONTENTID AS CHAR))
+  FROM CONTENT_LABEL cl JOIN LABEL l ON l.LABELID = cl.LABELID JOIN user_mapping m ON m.user_key = cl.OWNER
+ WHERE l.NAMESPACE = 'my' AND l.NAME = 'favourite' AND cl.CONTENTID IS NOT NULL;
+```
+
+Only active user directories count, and of a person found in several, the one Confluence checks first. The file holds
+password hashes: read it only from a private folder, and delete it after the import.
+
+What the import does with it, before any page:
+
+| In Confluence | In WikiRazom |
+|---|---|
+| A person (accounts sharing an email are one person: the name and password of the one used last) | An account with that email, name and password hash (Atlassian `{PKCS5S2}`; any other kind gets a random password). The first sign-in replaces the hash with scrypt. The password rules apply when the person next changes it |
+| Deactivated, or no "can use" permission | The account is created disabled |
+| `ADMINISTRATECONFLUENCE` or `SYSTEMADMINISTRATOR`, directly or through a group, on an account that may still sign in | Workspace administrator |
+| A group with members | A group with the same members (an all-users group is the built-in "everyone") |
+| Space permissions | Read from the file instead of JSON-RPC, so no space admin account is needed |
+| User name or key in a restriction or space permission | Matched to its email through the file |
+| A page marked as favourite | The person's own favourite in the wiki, once they can read the page (a space without grants is for admins only) |
+
+An account that is already in the wiki keeps its password; it becomes an administrator when the person was one in
+Confluence, and is never demoted or disabled. A repeat run creates only who is new. Without `--space`, `--pages` and
+`--cql` only people and groups are imported. The summary counts accounts created, kept, made admin, merged, and given a
+random password.
 
 ### Authors and dates
 
-Pages are written by the `--as` admin, so `created_by` and the revision author are that admin and the dates are the import
-time. The original author, creation date, last-modified date and URL are kept in the mapping table (below) and shown on the
-page as "Imported from Confluence" provenance (a follow-up UI change).
+The wiki writes as the `--as` admin at the time of the import; `server/src/import/attribution.ts` then puts the Confluence
+people and times on what the import wrote, so the page history and lists read as they did in Confluence:
+
+- the page's creator and creation time, and its first revision, get the Confluence creator and date;
+- the page's last editor and time, and the revision this Confluence version became, get its author and date, while that
+  revision is still the page's latest (a page edited in the wiki since keeps its editor);
+- a person without an account leaves the admin in place and is reported as unknown.
+
+This runs on every import of a live page, unchanged ones included, and writes only what differs. The audit log still
+names the admin who imported. The original URL stays in the mapping table.
+
+### Comments
+
+Every comment of a live page is read on each run (a new comment does not change the page's version) and the ones not
+imported before are added, oldest first, by their authors and at their times (`attribution.ts`), resolved when they were
+resolved in Confluence. An inline comment is anchored on the text it was made on. The wiki has no threads: a reply follows
+the comments before it, on the same text as the comment it answers. A comment whose author has no account is written by
+the admin with "Author in Confluence: name" at the top. A comment the wiki refuses (comments switched off, say) is
+reported as `comment-skipped` and tried again next run; a comment changed or deleted in Confluence after its import is
+left as it is. Mapping kind `comment`.
+
+Not imported, by decision: page history (Confluence keeps it, and each page links to its original), likes, watches (with
+subscriptions, later), drafts, blog posts, personal spaces, templates, profile pictures.
 
 ## Repeat runs
 
@@ -202,12 +315,14 @@ written is reported as `failed` and the rest of the import goes on.
 
 Through `createServices(db)` as the `--as` actor, like `seed.ts`. Per page:
 
+0. Pass 0 (`--permissions`): groups and space grants, then every selected page's restrictions are read and its access
+   worked out (above). A page whose restrictions cannot be read is not created, nor is anything below it.
 1. Pass 1, in tree order: create missing pages (title, parent) and record them, so every page id is known before any
-   text is converted; move pages whose parent changed. A space home page created now is pinned while the space has room.
+   text is converted; move pages whose parent changed; set a page's grants right after it is created or kept, so its
+   title is never open wider than in Confluence. A space home page created now is pinned while the space has room.
 2. Pass 2: upload new or changed attachments.
 3. Pass 3: convert the text with all page and attachment ids resolved and save it with the labels as tags (`updatePage`,
    message "Imported from Confluence"), or a proposal for a conflict (above). A label longer than a tag allows is reported.
-4. Pass 4 (`--permissions`): groups, space grants, page grants.
 
 A newly created page therefore has two revisions: the empty one from pass 1 and the imported text.
 
@@ -219,7 +334,8 @@ One JSON line per page:
 {"sourceId":"123","url":"https://…","title":"…","space":"DOCS","targetId":"…",
  "action":"created|updated|skipped|conflict|failed|deleted-here|removed-at-source","moved":true,
  "attachments":{"imported":3,"refused":[{"fileName":"setup.exe","reason":"…"}]},
- "warnings":[{"code":"table-flattened"},{"code":"macro-unsupported","detail":"roadmap"}],"error":"…"}
+ "warnings":[{"code":"table-flattened"},{"code":"macro-unsupported","detail":"roadmap"}],
+ "grants":[{"principal":"everyone","level":"none"},{"principal":"ann@example.com","level":"edit"}],"error":"…"}
 ```
 
 plus a summary at the end: counts per action, warnings by kind, refused attachments by reason, unknown users.
@@ -234,6 +350,9 @@ plus a summary at the end: counts per action, warnings by kind, refused attachme
 | `server/src/import/confluence/macros.ts` | Macro converter registry |
 | `server/src/import/confluence/labels.ts` | Text written into pages (notes, revision message), uk/en |
 | `server/src/import/confluence/permissions.ts` | Permission and restriction mapping, pure |
+| `server/src/import/confluence/principals.ts` | Confluence people and groups as WikiRazom users and groups |
+| `server/src/import/confluence/directory.ts` | The database export (`--directory`): people, members, permissions, favourites |
+| `server/src/import/attribution.ts` | Original authors and dates on imported pages, revisions and comments |
 | `server/src/import/sources.ts` | The mapping table (`import_sources`), shared by every importer |
 | `server/src/import/confluence/run.ts` | Selection, the passes, the report |
 | `server/scripts/import-confluence.ts` | CLI |
@@ -251,5 +370,4 @@ move, refused attachment, restrictions, dry run.
 
 1. One revision instead of two for a new page (pass 1 + pass 3) would need an import-only service method that creates the
    page with its attachments and text in one transaction. Worth it?
-2. Should comments be imported (as comments by the admin with "Author, date" at the top)?
-3. Should page history be imported (each Confluence version as a revision)? It multiplies time and storage.
+2. Decided: comments are imported by their authors (Comments, above); page history is not (each page links to its original).

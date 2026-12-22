@@ -446,7 +446,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS agent_pending_space ON agent_requests(agent_id
 -- source and never creates duplicates. source = importer + normalised base URL, e.g. 'confluence:https://wiki.example.com'.
 CREATE TABLE IF NOT EXISTS import_sources (
     source TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('space', 'page', 'attachment')),
+    kind TEXT NOT NULL CHECK (kind IN ('space', 'page', 'attachment', 'comment')),
     source_id TEXT NOT NULL,
     target_id TEXT NOT NULL,
     source_version INTEGER,
@@ -459,3 +459,5 @@ CREATE TABLE IF NOT EXISTS import_sources (
     PRIMARY KEY (source, kind, source_id)
 );
 CREATE INDEX IF NOT EXISTS import_sources_target_idx ON import_sources(target_id);
+-- Comments joined the kinds after the table was first made: an older check is replaced, once.
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'import_sources_kind_check' AND pg_get_constraintdef(oid) LIKE '%comment%') THEN ALTER TABLE import_sources DROP CONSTRAINT IF EXISTS import_sources_kind_check; ALTER TABLE import_sources ADD CONSTRAINT import_sources_kind_check CHECK (kind IN ('space', 'page', 'attachment', 'comment')); END IF; END $$;

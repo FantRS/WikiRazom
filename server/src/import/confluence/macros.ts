@@ -123,7 +123,7 @@ const attachments: MacroConverter = (_call, render) =>
 const BUILT_IN = ["toc", "children", "pagetree", "pagetreesearch", "anchor", "livesearch"];
 
 /** Lists that Confluence builds at view time; there is nothing to carry over. */
-const DYNAMIC = ["recently-updated", "contentbylabel", "content-by-label", "blog-posts", "contributors", "popular-labels", "create-from-template"];
+const DYNAMIC = ["recently-updated", "contentbylabel", "content-by-label", "blog-posts", "contributors", "popular-labels", "create-from-template", "change-history"];
 
 const dropped: MacroConverter = (call, render) => {
     render.warn("macro-dropped", call.name);
@@ -144,6 +144,7 @@ export function defaultMacros(): MacroRegistry {
         .register(["include", "excerpt-include"], reference("ri:page", "ri:blog-post"))
         .register(["view-file", "viewpdf", "viewdoc", "viewxls", "viewppt", "multimedia"], reference("ri:attachment"))
         .register("profile", reference("ri:user"))
+        .register("widget", reference("ri:url"))
         .register("attachments", attachments)
         .register(BUILT_IN, () => null)
         .register(DYNAMIC, dropped);

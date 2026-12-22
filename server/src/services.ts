@@ -12,10 +12,10 @@ import { semanticHits } from "./semantic.js";
 import { scanFile } from "./scanner.js";
 import { storeBlob, collectBlobs } from "./storage.js";
 import { checkUpload, sha256Hex } from "./attachments.js";
-import { agentsEnabled, createAgentToken, effectiveTokenLevel, forgetAgent, forgetToken, forgetUser, hashPassword } from "./auth.js";
+import { agentsEnabled, createAgentToken, effectiveTokenLevel, forgetAgent, forgetToken, forgetUser, hashPassword, isPasswordHash } from "./auth.js";
 import { type Db, newId } from "./db.js";
 import { settingsFor } from "./settings/store.js";
-import { normalizeEmail, normalizeName } from "./identity.js";
+import { isPlausibleEmail, normalizeEmail, normalizeName } from "./identity.js";
 const STUDIO_TOKEN_TOOLS = new Set(["studio.list_projects", "studio.get_guide", "studio.read_diagram", "studio.edit_diagram", "studio.write_diagram", "studio.validate_diagram", "studio.find_nodes", "studio.list_comments", "studio.add_comment", "studio.resolve_comment", "studio.get_changes", "studio.list_changesets", "studio.revert_changeset", "studio.list_proposals"]);
 import { MCP_TOOLS } from "./contract.js";
 import { checkWebhookTarget, deliverTest, newWebhookSecret, normalizeEvents, parseWebhookUrl, type WebhookRow } from "./webhooks.js";
@@ -70,8 +70,6 @@ const DAY_MS = 86_400_000;
 const EVERYONE = "everyone";
 const TOKEN_LEVELS: Level[] = ["read", "comment", "propose", "edit"];
 const SLUG_RE = /^[A-Za-z0-9_-]{1,32}$/;
-/** RFC 5321 limit on a whole address. Longer input is refused before any scan of it. */
-const MAX_EMAIL_CHARS = 254;
 /** Longest review interval accepted. 100 years: far below the INTEGER column and keeps every due date representable. */
 const MAX_REVIEW_DAYS = 36_500;
 export const MAX_TAG_CHARS = 50;
@@ -86,18 +84,6 @@ const MAX_OWNERS = 5;
 const MAX_PAGE_META = 2000;
 /** Showcase card excerpts are shorter than the discovery ones (160). */
 const START_EXCERPT_CHARS = 140;
-
-/**
- * Plausible address: one "@", a non-empty local part, a domain with a dot that is neither first nor last, no whitespace.
- * Linear time (the former pattern backtracked quadratically on long dotted domains).
- */
-function isPlausibleEmail(s: string): boolean {
-    if (s.length > MAX_EMAIL_CHARS || /\s/.test(s)) return false;
-    const at = s.indexOf("@");
-    if (at < 1 || s.indexOf("@", at + 1) !== -1) return false;
-    const domain = s.slice(at + 1);
-    return domain.length >= 3 && domain.slice(1, -1).includes(".");
-}
 
 /**
  * MCP tool an agent token must list (tools allowlist) for a REST or MCP write. One table for every write, so
@@ -2998,17 +2984,21 @@ function adminServices(db: Db): Part<
                 throw badRequest(`Пошта має бути в одному з дозволених доменів: ${domains.join(", ")}`);
             }
             const name = requireText(i.name, "Ім'я");
-            checkPassword(db, i.password);
+            // An imported hash is not checked against the password rules: they apply when its owner next changes it.
+            if ("passwordHash" in i) {
+                if (!isPasswordHash(i.passwordHash)) throw badRequest("Невідомий формат хешу пароля");
+            } else checkPassword(db, i.password);
             const duplicate = "Користувач з такою поштою вже існує";
             if (await db.one("SELECT id FROM users WHERE email = $1", [email])) throw conflict(duplicate);
             const id = newId();
-            const hash = await hashPassword(i.password);
+            const hash = "passwordHash" in i ? i.passwordHash : await hashPassword(i.password);
             const isAdmin = i.isAdmin === true;
+            const disabled = i.disabled === true;
             await onDuplicate(duplicate, () =>
                 db.tx(async (t) => {
                     await t.query(
-                        "INSERT INTO users (id, email, name, password_hash, is_admin) VALUES ($1, $2, $3, $4, $5)",
-                        [id, email, name, hash, isAdmin],
+                        "INSERT INTO users (id, email, name, password_hash, is_admin, disabled) VALUES ($1, $2, $3, $4, $5, $6)",
+                        [id, email, name, hash, isAdmin, disabled],
                     );
                     await audit(t, a, "user.create", "user", id, { email, isAdmin });
                 }),
