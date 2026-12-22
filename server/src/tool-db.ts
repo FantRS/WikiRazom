@@ -4,6 +4,7 @@
  */
 import { type Db, openDb } from "./db.js";
 import { normalizeEmail } from "./identity.js";
+import { settingsFor } from "./settings/store.js";
 import { claimPidFile, dataDirFromEnv, removePidFile, usesPgliteFiles } from "./stop-channel.js";
 import type { Actor } from "./types.js";
 
@@ -14,6 +15,8 @@ export async function withToolDb<T>(work: (db: Db) => Promise<T>): Promise<T> {
     let db: Db | undefined;
     try {
         db = await openDb();
+        // The workspace's settings, such as the password rules, are read before the tool acts on them.
+        await settingsFor(db).ready;
         return await work(db);
     } finally {
         try {

@@ -81,6 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Перевірити перший запуск Compose, повторний старт і оновлення
         run: |
+          set -o pipefail
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)" PUBLIC_URL=http://127.0.0.1:3000
           export WIKIRAZOM_ADMIN_EMAIL=ci@example.org WIKIRAZOM_ADMIN_NAME=CI WIKIRAZOM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           bash scripts/deploy.sh
