@@ -10,6 +10,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type ConfluenceAuth, ConfluenceClient } from "../src/import/confluence/client.js";
+import { ConfluenceArchive } from "../src/import/confluence/archive.js";
 import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
 import { importConfluence, type ImportSelection, type ImportSummary, type PagePreview, type PageReport } from "../src/import/confluence/run.js";
 import type { UserPolicy } from "../src/import/confluence/principals.js";
@@ -33,6 +34,9 @@ const USAGE = `Використання: npm run import:confluence -w server -- 
   --directory FILE        вивантаження людей, груп і прав з бази Confluence Server/DC (запит у docs/import-confluence.md):
                           кожен отримує обліковий запис зі своїм паролем; права просторів беруться звідти.
                           Без --space, --pages і --cql переносить лише людей і групи
+  --page-export FILE      сторінки, вивантажені з бази Confluence Server/DC (запит у docs/import-confluence.md): так
+                          переносяться ті, яких REST API не віддає обліковому запису імпорту (закриті обмеженнями)
+  --attachments DIR       з --page-export: тека attachments у домашній теці Confluence, звідки читаються їхні файли
   --concurrency N         одночасних запитів до Confluence (типово 4)
 Доступ: CONFLUENCE_USER і CONFLUENCE_PASSWORD (або API-токен Cloud) чи CONFLUENCE_TOKEN (персональний токен Data Center).`;
 
@@ -57,6 +61,8 @@ const parse = () =>
         users: { type: "string" },
         "user-map": { type: "string" },
         directory: { type: "string" },
+        "page-export": { type: "string" },
+        attachments: { type: "string" },
         concurrency: { type: "string" },
         help: { type: "boolean", short: "h" },
     },
@@ -150,7 +156,9 @@ async function main(): Promise<void> {
         userMap: userMap(args["user-map"]),
         directory: args.directory ? await ConfluenceDirectory.read(args.directory) : undefined,
     };
-    const client = new ConfluenceClient({ baseUrl: args.url, auth: auth(process.env), concurrency: args.concurrency ? Number(args.concurrency) : undefined });
+    if (!args["page-export"] !== !args.attachments) throw new UsageError("--page-export і --attachments задаються разом");
+    const rest = new ConfluenceClient({ baseUrl: args.url, auth: auth(process.env), concurrency: args.concurrency ? Number(args.concurrency) : undefined });
+    const client = args["page-export"] ? (await ConfluenceArchive.read(args["page-export"], args.attachments!)).over(rest) : rest;
 
     // Opened before the data directory is taken: a bad path fails here, with nothing to release.
     const report = args.report ? openSync(args.report, "w") : undefined;

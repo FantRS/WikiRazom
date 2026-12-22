@@ -12,7 +12,7 @@ import { settingsFor } from "../../settings/store.js";
 import { type Actor, AppError, COMMENT_MAX_CHARS, codePointLength, type Level, maxLevel, SPACE_DESCRIPTION_MAX_CHARS, SPACE_NAME_MAX_CHARS } from "../../types.js";
 import { attributeComment, attributePage } from "../attribution.js";
 import { ImportSources, type SourceKind, type SourceRecord } from "../sources.js";
-import { type CfAttachment, type CfComment, type CfPage, type CfPageRestrictions, type CfPageSummary, type CfSpacePermissionSet, type CfUser, type ConfluenceClient, ConfluenceError, collect } from "./client.js";
+import { type CfAttachment, type CfComment, type CfPage, type CfPageRestrictions, type CfPageSummary, type CfSpacePermissionSet, type CfUser, type ConfluenceSource, ConfluenceError, collect } from "./client.js";
 import { IMPORT_LABELS, type ImportLabels, importLocale } from "./labels.js";
 import type { MacroRegistry } from "./macros.js";
 import { type Context, groupPrincipal, type PageContexts, type PageRestrictions, pageContexts, principalOf, type Restriction, sameContext, spacePermissionLevel, userPrincipal } from "./permissions.js";
@@ -28,7 +28,7 @@ export interface ImportSelection {
 }
 
 export interface ConfluenceImportOptions {
-    client: ConfluenceClient;
+    client: ConfluenceSource;
     db: Db;
     services: Services;
     actor: Actor;
@@ -177,7 +177,7 @@ const position = (page: CfPageSummary): number => {
 };
 
 class ConfluenceImport {
-    private readonly client: ConfluenceClient;
+    private readonly client: ConfluenceSource;
     private readonly services: Services;
     private readonly actor: Actor;
     private readonly sources: ImportSources;

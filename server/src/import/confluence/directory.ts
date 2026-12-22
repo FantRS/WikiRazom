@@ -31,6 +31,16 @@ type Line = z.infer<typeof line>;
 type UserLine = Extract<Line, { kind: "user" }>;
 type PermissionLine = Extract<Line, { kind: "permission" }>;
 
+/** The lines of a database export, each checked against `schema`; blank ones are skipped. */
+export function parseJsonLines<T>(text: string, schema: z.ZodType<T>): T[] {
+    return text.split(/\r?\n/).flatMap((raw, index) => {
+        if (!raw.trim()) return [];
+        const parsed = schema.safeParse(JSON.parse(raw));
+        if (!parsed.success) throw new Error(`Рядок ${index + 1} вивантаження: ${parsed.error.issues[0]?.message ?? "невідомий формат"}`);
+        return [parsed.data];
+    });
+}
+
 const ADMIN_PERMISSIONS = new Set(["ADMINISTRATECONFLUENCE", "SYSTEMADMINISTRATOR"]);
 const USE_PERMISSION = "USECONFLUENCE";
 
@@ -64,13 +74,7 @@ export class ConfluenceDirectory {
     }
 
     static parse(text: string): ConfluenceDirectory {
-        const lines = text.split(/\r?\n/).flatMap((raw, index) => {
-            if (!raw.trim()) return [];
-            const parsed = line.safeParse(JSON.parse(raw));
-            if (!parsed.success) throw new Error(`Рядок ${index + 1} вивантаження: ${parsed.error.issues[0]?.message ?? "невідомий формат"}`);
-            return [parsed.data];
-        });
-        return new ConfluenceDirectory(lines);
+        return new ConfluenceDirectory(parseJsonLines(text, line));
     }
 
     private constructor(lines: Line[]) {

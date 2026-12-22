@@ -12,7 +12,7 @@ import type { Services } from "../../contract.js";
 import type { Db } from "../../db.js";
 import { normalizeEmail, plausibleEmail } from "../../identity.js";
 import { type Actor, AppError } from "../../types.js";
-import { type CfUser, type ConfluenceClient, collect } from "./client.js";
+import { type CfUser, type ConfluenceSource, collect } from "./client.js";
 import type { ConfluenceDirectory } from "./directory.js";
 import { EVERYONE, groupPrincipal, userPrincipal } from "./permissions.js";
 
@@ -32,7 +32,7 @@ export interface PrincipalOptions {
     db: Db;
     services: Services;
     actor: Actor;
-    client: ConfluenceClient;
+    client: ConfluenceSource;
     users: UserPolicy;
     /** Confluence user name or user key → email. */
     userMap: ReadonlyMap<string, string>;

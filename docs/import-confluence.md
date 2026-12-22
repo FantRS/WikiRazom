@@ -237,6 +237,66 @@ Confluence, and is never demoted or disabled. A repeat run creates only who is n
 `--cql` only people and groups are imported. The summary counts accounts created, kept, made admin, merged, and given a
 random password.
 
+### Pages the REST API keeps back (`--page-export`)
+
+A restricted page is invisible through the REST API to anyone not on its view list, Confluence admins included, so an
+import account cannot read it. On Server and Data Center such pages can come from the database instead:
+`--page-export FILE` with the export below and `--attachments DIR`, the `attachments` folder in Confluence's home folder,
+which the import only reads (mount it read-only). The exported pages, their restrictions, files and comments answer from
+there; every other page, the spaces, people and links from the REST API as before. Within a space selection the
+exported pages are added to the ones the API lists; a CQL selection cannot match them, `--pages` with their ids can.
+Their restrictions need `--permissions`, as for any page, so they keep the access they had: without it the import
+would open them to the space.
+
+Set `@roots` to the pages to export: each comes with everything under it. The file holds the text of restricted pages:
+keep it out of reach (`umask 077`) and delete it after the import.
+
+```sql
+SET SESSION group_concat_max_len = 16777216;
+-- The pages to export, with everything under them.
+SET @roots = '123456,234567';
+-- Confluence keeps dates in its own time zone: this session must run in the same one.
+SET @zone = @@session.time_zone;
+SELECT GROUP_CONCAT(c.CONTENTID) INTO @pages FROM CONTENT c
+ WHERE c.CONTENTTYPE = 'PAGE' AND c.PREVVER IS NULL AND c.CONTENT_STATUS = 'current'
+   AND (FIND_IN_SET(c.CONTENTID, @roots) OR EXISTS (SELECT 1 FROM CONFANCESTORS a WHERE a.DESCENDENTID = c.CONTENTID AND FIND_IN_SET(a.ANCESTORID, @roots)));
+SELECT JSON_OBJECT('kind', 'person', 'userKey', m.user_key, 'username', m.username,
+                   'displayName', (SELECT u.display_name FROM cwd_user u WHERE u.lower_user_name = m.lower_username LIMIT 1))
+  FROM user_mapping m;
+SELECT JSON_OBJECT('kind', 'page', 'id', CAST(c.CONTENTID AS CHAR), 'spaceId', CAST(c.SPACEID AS CHAR), 'space', s.SPACEKEY, 'title', c.TITLE,
+                   'position', c.CHILD_POSITION, 'version', c.VERSION,
+                   'createdBy', c.CREATOR, 'created', DATE_FORMAT(CONVERT_TZ(c.CREATIONDATE, @zone, '+00:00'), '%Y-%m-%dT%H:%i:%sZ'),
+                   'updatedBy', c.LASTMODIFIER, 'updated', DATE_FORMAT(CONVERT_TZ(c.LASTMODDATE, @zone, '+00:00'), '%Y-%m-%dT%H:%i:%sZ'), 'body', b.BODY)
+  FROM CONTENT c JOIN SPACES s ON s.SPACEID = c.SPACEID
+  LEFT JOIN BODYCONTENT b ON b.CONTENTID = c.CONTENTID AND b.BODYTYPEID = 2
+ WHERE c.PREVVER IS NULL AND FIND_IN_SET(c.CONTENTID, @pages);
+SELECT JSON_OBJECT('kind', 'ancestor', 'pageId', CAST(a.DESCENDENTID AS CHAR), 'id', CAST(a.ANCESTORID AS CHAR), 'title', c.TITLE, 'position', a.ANCESTORPOSITION)
+  FROM CONFANCESTORS a JOIN CONTENT c ON c.CONTENTID = a.ANCESTORID
+ WHERE FIND_IN_SET(a.DESCENDENTID, @pages);
+SELECT JSON_OBJECT('kind', 'label', 'pageId', CAST(cl.CONTENTID AS CHAR), 'prefix', l.NAMESPACE, 'name', l.NAME)
+  FROM CONTENT_LABEL cl JOIN LABEL l ON l.LABELID = cl.LABELID
+ WHERE l.NAMESPACE <> 'my' AND FIND_IN_SET(cl.CONTENTID, @pages);
+SELECT JSON_OBJECT('kind', 'restriction', 'pageId', CAST(s.CONTENT_ID AS CHAR), 'operation', s.CONT_PERM_TYPE, 'userKey', p.USERNAME, 'group', p.GROUPNAME)
+  FROM CONTENT_PERM_SET s JOIN CONTENT_PERM p ON p.CPS_ID = s.ID
+ WHERE FIND_IN_SET(s.CONTENT_ID, @pages);
+SELECT JSON_OBJECT('kind', 'attachment', 'id', CAST(f.CONTENTID AS CHAR), 'pageId', CAST(f.PAGEID AS CHAR), 'title', f.TITLE, 'version', f.VERSION,
+                   'mediaType', (SELECT p.STRINGVAL FROM CONTENTPROPERTIES p WHERE p.CONTENTID = f.CONTENTID AND p.PROPERTYNAME = 'MEDIA_TYPE' LIMIT 1),
+                   'fileSize', (SELECT p.LONGVAL FROM CONTENTPROPERTIES p WHERE p.CONTENTID = f.CONTENTID AND p.PROPERTYNAME = 'FILESIZE' LIMIT 1))
+  FROM CONTENT f
+ WHERE f.CONTENTTYPE = 'ATTACHMENT' AND f.PREVVER IS NULL AND f.CONTENT_STATUS = 'current' AND FIND_IN_SET(f.PAGEID, @pages);
+SELECT JSON_OBJECT('kind', 'comment', 'id', CAST(f.CONTENTID AS CHAR), 'pageId', CAST(f.PAGEID AS CHAR), 'parentId', CAST(f.PARENTCOMMENTID AS CHAR), 'version', f.VERSION,
+                   'createdBy', f.CREATOR, 'created', DATE_FORMAT(CONVERT_TZ(f.CREATIONDATE, @zone, '+00:00'), '%Y-%m-%dT%H:%i:%sZ'),
+                   'updatedBy', f.LASTMODIFIER, 'updated', DATE_FORMAT(CONVERT_TZ(f.LASTMODDATE, @zone, '+00:00'), '%Y-%m-%dT%H:%i:%sZ'), 'body', b.BODY,
+                   'inline', (SELECT p.STRINGVAL FROM CONTENTPROPERTIES p WHERE p.CONTENTID = f.CONTENTID AND p.PROPERTYNAME = 'inline-comment' LIMIT 1),
+                   'selection', (SELECT p.STRINGVAL FROM CONTENTPROPERTIES p WHERE p.CONTENTID = f.CONTENTID AND p.PROPERTYNAME = 'inline-original-selection' LIMIT 1),
+                   'status', (SELECT p.STRINGVAL FROM CONTENTPROPERTIES p WHERE p.CONTENTID = f.CONTENTID AND p.PROPERTYNAME = 'status' LIMIT 1))
+  FROM CONTENT f LEFT JOIN BODYCONTENT b ON b.CONTENTID = f.CONTENTID AND b.BODYTYPEID = 2
+ WHERE f.CONTENTTYPE = 'COMMENT' AND f.PREVVER IS NULL AND f.CONTENT_STATUS = 'current' AND FIND_IN_SET(f.PAGEID, @pages);
+```
+
+A file is read from `ver003/<space>/<page>/<attachment id>/<version>`, where the space and page folders are Confluence's
+hashed layout of their ids; a file gone from the disk is reported as missing, as from the API.
+
 ### Authors and dates
 
 The wiki writes as the `--as` admin at the time of the import; `server/src/import/attribution.ts` then puts the Confluence
@@ -352,6 +412,7 @@ plus a summary at the end: counts per action, warnings by kind, refused attachme
 | `server/src/import/confluence/permissions.ts` | Permission and restriction mapping, pure |
 | `server/src/import/confluence/principals.ts` | Confluence people and groups as WikiRazom users and groups |
 | `server/src/import/confluence/directory.ts` | The database export (`--directory`): people, members, permissions, favourites |
+| `server/src/import/confluence/archive.ts` | Pages exported from the database (`--page-export`), served over the client where the REST API cannot |
 | `server/src/import/attribution.ts` | Original authors and dates on imported pages, revisions and comments |
 | `server/src/import/sources.ts` | The mapping table (`import_sources`), shared by every importer |
 | `server/src/import/confluence/run.ts` | Selection, the passes, the report |

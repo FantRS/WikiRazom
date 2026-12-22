@@ -117,6 +117,12 @@ export interface CfSpacePermissionSet {
 /** Page restrictions by operation ("read", "update"). */
 export type CfPageRestrictions = Record<string, { restrictions?: CfRestrictions } | undefined>;
 
+/** What the import reads from Confluence: the client itself, or the client over pages exported from the database (archive.ts). */
+export type ConfluenceSource = Pick<
+    ConfluenceClient,
+    "url" | "webUrl" | "space" | "spacePages" | "search" | "page" | "attachments" | "comments" | "user" | "restrictions" | "groupMembers" | "spacePermissions" | "download"
+>;
+
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown; retry: boolean; afterMs?: number };
 
 /** Consumes a successful response; `cancel` aborts the transfer even while the body is being read. */

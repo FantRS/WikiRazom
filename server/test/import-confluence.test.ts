@@ -13,6 +13,10 @@ import { createServices } from "../src/services.js";
 import { settingsFor } from "../src/settings/store.js";
 import { verifyPassword } from "../src/auth.js";
 import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
+import { ConfluenceArchive } from "../src/import/confluence/archive.js";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { directoryExport } from "./helpers/confluence-directory.js";
 import type { Actor } from "../src/types.js";
 import { FakeConfluence } from "./helpers/confluence-fake.js";
@@ -574,6 +578,66 @@ describe("Confluence import authors, comments and favourites", () => {
             expect([run, summary.favourites]).toEqual([run, 1]);
         }
         expect(await db.query("SELECT user_id FROM favorites WHERE page_id = $1", [page])).toEqual([{ user_id: ids.writer }]);
+    });
+});
+
+describe("Confluence import from a page export", () => {
+    // Real-looking ids: Confluence files them under folders derived from the space and page ids.
+    const [spaceId, pageId, fileId] = ["753668", "6926391", "6926394"];
+    const reader = "reader@arch.test";
+    let dir: string;
+    let readerId: string;
+    const exported = () =>
+        ConfluenceArchive.parse(
+            [
+                { kind: "person", userKey: "k-reader", username: reader, displayName: "Читач" },
+                { kind: "page", id: pageId, spaceId, space: "XPT", title: "Закритий план", position: 0, version: 2, createdBy: "k-reader", created: "2024-03-26T12:38:15Z", updatedBy: "k-gone", updated: "2024-04-01T08:00:00Z", body: "<p>Лише для читача</p>" },
+                { kind: "page", id: "6926500", spaceId, space: "XPT", title: "Під планом", position: null, version: 1, createdBy: "k-reader", created: "2024-03-27T10:00:00Z", updatedBy: "k-reader", updated: "2024-03-27T10:00:00Z", body: "<p>Глибше</p>" },
+                { kind: "ancestor", pageId, id: "6926000", title: "Відкрита основа", position: 0 },
+                { kind: "ancestor", pageId: "6926500", id: "6926000", title: "Відкрита основа", position: 0 },
+                { kind: "ancestor", pageId: "6926500", id: pageId, title: "Закритий план", position: 1 },
+                { kind: "label", pageId, prefix: "global", name: "план" },
+                { kind: "restriction", pageId, operation: "View", userKey: "k-reader", group: null },
+                { kind: "attachment", id: fileId, pageId, title: "plan.txt", version: 2, mediaType: "text/plain", fileSize: 9 },
+                { kind: "attachment", id: "6926395", pageId, title: "lost.txt", version: 1, mediaType: "text/plain", fileSize: 4 },
+                { kind: "comment", id: "9738434", pageId, parentId: null, version: 1, createdBy: "k-reader", created: "2024-03-28T09:00:00Z", updatedBy: "k-reader", updated: "2024-03-28T09:00:00Z", body: "<p>Погоджено</p>", inline: null, selection: null, status: null },
+            ]
+                .map((line) => JSON.stringify(line))
+                .join("\n"),
+            dir,
+        );
+
+    beforeAll(async () => {
+        readerId = (await svc.createUser(admin, { email: reader, name: "Читач", password: "user-pass-12345" })).id;
+        dir = await mkdtemp(join(tmpdir(), "confluence-attachments-"));
+        const folder = join(dir, "ver003", "168", "3", spaceId, "141", "176", pageId, fileId);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "2"), "план 2.0");
+        fake.spaces.push({ key: "XPT", name: "Архів" });
+        fake.spacePermissions.XPT = [{ type: "VIEWSPACE", groupName: "confluence-users" }];
+        fake.pages.push({ id: "6926000", space: "XPT", title: "Відкрита основа" });
+    });
+
+    afterAll(() => rm(dir, { recursive: true, force: true }));
+
+    it("imports the pages the REST API keeps back, with their author, restriction, files and comments", async () => {
+        const { byTitle, summary } = await runImport({ client: exported().over(client), select: { spaces: ["XPT"] }, permissions: true });
+        expect(summary.pages).toMatchObject({ created: 3, failed: 0 });
+        const plan = byTitle("Закритий план");
+        expect((await svc.getPage(admin, plan.targetId!)).contentMd).toContain("Лише для читача");
+        expect(await db.one("SELECT created_by_id, created_at FROM pages WHERE id = $1", [plan.targetId])).toEqual({ created_by_id: readerId, created_at: new Date("2024-03-26T12:38:15Z") });
+        expect(Object.fromEntries((await svc.listGrants(admin, "page", plan.targetId!)).map((g) => [g.principalName, g.level]))).toEqual({ Всі: "none", Читач: "read" });
+        expect((await svc.listAttachments(admin, plan.targetId!)).map((f) => f.fileName)).toEqual(["plan.txt"]);
+        expect(plan.attachments.refused).toEqual([{ fileName: "lost.txt", reason: "Файлу немає в Confluence" }]);
+        expect((await svc.listComments(admin, plan.targetId!)).map((c) => [c.author.id, c.body])).toEqual([[readerId, "Погоджено"]]);
+        const tree = await svc.getTree(admin, (await svc.getSpace(admin, "XPT")).id);
+        const node = (title: string) => tree.find((n) => n.title === title)!;
+        expect([node("Закритий план").parentId, node("Під планом").parentId]).toEqual([node("Відкрита основа").id, node("Закритий план").id]);
+    });
+
+    it("finds an exported page chosen by id, and leaves it unchanged on a repeat run", async () => {
+        const { byTitle } = await runImport({ client: exported().over(client), select: { pageIds: ["6926500"] }, permissions: true });
+        expect(["Відкрита основа", "Закритий план", "Під планом"].map((title) => byTitle(title).action)).toEqual(["skipped", "skipped", "skipped"]);
     });
 });
 
