@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../api";
 import { useAuth } from "../AuthContext";
 import { notifyWarning } from "../../notify";
@@ -7,12 +7,8 @@ import { ONBOARDING_EVENT, type OnboardingMode, type OnboardingOrigin, type Onbo
 import { ProductTour } from "./ProductTour";
 import { SLIDES } from "./slides";
 import { SlidesDialog } from "./SlidesDialog";
-import { OPEN_DIALOG_SELECTOR, shouldAutoStart } from "./tourRules";
-
-/** The first-login dialog waits this long after the home page is on screen. */
-const AUTO_START_DELAY_MS = 700;
-/** While another dialog is open, the check is repeated at this interval. */
-const RETRY_MS = 1000;
+import { shouldAutoStart } from "./tourRules";
+import { startWhenClear } from "./startWhenClear";
 
 interface Session {
     mode: OnboardingMode;
@@ -20,7 +16,7 @@ interface Session {
 }
 
 /**
- * Owns the onboarding for the signed-in app: the first-login run on the home page, and the re-runs that the help page and
+ * Owns the onboarding for the signed-in app: the first-login run, and the re-runs that the help page and
  * the palette start with an event. Only the automatic run records the flag (users.tour_seen_at) when it ends.
  */
 export function OnboardingHost() {
@@ -43,26 +39,23 @@ export function OnboardingHost() {
         return () => window.removeEventListener(ONBOARDING_EVENT, onRequest);
     }, []);
 
-    const pathname = location.pathname;
+    const navigate = useNavigate();
+    const { pathname, search, hash } = location;
     const tourSeen = me?.tourSeen;
-    const autoDue = me !== null && shouldAutoStart({ tourSeen, pathname, alreadyStarted: autoStartedRef.current }) && session === null;
 
-    // Opens the first-login run once the home page has settled. A dialog that is already open is waited for, not covered.
     useEffect(() => {
-        if (!autoDue) return;
-        let timer = 0;
-        const tryStart = () => {
-            if (document.querySelector(OPEN_DIALOG_SELECTOR)) {
-                timer = window.setTimeout(tryStart, RETRY_MS);
-                return;
-            }
+        if (!me || session || !shouldAutoStart({ tourSeen, pathname, search, alreadyStarted: autoStartedRef.current })) return;
+        return startWhenClear(() => {
             autoStartedRef.current = true;
             setSlide(0);
             setSession({ mode: "slides", origin: "auto" });
-        };
-        timer = window.setTimeout(tryStart, AUTO_START_DELAY_MS);
-        return () => window.clearTimeout(timer);
-    }, [autoDue]);
+            if (pathname.startsWith("/s/")) {
+                const params = new URLSearchParams(search);
+                params.delete("welcome");
+                void navigate({ pathname, search: params.toString(), hash }, { replace: true });
+            }
+        });
+    }, [me, session, tourSeen, pathname, search, hash, navigate]);
 
     // Ends the session. The automatic run is recorded at once, so the dialog cannot come back in this session even if the
     // save fails; a failed save only warns, and may bring the dialog back at the next sign-in.

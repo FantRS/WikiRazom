@@ -30,7 +30,7 @@ beforeAll(async () => {
     db = await openDb({ pgliteDir: "memory" });
     svc = createServices(db);
     dir = mkdtempSync(join(tmpdir(), "wrz-shutdown-"));
-    studio = await createStudio({ db, dataDir: dir, log: { log: () => undefined, error: console.error } });
+    studio = await createStudio({ db, isolated: true, dataDir: dir, log: { log: () => undefined, error: console.error } });
     app = await buildApp({ db, services: svc, studio });
     await app.listen({ port: 0, host: "127.0.0.1" });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -58,6 +58,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+    studio?.endStreams();
     if (app) await app.close();
     await studio?.close();
     await db?.close();
@@ -69,26 +70,38 @@ describe("shutdown with open studio streams", () => {
         const stream = await fetch(`${base}/studio/api/stream`, { headers: { cookie } });
         expect(stream.status).toBe(200);
         const body = stream.body!.getReader();
-        const hello = await body.read();
-        expect(new TextDecoder().decode(hello.value)).toContain("event: hello");
+        try {
+            // SSE може передати retry та hello у різних фрагментах HTTP.
+            const decoder = new TextDecoder();
+            let hello = "";
+            for (let i = 0; i < 8 && !hello.includes("event: hello"); i++) {
+                const chunk = await body.read();
+                if (chunk.done) break;
+                hello += decoder.decode(chunk.value, { stream: true });
+            }
+            expect(hello).toContain("event: hello");
 
-        // A sequence number far ahead of the project's changes: the poll waits for its full 25 s unless it is ended.
-        const poll = fetch(`${base}/studio/api/projects/${projectId}/changes?since=2147483000&wait=25`, { headers: { cookie } });
-        await new Promise((resolve) => setTimeout(resolve, 300));
+            // A sequence number far ahead of the project's changes: the poll waits for its full 25 s unless it is ended.
+            const poll = fetch(`${base}/studio/api/projects/${projectId}/changes?since=2147483000&wait=25`, { headers: { cookie } });
+            await new Promise((resolve) => setTimeout(resolve, 300));
 
-        const started = Date.now();
-        studio.endStreams();
-        const outcome = await Promise.race([
-            app!.close().then(() => "closed" as const),
-            new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 5_000)),
-        ]);
-        app = undefined;
-        expect(outcome).toBe("closed");
-        expect(Date.now() - started).toBeLessThan(3_000);
+            const started = Date.now();
+            studio.endStreams();
+            const outcome = await Promise.race([
+                app!.close().then(() => "closed" as const),
+                new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 5_000)),
+            ]);
+            app = undefined;
+            expect(outcome).toBe("closed");
+            expect(Date.now() - started).toBeLessThan(3_000);
 
-        let ended = false;
-        for (let i = 0; i < 20 && !ended; i++) ended = (await body.read()).done;
-        expect(ended).toBe(true);
-        expect((await poll).status).toBe(200);
+            let ended = false;
+            for (let i = 0; i < 20 && !ended; i++) ended = (await body.read()).done;
+            expect(ended).toBe(true);
+            expect((await poll).status).toBe(200);
+        } finally {
+            studio.endStreams();
+            await body.cancel().catch(() => {});
+        }
     }, 30_000);
 });

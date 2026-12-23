@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { verifyStudioFile } from "./backup-studio.js";
 import { findPgBin, restore } from "./backup-lib.js";
 import {initdbArgs} from "./pg-initdb.js";
 
@@ -37,8 +38,11 @@ export async function verifyRestore(archive:string, check?: (client: pg.Client) 
             const query=blobs?"SELECT a.*,b.data AS payload FROM attachments a LEFT JOIN attachment_blobs b USING(sha256) WHERE a.deleted_at IS NULL":"SELECT *,data AS payload FROM attachments WHERE deleted_at IS NULL";
             const stats=(await client.query("SELECT (SELECT count(*) FROM pages) pages, (SELECT count(*) FROM users) users, count(*) files, count(*) FILTER (WHERE payload IS NULL OR size_bytes<>octet_length(payload) OR sha256<>encode(sha256(payload),'hex')) broken FROM ("+query+") active")).rows[0];
             if(Number(stats.broken))throw Error("Пошкоджені вкладення");
-            if((await client.query("SELECT to_regclass('studio_docs') AS t")).rows[0].t)
+            if((await client.query("SELECT to_regclass('studio_docs') AS t")).rows[0].t) {
                 stats.studio=(await client.query("SELECT count(*) n FROM studio_docs")).rows[0].n;
+                const files = await client.query("SELECT col,id,body->'size' AS size FROM studio_docs WHERE col LIKE 'projects/%/files'");
+                for (const row of files.rows) verifyStudioFile(join(dir, "studio"), row.col, row.id, row.size);
+            }
             await check?.(client);
             console.log("Відновлення перевірено",stats,"Studio files",result.studio.files);
         }finally{await client.end();}

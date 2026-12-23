@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { createSettingsStore, settingsFor } from "../src/settings/store.js";
 import { randomBytes as freshKey } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "../src/auth.js";
 import type { WebhookDto } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
@@ -583,6 +583,50 @@ describe("outbound request", () => {
 });
 
 describe("dispatcher", () => {
+    it("перериває паузу під час зупинки та поновлює доставку з тим самим ID", async () => {
+        const sp = await space();
+        const hook = await makeHook(["page.create"], [sp.id]);
+        receiver.script(hook.path, [503, 200]);
+        await svc.createPage(admin, { spaceId: sp.id, title: uid("Стор") });
+        const worker = new WebhookDispatcher(db, { retryDelaysMs: [60_000] });
+        await worker.tick();
+        try {
+            await vi.waitFor(async () => {
+                expect(await db.one("SELECT id FROM webhook_outbox WHERE NOT delivered AND attempts=1 AND pending_hooks ? $1", [hook.id])).toBeTruthy();
+            }, { timeout: 3_000 });
+        } finally {
+            worker.stop();
+            await worker.idle();
+        }
+        expect(hitsFor(hook.path)).toHaveLength(1);
+        await db.query("UPDATE webhook_outbox SET next_at=now() WHERE pending_hooks ? $1", [hook.id]);
+        const fresh = new WebhookDispatcher(db, { retryDelaysMs: [60_000] });
+        await fresh.tick();
+        await fresh.idle();
+        const hits = hitsFor(hook.path);
+        expect(hits).toHaveLength(2);
+        expect(hits[0].headers["x-wikirazom-delivery"]).toBe(hits[1].headers["x-wikirazom-delivery"]);
+    });
+
+    it("чекає на поточне читання черги та не бере нових подій після stop", async () => {
+        let release!: (rows: { id: string }[]) => void;
+        const query = vi.fn(() => new Promise<{ id: string }[]>(resolve => { release = resolve; }));
+        const worker = new WebhookDispatcher({ query } as unknown as Db);
+        const tick = worker.tick();
+        worker.stop();
+        const done = vi.fn();
+        const draining = worker.idle().then(done);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(done).not.toHaveBeenCalled();
+        release([{ id: "1" }]);
+        expect(await tick).toBe(0);
+        await draining;
+        expect(done).toHaveBeenCalledOnce();
+        expect(await worker.tick()).toBe(0);
+        expect(query).toHaveBeenCalledOnce();
+    });
+
     it("reports no errors while running normal traffic", () => {
         expect(errors).toEqual([]);
     });

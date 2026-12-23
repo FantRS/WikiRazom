@@ -315,8 +315,6 @@ export async function deliverTest(db: Db, hook: WebhookRow, actor: { id: string;
     return { ok: result.ok, status: result.status, error: result.error };
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 interface OutboxRow {
     id: string;
     event: unknown;
@@ -350,7 +348,9 @@ export class WebhookDispatcher {
     private readonly batchSize: number;
     private readonly onError: (err: unknown) => void;
     private timer: NodeJS.Timeout | null = null;
-    private ticking = false;
+    private polling: Promise<number> | null = null;
+    private stopping = false;
+    private readonly waits = new Set<() => void>();
     /** Outbox ids this process is working on, including the pauses between retries. Polls skip them. */
     private readonly claimed = new Set<string>();
     private readonly inflight = new Set<Promise<void>>();
@@ -368,6 +368,7 @@ export class WebhookDispatcher {
 
     start(): void {
         if (this.timer) return;
+        this.stopping = false;
         this.timer = setInterval(() => void this.tick().catch(this.onError), this.intervalMs);
         this.timer.unref();
     }
@@ -375,21 +376,37 @@ export class WebhookDispatcher {
     stop(): void {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
+        this.stopping = true;
+        // Наступну спробу вже заплановано в outbox. Не тримаємо сервер під час паузи.
+        for (const resume of this.waits) resume();
+    }
+
+    private pause(ms: number): Promise<void> {
+        return new Promise((resolve) => {
+            const resume = () => {
+                clearTimeout(timer);
+                this.waits.delete(resume);
+                resolve();
+            };
+            const timer = setTimeout(resume, ms);
+            this.waits.add(resume);
+        });
     }
 
     /** One poll: starts work on due, undelivered outbox rows, oldest id first. Returns how many events were started. Overlapping calls return 0. */
     async tick(): Promise<number> {
-        if (this.ticking) return 0;
-        this.ticking = true;
+        if (this.stopping || this.polling) return 0;
+        this.polling = this.poll();
         try {
-            return await this.poll();
+            return await this.polling;
         } finally {
-            this.ticking = false;
+            this.polling = null;
         }
     }
 
     /** Resolves when every started event (including its retries) has finished. */
     async idle(): Promise<void> {
+        if (this.polling) await Promise.allSettled([this.polling]);
         while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
     }
 
@@ -401,7 +418,7 @@ export class WebhookDispatcher {
         );
         let started = 0;
         for (const { id } of rows) {
-            if (this.claimed.size >= this.batchSize) break;
+            if (this.stopping || this.claimed.size >= this.batchSize) break;
             const key = String(id);
             if (this.claimed.has(key)) continue;
             this.claimed.add(key);
@@ -439,7 +456,10 @@ export class WebhookDispatcher {
         let attempt = row.attempts;
         let lastError: string | null = null;
         while (attempt < waits.length) {
-            if (waits[attempt]) await sleep(waits[attempt]);
+            if (this.stopping) return;
+            // Для поновленої події poll уже дочекався next_at.
+            if (attempt > row.attempts && waits[attempt]) await this.pause(waits[attempt]);
+            if (this.stopping) return;
             const hooks = (await this.db.query<WebhookRow>("SELECT * FROM webhooks WHERE active = TRUE")).filter((h) => pending.includes(h.id));
             pending = hooks.map((h) => h.id); // deleted or deactivated webhooks drop out and get no further attempts
             if (pending.length === 0) break;

@@ -16,8 +16,13 @@ export interface EditorDraft {
 
 const PREFIX = "wikirazom:editor-draft:";
 
-function draftKey(userId: string, pageId: string): string {
-    return `${PREFIX}${userId}:${pageId}`;
+function draftKey(userId: string, pageId: string, session = ""): string {
+    return `${PREFIX}${userId}:${pageId}${session ? ":" + session : ""}`;
+}
+
+// Нова форма завжди має власний ключ, навіть якщо вкладку дублювали разом із sessionStorage.
+export function newDraftSession(): string {
+    return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 }
 
 function isDraft(value: unknown): value is EditorDraft {
@@ -32,15 +37,39 @@ function isDraft(value: unknown): value is EditorDraft {
 }
 
 /** The saved draft of a page written by this account, or null when there is none or it cannot be read. */
-export function readDraft(userId: string, pageId: string): EditorDraft | null {
+export function readDraft(userId: string, pageId: string, session = ""): EditorDraft | null {
     try {
-        const raw = window.localStorage.getItem(draftKey(userId, pageId));
+        const raw = window.localStorage.getItem(draftKey(userId, pageId, session));
         if (!raw) return null;
         const parsed: unknown = JSON.parse(raw);
         return isDraft(parsed) ? parsed : null;
     } catch {
         return null;
     }
+}
+
+export interface DraftCopy {
+    session: string;
+    draft: EditorDraft;
+}
+
+// Старі чернетки без ідентифікатора сеансу теж можна відновити.
+export function draftCopies(userId: string, pageId: string): DraftCopy[] {
+    const copies: DraftCopy[] = [];
+    const base = draftKey(userId, pageId);
+    try {
+        const storage = window.localStorage;
+        for (let i = 0; i < storage.length; i++) {
+            const key = storage.key(i);
+            if (!key || (key !== base && !key.startsWith(base + ":"))) continue;
+            const session = key.slice(base.length + 1);
+            const draft = readDraft(userId, pageId, session);
+            if (draft) copies.push({ session, draft });
+        }
+    } catch {
+        // Блокування сховища не заважає редагуванню.
+    }
+    return copies.sort((a, b) => b.draft.savedAt.localeCompare(a.draft.savedAt));
 }
 
 /** Drafts saved longer ago than this are dropped when the browser has no room for another one. */
@@ -51,8 +80,8 @@ export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
  * storage. Then the drafts that are older than DRAFT_MAX_AGE_MS are dropped and the write is tried once more. Recent drafts
  * are kept: the caller reports the failed save instead of silently losing other work.
  */
-export function writeDraft(userId: string, pageId: string, draft: EditorDraft): boolean {
-    const key = draftKey(userId, pageId);
+export function writeDraft(userId: string, pageId: string, draft: EditorDraft, session = ""): boolean {
+    const key = draftKey(userId, pageId, session);
     const value = JSON.stringify(draft);
     if (trySetDraft(key, value)) return true;
     if (dropStaleDrafts(key) === 0) return false;
@@ -102,9 +131,11 @@ function isStale(raw: string | null, now: number): boolean {
 }
 
 /** Removes the draft of a page, e.g. after its changes were saved to the server. */
-export function clearDraft(userId: string, pageId: string): void {
+export function clearDraft(userId: string, pageId: string, session = "", expected?: EditorDraft): void {
     try {
-        window.localStorage.removeItem(draftKey(userId, pageId));
+        const key = draftKey(userId, pageId, session);
+        if (expected && window.localStorage.getItem(key) !== JSON.stringify(expected)) return;
+        window.localStorage.removeItem(key);
     } catch {
         // Nothing to clear when the storage is unavailable.
     }

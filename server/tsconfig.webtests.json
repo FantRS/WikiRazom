@@ -39,6 +39,7 @@
     "test/web-datatable-paging.test.ts",
     "test/web-diagrams.test.ts",
     "test/web-editor-drafts.test.ts",
+    "test/web-editor-saving.test.ts",
     "test/web-editor-images.test.ts",
     "test/web-editor-stats.test.ts",
     "test/web-export-markdown.test.ts",

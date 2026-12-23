@@ -2,6 +2,7 @@
  * One archive for the wiki database and the diagram studio (F12). PGlite only: the PostgreSQL path shares
  * the same manifest and studio code and is covered by backup.test.ts where pg_dump is available.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,6 +77,11 @@ describe("one archive for the wiki and the studio (F12)", () => {
         writer.close();
         expect(made.archive).toBe("wikirazom-v2");
         expect(made.studio).toEqual({ included: true, files: 1 });
+
+        const entries = readTar(gunzipSync(readFileSync(file)));
+        const manifest = JSON.parse(entries.get("manifest.json")!.toString());
+        const path = "studio/files/p1/scheme.png";
+        expect(manifest.studioSha256[path]).toBe(createHash("sha256").update(entries.get(path)!).digest("hex"));
 
         const jsonDir = join(tmp, "legacy-json");
         mkdirSync(jsonDir);

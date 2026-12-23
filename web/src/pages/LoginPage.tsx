@@ -105,7 +105,7 @@ export function LoginPage() {
             if (setup) {
                 const team = await api.setup(address, nextOwner, nextPassword, options);
                 setSetup(false);
-                newSpace = "/s/" + team.spaceKey;
+                newSpace = "/s/" + team.spaceKey + "?welcome=1";
             }
             const user = await api.login(address, nextPassword);
             if (newSpace) {

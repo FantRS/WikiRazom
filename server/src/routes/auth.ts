@@ -148,6 +148,7 @@ interface LoginRow {
     password_hash: string;
     is_admin: boolean;
     disabled: boolean;
+    tour_seen: boolean;
 }
 
 const loginBody = z.object({ email: z.string().max(MAX_EMAIL_LENGTH), password: z.string() });
@@ -160,7 +161,7 @@ const placeholderHash = (): Promise<string> => (missingUserHash ??= hashPassword
 
 async function findLoginUser(db: Db, email: string): Promise<LoginRow | undefined> {
     return db.one<LoginRow>(
-        "SELECT id, name, email, password_hash, is_admin, disabled FROM users WHERE email = $1",
+        "SELECT id, name, email, password_hash, is_admin, disabled, tour_seen_at IS NOT NULL AS tour_seen FROM users WHERE email = $1",
         [email],
     );
 }
@@ -212,7 +213,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: RouteCtx, settings
         // Same length as the session row created above (security.sessionDays).
         const maxAge = settings.get("security.sessionDays") * 24 * 60 * 60;
         reply.setCookie(SESSION_COOKIE, token, { ...sessionCookieAttrs(req, settings), maxAge });
-        return { id: user.id, name: user.name, email: user.email, isAdmin: user.is_admin };
+        return { id: user.id, name: user.name, email: user.email, isAdmin: user.is_admin, tourSeen: user.tour_seen };
     });
 
     app.post("/api/auth/logout-all", async (req, reply) => {

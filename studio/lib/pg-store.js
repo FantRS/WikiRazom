@@ -20,14 +20,21 @@ function legacySnapshot(dir) {
 
 // Синхронний контракт редактора. Читання з пам’яті, події лише після COMMIT у PostgreSQL.
 class PgStore extends JsonStore {
-  constructor(dir,url,importLegacy=true) {
+  constructor(dir,url,importLegacy=true,onDisconnect) {
     super(dir,null,{readOnly:true,memory:true});
     this.kind="postgres";
     this.data=Object.create(null);
     const {port1,port2}=new MessageChannel();
     this.port=port1;
     this.worker=new Worker(require.resolve("./pg-worker"),{workerData:{url,port:port2},transferList:[port2],execArgv:[]});
-    this.worker.on("error",()=>{this.failed=true;});
+    this.disconnected=()=>{
+      if (this.failed) return;
+      this.failed=true;
+      onDisconnect?.();
+    };
+    this.worker.on("error",this.disconnected);
+    this.worker.on("exit",this.disconnected);
+    this.worker.on("message",msg=>{ if(msg==="disconnected") this.disconnected(); });
     try {
       const snapshot=this.call("start",importLegacy ? legacySnapshot(dir) : null);
       this.seq=this.ringFloor=snapshot.seq;
@@ -40,7 +47,7 @@ class PgStore extends JsonStore {
     const signal=new SharedArrayBuffer(4);
     this.port.postMessage({action,args,signal});
     if(Atomics.wait(new Int32Array(signal),0,0,30000)==="timed-out") {
-      this.failed=true;
+      this.disconnected();
       this.worker.terminate();
       throw Error("PostgreSQL не підтвердив запис Studio вчасно");
     }

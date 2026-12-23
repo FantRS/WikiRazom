@@ -110,6 +110,7 @@ jobs:
           "${old[@]}" exec -T app sh -c 'echo upgrade-test > /app/data/upgrade-marker'
           env -u WIKIRAZOM_ADMIN_EMAIL -u WIKIRAZOM_ADMIN_NAME -u WIKIRAZOM_ADMIN_PASSWORD bash scripts/deploy.sh </dev/null
           curl -fsS "$PUBLIC_URL/api/health"
+          curl -fsS "$PUBLIC_URL/api/health/ready"
           test "$admin_id" = "$(docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT id FROM users WHERE is_admin')"
           docker compose exec -T server cat /app/data/upgrade-marker | grep -Fx upgrade-test
           if docker compose ps -a --format '{{.Service}}' | grep -qx app; then echo 'The old app container is still there' >&2; exit 1; fi

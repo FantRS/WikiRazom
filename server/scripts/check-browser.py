@@ -126,12 +126,16 @@ def check_team(browser, url):
     page.keyboard.press("Control+End")
     page.keyboard.insert_text("Термінова зміна")
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
-    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
+    draft_key = page.evaluate("""prefix => Object.keys(localStorage).find(key => key.startsWith(prefix)
+        && JSON.parse(localStorage.getItem(key)).markdown.includes("Термінова зміна"))""",
+        "wikirazom:editor-draft:" + user["id"] + ":" + doc + ":")
+    assert draft_key, "Немає чернетки поточного сеансу редактора"
+    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", draft_key)
     assert "Термінова зміна" in draft["markdown"] and draft["baseVersion"] == 2
     page.keyboard.insert_text(" Ще одна зміна")
     page.get_by_role("button", name="Скасувати", exact=True).first.click()
     page.get_by_role("button", name="Редагувати", exact=True).first.wait_for()
-    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", "wikirazom:editor-draft:" + user["id"] + ":" + doc)
+    draft = page.evaluate("key => JSON.parse(localStorage.getItem(key))", draft_key)
     assert "Ще одна зміна" in draft["markdown"]
     print("OK — чернетка збереглась при виході з редактора до спрацювання таймера")
     # Перевіряємо справжній DOM та мережу на окремій сторінці без чернетки.

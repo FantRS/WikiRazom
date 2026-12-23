@@ -428,6 +428,25 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
     app.get("/api/health", { config: { public: true } }, async () => ({ ok: true }));
 
+    // Перевірки контейнера ділять один запит навіть під час тривалого збою PostgreSQL.
+    // /api/health залишається перевіркою самого процесу.
+    let checking: Promise<boolean> | undefined;
+    app.get("/api/health/ready", { config: { public: true } }, async (_req, reply) => {
+        reply.header("Cache-Control", "no-store");
+        checking ??= Promise.all([db.one("SELECT 1 AS alive"), studio?.ready() ?? true])
+            .then(([row, studioOk]) => row?.alive === 1 && studioOk)
+            .catch(() => false)
+            .finally(() => { checking = undefined; });
+        let timer: NodeJS.Timeout | undefined;
+        try {
+            const ok = await Promise.race([
+                checking,
+                new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 2_500); }),
+            ]);
+            return reply.code(ok ? 200 : 503).send({ ok });
+        } finally { clearTimeout(timer); }
+    });
+
     // Operational numbers for administrators. Admin-only: it reveals load and pool state, not content.
     app.get("/api/admin/metrics", async (req) => {
         const actor = req.actor;

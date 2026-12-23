@@ -20,16 +20,17 @@ async function call(method: string, url: string, opts: { cookie?: string; header
     return app.inject({ method: method as "GET", url, headers, payload: opts.payload as string | undefined });
 }
 
-async function makeUser(name: string): Promise<{ id: string; cookie: string }> {
+async function makeUser(name: string): Promise<{ id: string; email: string; cookie: string }> {
     const id = newId();
+    const email = `${uid("tour")}@tour.test`;
     await db.query("INSERT INTO users (id, email, name, password_hash, is_admin) VALUES ($1, $2, $3, $4, FALSE)", [
         id,
-        `${uid("tour")}@tour.test`,
+        email,
         name,
         await hashPassword(PASSWORD),
     ]);
     const token = await createSession(db, id);
-    return { id, cookie: `wrz_session=${token}` };
+    return { id, email, cookie: `wrz_session=${token}` };
 }
 
 async function tourStamp(userId: string): Promise<string | null> {
@@ -48,6 +49,20 @@ afterAll(async () => {
 });
 
 describe("first-login tour flag for people", () => {
+    it("повертає стан інструкції без додаткового запиту /me", async () => {
+        const user = await makeUser("Перший вхід");
+        const payload = { email: user.email, password: PASSWORD };
+        const first = await call("POST", "/api/auth/login", { payload });
+        expect(first.statusCode).toBe(200);
+        expect(first.json()).toMatchObject({ id: user.id, tourSeen: false });
+
+        const saved = await call("POST", "/api/auth/tour", { cookie: user.cookie, payload: { seen: true } });
+        expect(saved.statusCode).toBe(204);
+        const next = await call("POST", "/api/auth/login", { payload });
+        expect(next.statusCode).toBe(200);
+        expect(next.json()).toMatchObject({ id: user.id, tourSeen: true });
+    });
+
     it("is false for a new account and /api/auth/me reports it", async () => {
         const user = await makeUser("Нова людина");
         const me = await call("GET", "/api/auth/me", { cookie: user.cookie });

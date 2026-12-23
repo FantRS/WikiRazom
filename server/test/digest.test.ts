@@ -507,6 +507,33 @@ describe("sending", () => {
 // ---- schedule ----------------------------------------------------------------------
 
 describe("scheduler", () => {
+    it("повторює тільки невдалі канали через 5 та 30 хв, навіть після перезапуску", async () => {
+        const telegram = await startTelegram();
+        const hook = await startWebhook(503);
+        try {
+            const digest = new Digest(db, {
+                telegram: { token: "5:S", chatId: "7", apiBase: telegram.base },
+                webhookUrl: hook.base, allowPrivateWebhook: true,
+            });
+            const schedule = { day: 1, hour: 9 };
+            const scheduler = new DigestScheduler(db, digest, schedule);
+            const at = (minute: number) => new Date(2031, 0, 6, 9, minute);
+            expect(await Promise.all([scheduler.tick(at(0)), scheduler.tick(at(0))])).toEqual([true, false]);
+            expect(await scheduler.tick(at(4))).toBe(false);
+            expect(await scheduler.tick(at(5))).toBe(true);
+            const fresh = new DigestScheduler(db, digest, schedule);
+            expect(await fresh.tick(at(34))).toBe(false);
+            expect(await fresh.tick(at(35))).toBe(true);
+            expect(await fresh.tick(at(95))).toBe(false);
+            expect(telegram.requests).toHaveLength(1);
+            expect(hook.hits).toHaveLength(3);
+        } finally {
+            await telegram.close();
+            await hook.close();
+            await db.query("DELETE FROM settings WHERE key = 'digest.state'");
+        }
+    });
+
     it("sends once per ISO week, on the configured day and hour, and catches up later the same day", async () => {
         const telegram = await startTelegram();
         try {

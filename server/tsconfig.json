@@ -26,6 +26,7 @@
     "test/web-commands.test.ts",
     "test/web-comment-anchor.test.ts",
     "test/web-editor-images.test.ts",
+    "test/web-editor-saving.test.ts",
     "test/web-favorite-button.test.ts",
     "test/web-markdown-diff-activity.test.ts",
     "test/web-markdown-diff-large.test.ts",

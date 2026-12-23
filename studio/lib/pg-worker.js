@@ -1,13 +1,19 @@
 "use strict";
 // Окреме з’єднання на весь час життя Studio. Блокування захищає локальний знімок від другого писача.
-const { workerData } = require("node:worker_threads");
+const { workerData, parentPort } = require("node:worker_threads");
 const { Client } = require("pg");
 const { port, url } = workerData;
 const client = new Client({connectionString: url, application_name:"wikirazom-studio",
   connectionTimeoutMillis:5000, statement_timeout:10000, lock_timeout:4000});
 const sql = (text, args) => client.query(text, args);
 let failed = false;
-client.on("error", () => { failed = true; });
+let closing = false;
+function disconnected() {
+  if (!closing && !failed) parentPort.postMessage("disconnected");
+  failed = true;
+}
+client.on("error", disconnected);
+client.on("end", disconnected);
 
 async function start(legacy) {
   await client.connect();
@@ -78,10 +84,14 @@ port.on("message", async ({signal, action, args}) => {
   const state = new Int32Array(signal);
   try {
     if (failed) throw Error("З’єднання втрачено");
-    const result = action==="start" ? await start(args) : action==="close" ? await client.end() : await write(args);
+    let result;
+    if (action === "start") result = await start(args);
+    else if (action === "close") { closing = true; await client.end(); }
+    else if (action === "probe") { await sql("SELECT 1"); result = true; }
+    else result = await write(args);
     port.postMessage({result});
   } catch (err) {
-    try { await sql("ROLLBACK"); } catch { failed = true; }
+    try { await sql("ROLLBACK"); } catch { disconnected(); }
     port.postMessage({error:err.code || "STUDIO_PG_ERROR"});
   } finally {
     Atomics.store(state,0,1);

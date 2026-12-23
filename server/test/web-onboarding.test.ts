@@ -5,7 +5,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { startWhenClear } from "../../web/src/components/onboarding/startWhenClear.js";
 import { buildCommands } from "../../web/src/commands/registry.js";
 import type { CommandContext } from "../../web/src/commands/types.js";
 import { ONBOARDING_EVENT } from "../../web/src/components/onboarding/events.js";
@@ -33,7 +34,17 @@ describe("shouldAutoStart: the first-login dialog opens once, on the home page, 
         expect(shouldAutoStart({ ...base, tourSeen: undefined })).toBe(false);
     });
 
-    it("waits for the home page: other routes, the login page included, do not open it", () => {
+    it("дозволяє автозапуск після створення простору лише для нового користувача", () => {
+        const setup = { ...base, pathname: "/s/team", search: "?welcome=1" };
+        expect(shouldAutoStart(setup)).toBe(true);
+        expect(shouldAutoStart({ ...setup, tourSeen: true })).toBe(false);
+        expect(shouldAutoStart({ ...setup, tourSeen: undefined })).toBe(false);
+        expect(shouldAutoStart({ ...setup, alreadyStarted: true })).toBe(false);
+        expect(shouldAutoStart({ ...setup, pathname: "/s/team/page" })).toBe(false);
+        expect(shouldAutoStart({ ...setup, pathname: "/help" })).toBe(false);
+    });
+
+    it("не відкривається за звичайними посиланнями на інші сторінки", () => {
         expect(shouldAutoStart({ ...base, pathname: "/login" })).toBe(false);
         expect(shouldAutoStart({ ...base, pathname: "/s/instr" })).toBe(false);
         expect(shouldAutoStart({ ...base, pathname: "/help" })).toBe(false);
@@ -45,6 +56,43 @@ describe("shouldAutoStart: the first-login dialog opens once, on the home page, 
 
     it("names the open dialog selector the host waits for", () => {
         expect(OPEN_DIALOG_SELECTOR).toBe('[aria-modal="true"]');
+    });
+});
+
+describe("startWhenClear", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("відкриває інструкцію синхронно без таймера", () => {
+        vi.stubGlobal("document", { querySelector: () => null });
+        const start = vi.fn();
+        startWhenClear(start);
+        expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it("чекає закриття останнього діалогу і відписується при скасуванні або показі", () => {
+        let blocked = true;
+        let notify: (() => void) | undefined;
+        const observe = vi.fn();
+        vi.stubGlobal("document", { body: {}, querySelector: () => blocked ? {} : null });
+        vi.stubGlobal("MutationObserver", class {
+            constructor(callback: () => void) { notify = callback; }
+            observe = observe;
+            disconnect() { notify = undefined; }
+        });
+        const start = vi.fn();
+        const cancel = startWhenClear(start);
+        expect(observe).toHaveBeenCalledWith(document.body, {
+            subtree: true, childList: true, attributeFilter: ["aria-modal"],
+        });
+        cancel();
+        expect(notify).toBeUndefined();
+        startWhenClear(start);
+        notify?.();
+        expect(start).not.toHaveBeenCalled();
+        blocked = false;
+        notify?.();
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(notify).toBeUndefined();
     });
 });
 
