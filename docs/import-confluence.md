@@ -96,6 +96,7 @@ jsdom) and turned into Markdown, then passed through `normalizeMarkdown` so the 
 | `h1`–`h6`, `p`, `strong`/`em`/`code`/`s`, `ul`/`ol`/`li`, `blockquote`, `hr`, `br` | Same constructs. `h1` becomes `##`: the page title is the top heading |
 | `pre`, `code` and `noformat` macros (CDATA body, `language` parameter) | Fenced code block |
 | `table` | GFM table. Header row from `th` or from the first row. Cells with `colspan`/`rowspan`, nested tables or block content are flattened; the page gets a warning |
+| `ac:image` | Image, always a block of its own, as the editor keeps no image inside text: a paragraph, emphasis or link around it is split, and it follows a list item. An image in a heading, a table cell or a quote follows that block (a cell keeps a link to the file in its place); the page gets an `image-moved` warning |
 | `ac:task-list` | `- [ ]` / `- [x]` checklist |
 | `ac:link` + `ri:page` | `[title](/p/<id>)` when the target is imported; otherwise a link to the original Confluence URL and a warning |
 | `ac:link` + `ri:attachment` | `[file](/api/attachments/<id>)` |

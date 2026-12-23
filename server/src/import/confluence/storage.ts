@@ -49,6 +49,7 @@ export type WarningCode =
     | "attachment-missing"
     | "user-unknown"
     | "table-flattened"
+    | "image-moved"
     // Set by the importer, not the converter: a label longer than a tag allows, a home page the space could not pin,
     // an old file version that could not be removed, a restriction list Confluence cut short.
     | "label-dropped"
@@ -101,6 +102,15 @@ const EMOTICONS: Readonly<Record<string, string>> = {
 };
 
 const HARD_BREAK = "\\\n";
+
+/**
+ * An image as this converter writes it. The editor keeps an image only as a block of its own, so images are lifted out
+ * of the paragraphs, links, headings, table cells and quotes they sit in.
+ */
+const IMAGE = String.raw`!\[(?:\\.|[^\]\\])*\]\([^\s)]*\)`;
+const IMAGES = new RegExp(IMAGE, "g");
+const IMAGE_PARTS = new RegExp(`(${IMAGE})`);
+const ONE_IMAGE = new RegExp(`^${IMAGE}$`);
 const MAX_COLSPAN = 1000;
 
 /** Blocks of an element, or running text that joins the paragraph around it; undefined for plain inline elements. */
@@ -124,7 +134,10 @@ class Renderer implements StorageRenderer {
     }
 
     link(label: string, href: string): string {
-        return `[${label}](${href.replace(/[ ()]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)})`;
+        // A linked image becomes a link with the image's text, and the image follows it.
+        const images = label.match(IMAGES) ?? [];
+        const text = label.replace(IMAGES, (image) => image.slice(2, image.lastIndexOf("]("))).trim() || label;
+        return `[${text}](${href.replace(/[ ()]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)})${images.join("")}`;
     }
 
     blocks(nodes: readonly XmlNode[]): string {
@@ -140,8 +153,10 @@ class Renderer implements StorageRenderer {
         const out: string[] = [];
         let run = "";
         const flush = (): void => {
-            const paragraph = escapeLineStarts(fold(run));
-            if (paragraph) out.push(paragraph);
+            for (const part of run.split(IMAGE_PARTS)) {
+                const block = isImage(part) ? part : escapeLineStarts(fold(part));
+                if (block) out.push(block);
+            }
             run = "";
         };
         for (const node of nodes) {
@@ -206,10 +221,10 @@ class Renderer implements StorageRenderer {
     private element(el: XmlElement): Rendered {
         const heading = HEADING.exec(el.name);
         if (heading) {
-            const text = oneLine(fold(this.inline(el.children)));
+            const [text, images] = this.withoutImages(oneLine(fold(this.inline(el.children))));
             // A trailing run of "#" after a space would be read as the closing sequence and dropped.
             const kept = text.replace(/(^|\s)(#+)$/, "$1\\$2");
-            return { blocks: text ? [`${"#".repeat(Math.min(6, Number(heading[1]) + HEADING_SHIFT))} ${kept}`] : [] };
+            return { blocks: [...(text ? [`${"#".repeat(Math.min(6, Number(heading[1]) + HEADING_SHIFT))} ${kept}`] : []), ...images] };
         }
         if (CONTAINERS.has(el.name)) return { blocks: this.blockList(el.children) };
         if (MACROS.has(el.name)) return fromMacro(this.macros.convert(macroCall(el), this));
@@ -217,14 +232,18 @@ class Renderer implements StorageRenderer {
             case "ul":
             case "ol":
                 return { blocks: [this.list(el, el.name === "ol")] };
-            case "blockquote":
-                return { blocks: [quote(this.blocks(el.children))] };
+            case "blockquote": {
+                const blocks = this.blockList(el.children);
+                const images = blocks.filter(isImage);
+                if (images.length) this.warn("image-moved");
+                return { blocks: [quote(blocks.filter((block) => !isImage(block)).join("\n\n")), ...images] };
+            }
             case "pre":
                 return { blocks: [codeFence("", textOf(el))] };
             case "hr":
                 return { blocks: ["---"] };
             case "table":
-                return { blocks: [this.table(el)] };
+                return { blocks: this.table(el) };
             case "ac:task-list":
                 return { blocks: [this.tasks(el)] };
             case "ac:adf-extension": {
@@ -305,7 +324,7 @@ class Renderer implements StorageRenderer {
                 let body = "";
                 let inText = false;
                 for (const block of this.blockList(item.children)) {
-                    const paragraph = isParagraph(block);
+                    const paragraph = isParagraph(block) && !isImage(block);
                     const separator = !body ? "" : paragraph && inText ? " " : isList(block) ? "\n" : "\n\n";
                     body += separator + (paragraph ? oneLine(block) : block);
                     inText = paragraph;
@@ -315,8 +334,10 @@ class Renderer implements StorageRenderer {
             .join("\n");
     }
 
-    private table(el: XmlElement): string {
+    /** A table, then the images of its cells, which keep a link to each in its place. */
+    private table(el: XmlElement): string[] {
         const grid: string[][] = [];
+        const images: string[] = [];
         let flattened = false;
         const rows = rowsOf(el);
         rows.forEach((row, rowIndex) => {
@@ -328,9 +349,11 @@ class Renderer implements StorageRenderer {
                 const colspan = Math.min(MAX_COLSPAN, Math.max(1, Number(cell.attrs.colspan) || 1));
                 const rowspan = Math.min(rows.length - rowIndex, Math.max(1, Number(cell.attrs.rowspan) || 1));
                 const blocks = this.blockList(cell.children);
+                const texts = blocks.filter((block) => !isImage(block));
+                images.push(...blocks.filter(isImage));
                 // A pipe table holds one line per cell: merged cells and block content lose their shape.
-                if (colspan > 1 || rowspan > 1 || blocks.length > 1 || blocks.some((block) => !isParagraph(block))) flattened = true;
-                const text = oneLine(blocks.join(" "));
+                if (colspan > 1 || rowspan > 1 || texts.length > 1 || texts.some((block) => !isParagraph(block))) flattened = true;
+                const text = oneLine(blocks.map((block) => (isImage(block) ? block.slice(1) : block)).join(" "));
                 for (let r = 0; r < rowspan; r++) {
                     grid[rowIndex + r] ??= [];
                     for (let c = 0; c < colspan; c++) grid[rowIndex + r][column + c] = r === 0 && c === 0 ? text : "";
@@ -339,11 +362,19 @@ class Renderer implements StorageRenderer {
             }
         });
         const width = Math.max(0, ...grid.map((row) => row.length));
-        if (width === 0) return "";
+        if (width === 0) return images;
         if (flattened) this.warn("table-flattened");
+        if (images.length) this.warn("image-moved");
         // A pipe table needs a header row: the first row is it, whether or not Confluence marked it with th.
         const [headers, ...body] = grid.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
-        return tableBlock(headers, body);
+        return [tableBlock(headers, body), ...images];
+    }
+
+    /** One-line text without its images, and the images, which follow it as blocks. */
+    private withoutImages(text: string): [string, string[]] {
+        const images = text.match(IMAGES) ?? [];
+        if (images.length) this.warn("image-moved");
+        return [text.replace(IMAGES, "").replace(/ {2,}/g, " ").trim(), images];
     }
 
     private tasks(el: XmlElement): string {
@@ -409,10 +440,22 @@ const escapeLineStarts = (paragraph: string): string =>
 
 const isList = (block: string): boolean => /^(?:[-*+]|\d+\.) /.test(block);
 
+const isImage = (block: string): boolean => ONE_IMAGE.test(block);
+
 const isParagraph = (block: string): boolean => !/^(?:#{1,6} |[-*+] |\d+\. |>|\||`{3,}|---$)/.test(block);
 
-/** Emphasis around the trimmed text: Markdown needs the markers next to the text, spaces and hard breaks outside. */
+/**
+ * Emphasis around the trimmed text: Markdown needs the markers next to the text, spaces and hard breaks outside. Images
+ * stay outside the markers, so lifting them out leaves the emphasis whole.
+ */
 function wrap(marker: string, content: string): string {
+    return content
+        .split(IMAGE_PARTS)
+        .map((part) => (isImage(part) ? part : emphasis(marker, part)))
+        .join("");
+}
+
+function emphasis(marker: string, content: string): string {
     const match = /^((?:\s|\\\n)*)([\s\S]*?)((?:\s|\\\n)*)$/.exec(content);
     return match?.[2] ? `${match[1]}${marker}${match[2]}${marker}${match[3]}` : content;
 }

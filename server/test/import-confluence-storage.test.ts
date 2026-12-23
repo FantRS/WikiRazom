@@ -153,8 +153,40 @@ describe("links, files and people", () => {
         const html =
             '<p><ac:image ac:alt="схема"><ri:attachment ri:filename="plan.png"/></ac:image><ac:image><ri:attachment ri:filename="lost.png"/></ac:image><ac:image><ri:url ri:value="https://img.example.test/a b.png"/></ac:image></p>';
         const result = convert(html);
-        expect(result.markdown).toBe("![схема](/api/attachments/att1)![](https://img.example.test/a%20b.png)");
+        expect(result.markdown).toBe("![схема](/api/attachments/att1)\n\n![](https://img.example.test/a%20b.png)");
         expect(result.warnings).toEqual([{ code: "attachment-missing", detail: "lost.png" }]);
+    });
+
+    it("lifts images out of text, emphasis, links, list items, headings, table cells and quotes, so the wiki keeps them", async () => {
+        const image = '<ac:image><ri:attachment ri:filename="plan.png"/></ac:image>';
+        const result = convert(
+            `<p>Текст до ${image} і <strong>жирний ${image}</strong> далі</p>` +
+                `<p><ac:link><ri:page ri:content-title="Довідник"/><ac:link-body>${image}</ac:link-body></ac:link></p>` +
+                `<ul><li>Пункт ${image}</li><li>Другий</li></ul><h2>Схема ${image}</h2>` +
+                `<table><tr><th>Назва</th><th>Фото</th></tr><tr><td>План</td><td>${image}</td></tr></table><blockquote><p>Цитата ${image}</p></blockquote>`,
+        );
+        const shown = "![plan.png](/api/attachments/att1)";
+        expect(await normalizeMarkdown(result.markdown)).toBe(
+            [
+                "Текст до",
+                shown,
+                "і **жирний**",
+                shown,
+                "далі",
+                "[plan.png](/p/page1)",
+                shown,
+                "* Пункт",
+                shown,
+                "* Другий",
+                "### Схема",
+                shown,
+                "| Назва      | Фото                              |\n| ---------- | --------------------------------- |\n| План       | [plan.png](/api/attachments/att1) |",
+                shown,
+                "> Цитата",
+                shown,
+            ].join("\n\n"),
+        );
+        expect(result.warnings).toEqual([{ code: "image-moved" }, { code: "image-moved" }, { code: "image-moved" }]);
     });
 
     it("writes a mention as the person's name, or reports an unknown person", () => {
