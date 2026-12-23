@@ -26,6 +26,7 @@ import { registerDiagramRoutes } from "./routes/diagrams.js";
 import { registerIntegrationRoutes } from "./routes/integrations.js";
 import { registerPageRoutes } from "./routes/pages.js";
 import { registerDiscoveryRoutes } from "./routes/discovery.js";
+import { registerPageAcknowledgementRoutes } from "./routes/page-acknowledgements.js";
 import { registerPageFeedbackRoutes } from "./routes/page-feedback.js";
 import { registerPagePreviewRoutes } from "./routes/page-preview.js";
 import { registerProposalRoutes } from "./routes/proposals.js";
@@ -468,6 +469,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     registerPageRoutes(app, ctx);
     registerDiscoveryRoutes(app, ctx);
     registerPageFeedbackRoutes(app, ctx);
+    registerPageAcknowledgementRoutes(app, ctx);
     registerPagePreviewRoutes(app, ctx);
     registerAttachmentRoutes(app, ctx);
     registerAttachmentFromUrlRoutes(app, ctx, settings, opts.attachmentFromUrl);

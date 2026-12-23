@@ -74,7 +74,7 @@ Lists return plain JSON arrays. `204` responses have no body.
 | POST | /api/admin/digest/send | | `{week,sentAt,trigger,results:[{channel,ok,error}]}` | Digest.send |
 
 **Вебхуки.** Події: `page.create`, `page.update`, `page.delete`, `page.verify`, `proposal.create`, `proposal.accept`,
-`proposal.reject`, `comment.add`, `attachment.upload`, `diagram.create`; підписка на точну назву або категорію (`page.*`).
+`proposal.reject`, `comment.add`, `page.acknowledge`, `attachment.upload`, `diagram.create`; підписка на точну назву або категорію (`page.*`).
 Кожна доставка: POST з JSON `{event,id,at,actor{type,id,name},resource{type,id},spaceId,detail}` і заголовками
 `X-WikiRazom-Event`, `X-WikiRazom-Delivery`, `X-WikiRazom-Timestamp` (Unix-секунди), `X-WikiRazom-Signature: sha256=HMAC-SHA256(секрет, "<timestamp>.<delivery>.<тіло>")`.
 Повтори мають той самий `X-WikiRazom-Delivery`. Деталі, повтори і обмеження - у README, розділ «Вебхуки».
@@ -91,6 +91,19 @@ docx, xlsx, pptx, zip (SVG заборонено). Вміст має відпов
 
 MCP endpoint: `POST /mcp` (Streamable HTTP, stateless), `Authorization: Bearer wrz_...`. See `server/src/mcp.ts`.
 MCP tool `list_attachments {pageId}` (read) returns names, types, sizes and URLs; file bytes are never sent over MCP.
+
+## Acknowledgement
+
+The people who look after a page (its editors, its owner and admins) can ask readers to confirm they have read it. A
+person confirms once: a later edit does not ask again, and the version read is kept. `content.acknowledgementsEnabled`
+switches the feature off (the button is hidden, marks given stay).
+
+- `GET /api/pages/:id/acknowledgement` → `{ enabled, statement, mine: { at, pageVersion, imported, statement } | null, report }`; `report` is `{ audience: [{ type: "user"|"group", id, name }], people: [{ userId, name, marks: [...] }] }` for the people who look after the page while acknowledgement is on, else null. `people` lists everyone asked (a group asks its members now, the built-in `everyone` every active person) and anyone else who acknowledged; marks newest first.
+- `PUT /api/pages/:id/acknowledgement` with `{ statement?, audience: [{ type, id }] }` turns it on or changes it (up to 500 people and groups; humans who look after the page; audit `acknowledgement.require`).
+- `DELETE /api/pages/:id/acknowledgement` turns it off and keeps the marks (audit `acknowledgement.stop`); 204.
+- `POST /api/pages/:id/acknowledgement/confirm` → the state; the reader's confirmation (humans only, read access; 409 when the page does not ask). A person with a mark already gets it back and nothing is added; the first confirmation is audited as `page.acknowledge`.
+
+Marks carried over from another wiki (`imported`) keep their date and the text they were given under; a person may have several. The MCP tool `get_acknowledgements` gives agents the same state; agents never confirm.
 
 ## Discovery
 

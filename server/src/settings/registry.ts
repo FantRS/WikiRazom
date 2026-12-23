@@ -730,6 +730,15 @@ export const FIELDS = [
         default: true,
     },
     {
+        key: "content.acknowledgementsEnabled",
+        section: "content",
+        type: "boolean",
+        label: "Ознайомлення",
+        help: "Дозволити редакторам просити читачів підтвердити ознайомлення зі сторінкою. Вимкнено: кнопку сховано, вже дані підтвердження лишаються.",
+        scope: "admin",
+        default: true,
+    },
+    {
         key: "content.attachmentsEnabled",
         section: "content",
         type: "boolean",

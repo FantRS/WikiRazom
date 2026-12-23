@@ -119,6 +119,32 @@ export interface FeedbackTotalsDto {
     notHelpful: number;
 }
 
+/** Acknowledgement of a page. Mirrors server/src/page-acknowledgements.ts. */
+export interface AcknowledgementMarkDto {
+    at: string;
+    pageVersion: number | null;
+    imported: boolean;
+    statement: string;
+}
+
+export interface AudienceRefDto {
+    type: "user" | "group";
+    id: string;
+}
+
+export interface AcknowledgementPersonDto {
+    userId: string;
+    name: string;
+    marks: AcknowledgementMarkDto[];
+}
+
+export interface AcknowledgementDto {
+    enabled: boolean;
+    statement: string;
+    mine: AcknowledgementMarkDto | null;
+    report: { audience: (AudienceRefDto & { name: string })[]; people: AcknowledgementPersonDto[] } | null;
+}
+
 export interface PageFeedbackDto {
     mine: MyFeedbackDto | null;
     summary: FeedbackTotalsDto | null;
@@ -355,6 +381,12 @@ export const api = {
     pageFeedback: (pageId: string) => get<PageFeedbackDto>(`/pages/${encodeURIComponent(pageId)}/feedback`),
     saveFeedback: (pageId: string, input: { helpful: boolean; comment?: string }) =>
         put<PageFeedbackDto>(`/pages/${encodeURIComponent(pageId)}/feedback`, input),
+    // ---- acknowledgement (server/src/routes/page-acknowledgements.ts)
+    pageAcknowledgement: (pageId: string) => get<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement`),
+    setAcknowledgement: (pageId: string, input: { statement?: string; audience: AudienceRefDto[] }) =>
+        put<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement`, input),
+    removeAcknowledgement: (pageId: string) => del(`/pages/${encodeURIComponent(pageId)}/acknowledgement`),
+    acknowledge: (pageId: string) => post<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement/confirm`),
     relatedPages: (pageId: string, limit = 5) => get<RelatedPageDto[]>(`/pages/${encodeURIComponent(pageId)}/related${query({ limit })}`),
 
     // ---- comments

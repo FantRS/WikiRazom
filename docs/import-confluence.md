@@ -65,6 +65,7 @@ CONFLUENCE_USER=… CONFLUENCE_PASSWORD=… npm run import:confluence -w server 
 | `--report` | JSON Lines report, one line per page (below) |
 | `--source-note` | Put a `> [!NOTE]` line with the original URL at the top of each page (same as the Google Drive import). Off by default |
 | `--recreate-deleted` | Create again the pages imported before and deleted in WikiRazom since |
+| `--reconvert` | Convert again the pages unchanged in Confluence and not edited in WikiRazom, after the conversion improved (a new macro converter, say); a page whose text comes out the same keeps its version |
 | `--retry-refused` | Try again the files the wiki refused before (type, size, antivirus), for instance after an admin allowed the type or raised the size limit |
 | `--concurrency` | Requests to Confluence at once, default 4 |
 
@@ -123,6 +124,7 @@ Macros (`ac:structured-macro`), through a registry so a team can add converters 
 | `details` | Its body (a table) |
 | `section`, `column` | Bodies one after another |
 | `recently-updated`, `contentbylabel`, `blog-posts`, `contributors`, `change-history` | Dropped with a warning: lists Confluence builds when the page is viewed (WikiRazom keeps its own page history) |
+| `signature` (Digital Signature app) | Dropped with a warning; with `--directory` the block becomes the page's acknowledgement (see "Signatures") |
 | Any other macro | `> [!WARNING]` "Macro *name* was not imported" with a link to the original page; the page gets a warning |
 
 ### Attachments
@@ -214,7 +216,11 @@ SELECT JSON_OBJECT('kind', 'permission', 'space', s.SPACEKEY, 'type', p.PERMTYPE
 UNION ALL
 SELECT JSON_OBJECT('kind', 'favourite', 'username', m.username, 'pageId', CAST(cl.CONTENTID AS CHAR))
   FROM CONTENT_LABEL cl JOIN LABEL l ON l.LABELID = cl.LABELID JOIN user_mapping m ON m.user_key = cl.OWNER
- WHERE l.NAMESPACE = 'my' AND l.NAME = 'favourite' AND cl.CONTENTID IS NOT NULL;
+ WHERE l.NAMESPACE = 'my' AND l.NAME = 'favourite' AND cl.CONTENTID IS NOT NULL
+UNION ALL
+-- Digital Signature app: one record per signature block, kept by Confluence in Bandana.
+SELECT JSON_OBJECT('kind', 'signature', 'value', b.BANDANAVALUE)
+  FROM BANDANA b WHERE b.BANDANACONTEXT = '_GLOBAL' AND b.BANDANAKEY LIKE 'signature.%';
 ```
 
 Only active user directories count, and of a person found in several, the one Confluence checks first. The file holds
@@ -309,6 +315,23 @@ people and times on what the import wrote, so the page history and lists read as
 
 This runs on every import of a live page, unchanged ones included, and writes only what differs. The audit log still
 names the admin who imported. The original URL stays in the mapping table.
+
+### Signatures
+
+The Digital Signature app keeps one record per signature block: the page, the text signed, who signed when, and who
+was asked and has not signed. A new revision of a block is a new record, so a page may have several. With `--directory`
+each imported page's blocks become its acknowledgement (docs/API.md, "Acknowledgement"):
+
+- everyone a block asked, signed or not, is asked; people without an account are reported as unknown;
+- each signature is a mark carried over (`imported`) with its time and the text of its block, so a person who signed
+  several revisions has several marks; a repeat run adds only new ones;
+- the request reads like the latest signed block;
+- only the first import turns acknowledgement on and asks people: a page turned off or asked differently in WikiRazom
+  stays so, and later imports add only new signatures.
+
+The app writes times with the short zone name of the Confluence server ("EEST"); `--time-zone` gives that zone (IANA,
+e.g. `Europe/Kyiv`, UTC by default), so they are read right across daylight saving. A record the import cannot read is
+counted as `signature-unreadable`, and so is one with a signing time the import cannot read.
 
 ### Comments
 
@@ -413,6 +436,7 @@ plus a summary at the end: counts per action, warnings by kind, refused attachme
 | `server/src/import/confluence/principals.ts` | Confluence people and groups as WikiRazom users and groups |
 | `server/src/import/confluence/directory.ts` | The database export (`--directory`): people, members, permissions, favourites |
 | `server/src/import/confluence/archive.ts` | Pages exported from the database (`--page-export`), served over the client where the REST API cannot |
+| `server/src/import/confluence/signatures.ts` | Digital Signature records from the directory export, and their signing times |
 | `server/src/import/attribution.ts` | Original authors and dates on imported pages, revisions and comments |
 | `server/src/import/sources.ts` | The mapping table (`import_sources`), shared by every importer |
 | `server/src/import/confluence/run.ts` | Selection, the passes, the report |

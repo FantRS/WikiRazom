@@ -421,6 +421,33 @@ CREATE TABLE IF NOT EXISTS page_feedback (
     PRIMARY KEY (page_id, user_id)
 );
 
+-- Acknowledgement of a page (server/src/page-acknowledgements.ts): the request with the text shown, whom it asks (people
+-- and groups), and the marks. A person acknowledges once (the unique index); marks carried over from another wiki keep
+-- the text they were given under and may be several per person. Turning the request off keeps the marks.
+CREATE TABLE IF NOT EXISTS acknowledgement_requests (
+    page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+    statement TEXT NOT NULL DEFAULT '',
+    enabled_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    enabled_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS acknowledgement_audience (
+    page_id TEXT NOT NULL REFERENCES acknowledgement_requests(page_id) ON DELETE CASCADE,
+    principal_type TEXT NOT NULL CHECK (principal_type IN ('user', 'group')),
+    principal_id TEXT NOT NULL,
+    PRIMARY KEY (page_id, principal_type, principal_id)
+);
+CREATE TABLE IF NOT EXISTS page_acknowledgements (
+    id TEXT PRIMARY KEY,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    page_version INTEGER,
+    acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    imported BOOLEAN NOT NULL DEFAULT FALSE,
+    statement TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS page_acknowledgements_once_idx ON page_acknowledgements(page_id, user_id) WHERE NOT imported;
+CREATE INDEX IF NOT EXISTS page_acknowledgements_page_user_idx ON page_acknowledgements(page_id, user_id, acknowledged_at DESC);
+
 -- Зв’язки зберігаються окремо від рекомендацій за подібністю тексту.
 CREATE TABLE IF NOT EXISTS page_links (
     source_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,

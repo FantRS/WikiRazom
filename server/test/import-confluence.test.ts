@@ -581,6 +581,78 @@ describe("Confluence import authors, comments and favourites", () => {
     });
 });
 
+describe("Confluence import of Digital Signature blocks", () => {
+    const people = ["signer", "later", "asked"];
+    const ids: Record<string, string> = {};
+    const directory = (extra: Record<string, unknown>[] = []) =>
+        ConfluenceDirectory.parse(
+            directoryExport(people.map((name): [string, string] => [name, `${name}@sig.test`]), [], [], [], [
+                { pageId: "sig1", title: "Підпис", body: "Завірено ревізію 1", signatures: { signer: "2024-02-01T10:00:00EET" }, missingSignatures: ["asked"] },
+                { pageId: "sig1", title: "Підпис", body: "Завірено ревізію 2", signatures: { signer: "2024-07-01T10:00:00EEST", later: "2024-07-02T09:00:00GMT", ghost: "2024-07-03T09:00:00GMT" }, missingSignatures: [] },
+                { pageId: "elsewhere", body: "Не імпортована сторінка", signatures: { signer: "2024-07-01T10:00:00GMT" } },
+                ...extra,
+                { pageId: "sig1", body: "Без часу", signatures: { signer: "вчора" } },
+            ]).concat('\n{"kind":"signature","value":"<string>не JSON</string>"}'),
+        );
+
+    beforeAll(async () => {
+        for (const name of people) ids[name] = (await svc.createUser(admin, { email: `${name}@sig.test`, name, password: "user-pass-12345" })).id;
+        fake.spaces.push({ key: "SIG", name: "Підписи" });
+        fake.pages.push({ id: "sig1", space: "SIG", title: "Політика з підписом", storage: '<p>Текст політики.</p><ac:structured-macro ac:name="signature"><ac:parameter ac:name="title">Підпис</ac:parameter></ac:structured-macro>' });
+    });
+
+    it("turns the blocks of a page into its acknowledgement: everyone asked, every signature at its time, the latest text", async () => {
+        const { summary, byTitle } = await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
+        expect([summary.acknowledgements, summary.warnings["signature-unreadable"]]).toEqual([3, 2]);
+        expect(byTitle("Політика з підписом").warnings).toContainEqual({ code: "macro-dropped", detail: "signature" });
+        const page = byTitle("Політика з підписом").targetId!;
+        expect(await db.one("SELECT statement FROM acknowledgement_requests WHERE page_id = $1", [page])).toEqual({ statement: "Завірено ревізію 2" });
+        expect(await db.query("SELECT principal_id FROM acknowledgement_audience WHERE page_id = $1 ORDER BY principal_id", [page])).toEqual(
+            [ids.signer, ids.later, ids.asked].sort().map((id) => ({ principal_id: id })),
+        );
+        const marks = await db.query<{ user_id: string; acknowledged_at: Date; statement: string }>(
+            "SELECT user_id, acknowledged_at, statement FROM page_acknowledgements WHERE page_id = $1 AND imported ORDER BY acknowledged_at",
+            [page],
+        );
+        expect(marks.map((m) => [m.user_id, m.acknowledged_at.toISOString(), m.statement])).toEqual([
+            [ids.signer, "2024-02-01T08:00:00.000Z", "Завірено ревізію 1"],
+            [ids.signer, "2024-07-01T07:00:00.000Z", "Завірено ревізію 2"],
+            [ids.later, "2024-07-02T09:00:00.000Z", "Завірено ревізію 2"],
+        ]);
+    });
+
+    it("converts unchanged pages again with reconvert, leaving those edited in the wiki and those that come out the same", async () => {
+        const id = (await svc.getSpace(admin, "SIG")).id;
+        const page = (await svc.getTree(admin, id)).find((n) => n.title === "Політика з підписом")!.id;
+        await db.query("UPDATE pages SET content_md = 'Стара заглушка' WHERE id = $1", [page]);
+        expect((await runImport({ select: { spaces: ["SIG"] } })).byTitle("Політика з підписом").action).toBe("skipped");
+        const again = await runImport({ select: { spaces: ["SIG"] }, reconvert: true });
+        expect(again.byTitle("Політика з підписом").action).toBe("updated");
+        expect((await svc.getPage(admin, page)).contentMd).toBe("Текст політики.");
+        const version = (await svc.getPage(admin, page)).version;
+        expect((await runImport({ select: { spaces: ["SIG"] }, reconvert: true })).byTitle("Політика з підписом").action).toBe("skipped");
+        await svc.updatePage(admin, page, { baseVersion: version, contentMd: "Змінено у вікі" });
+        expect((await runImport({ select: { spaces: ["SIG"] }, reconvert: true })).byTitle("Політика з підписом").action).toBe("skipped");
+        expect((await svc.getPage(admin, page)).contentMd).toBe("Змінено у вікі");
+    });
+
+    it("adds only the new signatures on a repeat run", async () => {
+        const fresh = { pageId: "sig1", body: "Завірено ревізію 3", signatures: { asked: "2024-08-01T10:00:00GMT" } };
+        const { summary } = await runImport({ select: { spaces: ["SIG"] }, directory: directory([fresh]), timeZone: "Europe/Kyiv" });
+        expect(summary.acknowledgements).toBe(1);
+    });
+
+    it("leaves what the wiki decided: a repeat import neither turns acknowledgement back on nor asks again", async () => {
+        const page = (await db.one<{ target_id: string }>("SELECT target_id FROM import_sources WHERE kind = 'page' AND source_id = 'sig1'"))!.target_id;
+        await db.query("DELETE FROM acknowledgement_audience WHERE page_id = $1 AND principal_id = $2", [page, ids.asked]);
+        await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
+        expect(await db.one("SELECT 1 FROM acknowledgement_audience WHERE page_id = $1 AND principal_id = $2", [page, ids.asked])).toBeUndefined();
+        await db.query("DELETE FROM acknowledgement_requests WHERE page_id = $1", [page]);
+        await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
+        expect(await db.one("SELECT 1 FROM acknowledgement_requests WHERE page_id = $1", [page])).toBeUndefined();
+    });
+});
+
 describe("Confluence import from a page export", () => {
     // Real-looking ids: Confluence files them under folders derived from the space and page ids.
     const [spaceId, pageId, fileId] = ["753668", "6926391", "6926394"];

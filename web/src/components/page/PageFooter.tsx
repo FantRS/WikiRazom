@@ -5,6 +5,7 @@ import { useAsync } from "../../hooks";
 import { api, type PageDto } from "../../api";
 import { ActorAvatar } from "../ActorAvatar";
 import { isValidDate } from "../../format";
+import { AcknowledgementBar } from "./AcknowledgementBar";
 import { FeedbackBar } from "./FeedbackBar";
 import { RelatedPages } from "./RelatedPages";
 import { ArticleGraph } from "./ArticleGraph";
@@ -12,7 +13,7 @@ import { ArticleGraph } from "./ArticleGraph";
 const verifiedDate = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" });
 
 /**
- * What follows an article in read mode: the reader's answer, the owner of the page and the pages related to it. PagePage
+ * What follows an article in read mode: the acknowledgement, the reader's answer, the owner of the page and the pages related to it. PagePage
  * renders it only while reading (not while editing), and print hides it.
  */
 export function PageFooter({ page }: { page: PageDto }) {
@@ -23,6 +24,7 @@ export function PageFooter({ page }: { page: PageDto }) {
 
     return (
         <div className="page-footer">
+            <AcknowledgementBar pageId={page.id} />
             <FeedbackBar pageId={page.id} />
 
             {owner && (

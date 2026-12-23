@@ -12,6 +12,7 @@ import {
     IconInfoCircle,
     IconKey,
     IconLink,
+    IconListCheck,
     IconMessage,
     IconPaperclip,
     IconPencil,
@@ -29,6 +30,7 @@ import { FavoriteButton } from "./FavoriteButton";
 import { PinPageAction } from "./space/PinPageAction";
 import { FontSizeControl } from "./page/FontSizeControl";
 import { PageInfoModal } from "./page/PageInfo";
+import { openAcknowledgementSetup } from "./page/AcknowledgementBar";
 
 /** Tabs under the article that the top bar can open. Comments live in the rail or the drawer, not in a tab. */
 export type PageTabValue = "attachments" | "history";
@@ -201,6 +203,10 @@ export function PageActionBar(props: PageActionBarProps) {
                 {canEdit && (
                     <Menu.Item leftSection={<IconSettings size={16} />} onClick={props.onSettings}>
                         {ui("Налаштування","Settings")}</Menu.Item>
+                )}
+                {canEdit && (
+                    <Menu.Item leftSection={<IconListCheck size={16} />} onClick={() => openAcknowledgementSetup(pageId)}>
+                        {ui("Ознайомлення","Acknowledgement")}</Menu.Item>
                 )}
                 <PinPageAction pageId={pageId} spaceId={page.spaceId} />
                 {isPageAdmin && (

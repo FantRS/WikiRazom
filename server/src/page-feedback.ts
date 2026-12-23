@@ -57,7 +57,7 @@ export function cleanNote(raw: string): string {
 }
 
 /** A page the actor can read, and the actor's level on it. Missing, deleted, archived and hidden pages all look the same. */
-async function readablePage(db: Db, actor: Actor, pageId: string): Promise<{ page: PageRow; level: Level }> {
+export async function readablePage(db: Db, actor: Actor, pageId: string): Promise<{ page: PageRow; level: Level }> {
     if (!plausibleId(pageId) || !(await stillValid(db, actor))) throw notFound(PAGE_NOT_FOUND);
     const page = await db.one<PageRow>(
         `SELECT p.id, p.owner_id, p.version FROM pages p JOIN spaces s ON s.id = p.space_id
@@ -71,8 +71,8 @@ async function readablePage(db: Db, actor: Actor, pageId: string): Promise<{ pag
     return { page, level };
 }
 
-/** Totals are for the people who look after the page: editors, its owner and admins. */
-function seesTotals(actor: Actor, level: Level, page: PageRow): boolean {
+/** The people who look after a page: its editors, its owner and admins. */
+export function looksAfter(actor: Actor, level: Level, page: PageRow): boolean {
     if (actor.type === "user" && (actor.isAdmin || actor.id === page.owner_id)) return true;
     return atLeast(level, "edit");
 }
@@ -98,7 +98,7 @@ async function myAnswerOf(db: Db, userId: string, pageId: string): Promise<MyFee
 export async function getFeedback(db: Db, actor: Actor, pageId: string): Promise<PageFeedback> {
     const { page, level } = await readablePage(db, actor, pageId);
     const mine = actor.type === "user" ? await myAnswerOf(db, actor.id, page.id) : null;
-    const summary = seesTotals(actor, level, page) ? await totalsOf(db, page.id) : null;
+    const summary = looksAfter(actor, level, page) ? await totalsOf(db, page.id) : null;
     return { mine, summary };
 }
 
@@ -116,7 +116,7 @@ export async function setFeedback(db: Db, actor: Actor, pageId: string, input: F
         [page.id, actor.id, input.helpful, comment, Number(page.version)],
     );
     if (!row) throw notFound(PAGE_NOT_FOUND);
-    const summary = seesTotals(actor, level, page) ? await totalsOf(db, page.id) : null;
+    const summary = looksAfter(actor, level, page) ? await totalsOf(db, page.id) : null;
     return { mine: { helpful: row.helpful, comment: row.comment }, summary };
 }
 

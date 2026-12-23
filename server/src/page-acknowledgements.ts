@@ -1,0 +1,247 @@
+/**
+ * Acknowledgement of a page: the people who look after it ask readers to confirm they have read it and see who has
+ * (web/src/components/page/AcknowledgementBar.tsx). A person confirms once: a later edit does not ask again, and the
+ * version they read is kept with the mark. Marks carried over from another wiki keep their date and the text they were
+ * given under, and one person may have several of them. Humans only: an agent reads the state, never acknowledges.
+ */
+import { type Db, newId } from "./db.js";
+import { looksAfter, readablePage } from "./page-feedback.js";
+import { audit } from "./services.js";
+import { settingsFor } from "./settings/store.js";
+import { type Actor, badRequest, conflict, forbidden } from "./types.js";
+
+/** The text shown with the button is at most this many characters (code points). */
+export const ACK_STATEMENT_CHARS = 300;
+/** People and groups one page can ask. */
+export const ACK_AUDIENCE_MAX = 500;
+
+const HUMANS_ONLY = "Підтверджувати ознайомлення можуть лише люди";
+const SWITCHED_OFF = "Ознайомлення вимкнено адміністратором";
+const NOT_ASKED = "На цій сторінці ознайомлення не ввімкнено";
+const UNKNOWN_AUDIENCE = "Серед адресатів є невідомі люди чи групи";
+
+export interface AcknowledgementMark {
+    at: string;
+    /** The page version read; null for a mark carried over from another wiki. */
+    pageVersion: number | null;
+    imported: boolean;
+    /** The text the mark was given under in the other wiki; "" for marks given here. */
+    statement: string;
+}
+
+export interface AudienceRef {
+    type: "user" | "group";
+    id: string;
+}
+
+export interface AudienceEntry extends AudienceRef {
+    name: string;
+}
+
+export interface AcknowledgementPerson {
+    userId: string;
+    name: string;
+    /** Newest first; empty while the person has not acknowledged. */
+    marks: AcknowledgementMark[];
+}
+
+export interface AcknowledgementReport {
+    audience: AudienceEntry[];
+    /** Everyone asked, and anyone else who acknowledged, by name. */
+    people: AcknowledgementPerson[];
+}
+
+export interface PageAcknowledgement {
+    enabled: boolean;
+    statement: string;
+    /** The actor's newest mark; null for agents and for people who have not acknowledged. */
+    mine: AcknowledgementMark | null;
+    /** For the people who look after the page, while acknowledgement is on: who is asked and who has acknowledged. */
+    report: AcknowledgementReport | null;
+}
+
+export interface AcknowledgementSetup {
+    statement?: string;
+    audience: AudienceRef[];
+}
+
+/** A mark carried over from another wiki, as the importer records it. */
+export interface ImportedMark {
+    userId: string;
+    at: string;
+    statement: string;
+}
+
+interface MarkRow {
+    acknowledged_at: Date | string;
+    page_version: number | null;
+    imported: boolean;
+    statement: string;
+}
+
+const OFF: PageAcknowledgement = { enabled: false, statement: "", mine: null, report: null };
+
+const markOf = (row: MarkRow): AcknowledgementMark => ({
+    at: new Date(row.acknowledged_at).toISOString(),
+    pageVersion: row.page_version === null ? null : Number(row.page_version),
+    imported: row.imported,
+    statement: row.statement,
+});
+
+/** One line, outer white space trimmed, cut to ACK_STATEMENT_CHARS code points. */
+export const cleanStatement = (raw: string): string => [...raw.replace(/\s+/g, " ").trim()].slice(0, ACK_STATEMENT_CHARS).join("").trimEnd();
+
+async function switchedOn(db: Db): Promise<boolean> {
+    const settings = settingsFor(db);
+    await settings.ready;
+    return settings.get("content.acknowledgementsEnabled");
+}
+
+async function myMark(db: Db, userId: string, pageId: string): Promise<AcknowledgementMark | null> {
+    const row = await db.one<MarkRow>(
+        `SELECT acknowledged_at, page_version, imported, statement FROM page_acknowledgements
+         WHERE page_id = $1 AND user_id = $2 ORDER BY acknowledged_at DESC LIMIT 1`,
+        [pageId, userId],
+    );
+    return row ? markOf(row) : null;
+}
+
+async function reportOf(db: Db, pageId: string): Promise<AcknowledgementReport> {
+    const audience = await db.query<{ type: "user" | "group"; id: string; name: string }>(
+        `SELECT a.principal_type AS type, a.principal_id AS id, COALESCE(u.name, g.name) AS name
+         FROM acknowledgement_audience a
+         LEFT JOIN users u ON a.principal_type = 'user' AND u.id = a.principal_id
+         LEFT JOIN groups g ON a.principal_type = 'group' AND g.id = a.principal_id
+         WHERE a.page_id = $1 AND COALESCE(u.id, g.id) IS NOT NULL
+         ORDER BY a.principal_type DESC, 3`,
+        [pageId],
+    );
+    // A group asks its members now; the built-in "everyone" group asks every active person.
+    const rows = await db.query<MarkRow & { user_id: string; name: string; acknowledged_at: Date | string | null }>(
+        `WITH asked AS (
+             SELECT principal_id AS user_id FROM acknowledgement_audience WHERE page_id = $1 AND principal_type = 'user'
+             UNION SELECT m.member_id FROM acknowledgement_audience a
+                 JOIN group_members m ON m.group_id = a.principal_id AND m.member_type = 'user'
+                 WHERE a.page_id = $1 AND a.principal_type = 'group'
+             UNION SELECT u.id FROM acknowledgement_audience a JOIN groups g ON g.id = a.principal_id AND g.is_everyone
+                 CROSS JOIN users u WHERE a.page_id = $1 AND a.principal_type = 'group'
+         )
+         SELECT u.id AS user_id, u.name, k.acknowledged_at, k.page_version, k.imported, k.statement
+         FROM users u LEFT JOIN page_acknowledgements k ON k.page_id = $1 AND k.user_id = u.id
+         WHERE (u.id IN (SELECT user_id FROM asked) AND NOT u.disabled) OR k.user_id IS NOT NULL
+         ORDER BY u.name, u.id, k.acknowledged_at DESC`,
+        [pageId],
+    );
+    const people = new Map<string, AcknowledgementPerson>();
+    for (const row of rows) {
+        const person = people.get(row.user_id) ?? { userId: row.user_id, name: row.name, marks: [] };
+        people.set(row.user_id, person);
+        if (row.acknowledged_at !== null) person.marks.push(markOf(row as MarkRow));
+    }
+    return { audience, people: [...people.values()] };
+}
+
+/** The page's acknowledgement as the actor sees it. Readable pages only. */
+export async function getAcknowledgement(db: Db, actor: Actor, pageId: string): Promise<PageAcknowledgement> {
+    const { page, level } = await readablePage(db, actor, pageId);
+    if (!(await switchedOn(db))) return OFF;
+    const request = await db.one<{ statement: string }>("SELECT statement FROM acknowledgement_requests WHERE page_id = $1", [page.id]);
+    const mine = actor.type === "user" ? await myMark(db, actor.id, page.id) : null;
+    if (!request) return { ...OFF, mine };
+    const report = looksAfter(actor, level, page) ? await reportOf(db, page.id) : null;
+    return { enabled: true, statement: request.statement, mine, report };
+}
+
+/** The page as one the actor may set acknowledgement up on: a person who looks after it, with the feature on. */
+async function managedPage(db: Db, actor: Actor, pageId: string) {
+    if (actor.type !== "user") throw forbidden(HUMANS_ONLY);
+    const { page, level } = await readablePage(db, actor, pageId);
+    if (!looksAfter(actor, level, page)) throw forbidden("Ознайомлення налаштовують редактори сторінки");
+    if (!(await switchedOn(db))) throw forbidden(SWITCHED_OFF);
+    return page;
+}
+
+/** Turns acknowledgement on, or changes its text and audience. Marks already given stay. */
+export async function setAcknowledgement(db: Db, actor: Actor, pageId: string, input: AcknowledgementSetup): Promise<PageAcknowledgement> {
+    const page = await managedPage(db, actor, pageId);
+    const audience = [...new Map(input.audience.map((a) => [`${a.type}:${a.id}`, a])).values()];
+    if (audience.length > ACK_AUDIENCE_MAX) throw badRequest(`Не більше ${ACK_AUDIENCE_MAX} адресатів`);
+    const known = await db.one<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM unnest($1::text[], $2::text[]) AS a(type, id)
+         WHERE (a.type = 'user' AND EXISTS (SELECT 1 FROM users u WHERE u.id = a.id))
+            OR (a.type = 'group' AND EXISTS (SELECT 1 FROM groups g WHERE g.id = a.id))`,
+        [audience.map((a) => a.type), audience.map((a) => a.id)],
+    );
+    if (Number(known?.n ?? 0) !== audience.length) throw badRequest(UNKNOWN_AUDIENCE);
+    await db.tx(async (t) => {
+        await t.query(
+            `INSERT INTO acknowledgement_requests (page_id, statement, enabled_by) VALUES ($1, $2, $3)
+             ON CONFLICT (page_id) DO UPDATE SET statement = EXCLUDED.statement`,
+            [page.id, cleanStatement(input.statement ?? ""), actor.id],
+        );
+        await t.query("DELETE FROM acknowledgement_audience WHERE page_id = $1", [page.id]);
+        await t.query(
+            `INSERT INTO acknowledgement_audience (page_id, principal_type, principal_id)
+             SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS a(type, id)`,
+            [page.id, audience.map((a) => a.type), audience.map((a) => a.id)],
+        );
+        await audit(t, actor, "acknowledgement.require", "page", page.id, { pageId: page.id, audience: audience.length });
+    });
+    return getAcknowledgement(db, actor, page.id);
+}
+
+/** Turns acknowledgement off. The marks given stay, and come back with it. Idempotent. */
+export async function removeAcknowledgement(db: Db, actor: Actor, pageId: string): Promise<void> {
+    const page = await managedPage(db, actor, pageId);
+    const removed = await db.query("DELETE FROM acknowledgement_requests WHERE page_id = $1 RETURNING page_id", [page.id]);
+    if (removed.length) await audit(db, actor, "acknowledgement.stop", "page", page.id, { pageId: page.id });
+}
+
+/** The actor confirms they have read the page. Once: a person with a mark already keeps it, and nothing is added. */
+export async function acknowledge(db: Db, actor: Actor, pageId: string): Promise<PageAcknowledgement> {
+    if (actor.type !== "user") throw forbidden(HUMANS_ONLY);
+    const { page } = await readablePage(db, actor, pageId);
+    if (!(await switchedOn(db))) throw forbidden(SWITCHED_OFF);
+    if (!(await db.one("SELECT 1 FROM acknowledgement_requests WHERE page_id = $1", [page.id]))) throw conflict(NOT_ASKED);
+    if (!(await myMark(db, actor.id, page.id))) {
+        const added = await db.query(
+            `INSERT INTO page_acknowledgements (id, page_id, user_id, page_version) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (page_id, user_id) WHERE NOT imported DO NOTHING RETURNING id`,
+            [newId(), page.id, actor.id, Number(page.version)],
+        );
+        if (added.length) await audit(db, actor, "page.acknowledge", "page", page.id, { pageId: page.id, version: Number(page.version) });
+    }
+    return getAcknowledgement(db, actor, page.id);
+}
+
+/**
+ * Records marks carried over from another wiki, for the importer: no access checks, no audit. The first import turns
+ * acknowledgement on and asks the audience; after that the wiki decides, so a page turned off or asked differently here
+ * stays so. A mark already recorded (same person, time and text) is not added again: a repeat import adds only new ones.
+ */
+export async function importAcknowledgements(db: Db, pageId: string, input: { statement: string; audience: AudienceRef[]; marks: ImportedMark[]; by: string }): Promise<number> {
+    return db.tx(async (t) => {
+        const created = await t.query(
+            `INSERT INTO acknowledgement_requests (page_id, statement, enabled_by)
+             SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM page_acknowledgements WHERE page_id = $1 AND imported)
+             ON CONFLICT (page_id) DO NOTHING RETURNING page_id`,
+            [pageId, cleanStatement(input.statement), input.by],
+        );
+        if (created.length)
+            await t.query(
+                `INSERT INTO acknowledgement_audience (page_id, principal_type, principal_id)
+                 SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS a(type, id)`,
+                [pageId, input.audience.map((a) => a.type), input.audience.map((a) => a.id)],
+            );
+        const added = await t.query(
+            `INSERT INTO page_acknowledgements (id, page_id, user_id, acknowledged_at, imported, statement)
+             SELECT m.id, $1, m.user_id, m.at, TRUE, m.statement
+             FROM unnest($2::text[], $3::text[], $4::timestamptz[], $5::text[]) AS m(id, user_id, at, statement)
+             WHERE NOT EXISTS (SELECT 1 FROM page_acknowledgements k WHERE k.page_id = $1 AND k.user_id = m.user_id
+                 AND k.imported AND k.acknowledged_at = m.at AND k.statement = m.statement)
+             RETURNING id`,
+            [pageId, input.marks.map(() => newId()), input.marks.map((m) => m.userId), input.marks.map((m) => m.at), input.marks.map((m) => cleanStatement(m.statement))],
+        );
+        return added.length;
+    });
+}

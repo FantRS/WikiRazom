@@ -125,6 +125,9 @@ const BUILT_IN = ["toc", "children", "pagetree", "pagetreesearch", "anchor", "li
 /** Lists that Confluence builds at view time; there is nothing to carry over. */
 const DYNAMIC = ["recently-updated", "contentbylabel", "content-by-label", "blog-posts", "contributors", "popular-labels", "create-from-template", "change-history"];
 
+/** A Digital Signature block: with a directory the import carries it over as the page's acknowledgement. */
+const SIGNATURE = "signature";
+
 const dropped: MacroConverter = (call, render) => {
     render.warn("macro-dropped", call.name);
     return null;
@@ -147,5 +150,5 @@ export function defaultMacros(): MacroRegistry {
         .register("widget", reference("ri:url"))
         .register("attachments", attachments)
         .register(BUILT_IN, () => null)
-        .register(DYNAMIC, dropped);
+        .register([...DYNAMIC, SIGNATURE], dropped);
 }

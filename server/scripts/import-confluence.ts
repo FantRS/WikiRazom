@@ -27,6 +27,7 @@ const USAGE = `Використання: npm run import:confluence -w server -- 
   --report FILE           звіт JSON Lines, рядок на сторінку
   --source-note           на початку сторінки примітка з посиланням на оригінал
   --recreate-deleted      створити знову сторінки, видалені у вікі після попереднього імпорту
+  --reconvert             перетворити знову сторінки, не змінені ні в Confluence, ні у вікі (після покращення перетворення)
   --retry-refused         спробувати знову файли, які вікі відхилила раніше (наприклад, після дозволу типу)
   --permissions           перенести права просторів і обмеження сторінок
   --users existing|create з --permissions: людей без облікового запису лише показати у звіті (типово) або створити
@@ -34,6 +35,7 @@ const USAGE = `Використання: npm run import:confluence -w server -- 
   --directory FILE        вивантаження людей, груп і прав з бази Confluence Server/DC (запит у docs/import-confluence.md):
                           кожен отримує обліковий запис зі своїм паролем; права просторів беруться звідти.
                           Без --space, --pages і --cql переносить лише людей і групи
+  --time-zone ZONE        зона сервера Confluence (IANA, наприклад Europe/Kyiv) для часу підписів з --directory; типово UTC
   --page-export FILE      сторінки, вивантажені з бази Confluence Server/DC (запит у docs/import-confluence.md): так
                           переносяться ті, яких REST API не віддає обліковому запису імпорту (закриті обмеженнями)
   --attachments DIR       з --page-export: тека attachments у домашній теці Confluence, звідки читаються їхні файли
@@ -57,11 +59,13 @@ const parse = () =>
         "source-note": { type: "boolean" },
         "recreate-deleted": { type: "boolean" },
         "retry-refused": { type: "boolean" },
+        reconvert: { type: "boolean" },
         permissions: { type: "boolean" },
         users: { type: "string" },
         "user-map": { type: "string" },
         directory: { type: "string" },
         "page-export": { type: "string" },
+        "time-zone": { type: "string" },
         attachments: { type: "string" },
         concurrency: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -100,6 +104,16 @@ function userMap(file: string | undefined): Map<string, string> {
     return new Map(pairs.filter(([user, email]) => user && email?.includes("@")).map(([user, email]): [string, string] => [user, email]));
 }
 
+function timeZone(zone: string | undefined): string | undefined {
+    if (zone === undefined) return undefined;
+    try {
+        new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    } catch {
+        throw new UsageError(`--time-zone: невідома зона «${zone}»`);
+    }
+    return zone;
+}
+
 function auth(env: NodeJS.ProcessEnv): ConfluenceAuth | undefined {
     if (env.CONFLUENCE_TOKEN) return { kind: "bearer", token: env.CONFLUENCE_TOKEN };
     if (env.CONFLUENCE_USER) return { kind: "basic", user: env.CONFLUENCE_USER, password: env.CONFLUENCE_PASSWORD ?? "" };
@@ -131,7 +145,7 @@ function printSummary(summary: ImportSummary): void {
     console.log(`Попередження: ${counts(summary.warnings)}`);
     console.log(`Файли не прийнято: ${counts(summary.refusedFiles)}`);
     if (summary.accounts) console.log(`Облікові записи: ${counts(summary.accounts)}`);
-    console.log(`Коментарі: ${summary.comments}${summary.favourites === undefined ? "" : `, обране: ${summary.favourites}`}`);
+    console.log(`Коментарі: ${summary.comments}${summary.favourites === undefined ? "" : `, обране: ${summary.favourites}`}${summary.acknowledgements === undefined ? "" : `, ознайомлення: ${summary.acknowledgements}`}`);
     if (summary.unknownUsers.length) console.log(`Невідомі користувачі: ${summary.unknownUsers.join(", ")}`);
 }
 
@@ -155,6 +169,7 @@ async function main(): Promise<void> {
         users: users(args),
         userMap: userMap(args["user-map"]),
         directory: args.directory ? await ConfluenceDirectory.read(args.directory) : undefined,
+        timeZone: timeZone(args["time-zone"]),
     };
     if (!args["page-export"] !== !args.attachments) throw new UsageError("--page-export і --attachments задаються разом");
     const rest = new ConfluenceClient({ baseUrl: args.url, auth: auth(process.env), concurrency: args.concurrency ? Number(args.concurrency) : undefined });
@@ -175,6 +190,7 @@ async function main(): Promise<void> {
                 sourceNote: args["source-note"],
                 recreateDeleted: args["recreate-deleted"],
                 retryRefused: args["retry-refused"],
+                reconvert: args.reconvert,
                 ...access,
                 onPage: (page) => {
                     progress(page);

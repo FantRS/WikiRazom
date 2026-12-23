@@ -373,6 +373,17 @@ export async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
     return out;
 }
 
+/** Items by key, in the order they came. */
+export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+    const groups = new Map<string, T[]>();
+    for (const item of items) {
+        const group = groups.get(key(item));
+        if (group) group.push(item);
+        else groups.set(key(item), [item]);
+    }
+    return groups;
+}
+
 const headersOf = (response: Response): Record<string, string> => Object.fromEntries(response.headers);
 
 async function* bodyOf(response: Response): AsyncIterable<Uint8Array> {

@@ -18,6 +18,7 @@ export const MCP_TOOLS: McpToolInfo[] = [
     { name: "list_comments", level: "read", description: "Коментарі сторінки" },
     { name: "list_proposals", level: "read", description: "Пропозиції змін" },
     { name: "list_attachments", level: "read", description: "Вкладення сторінки (назви, типи, розміри, адреси)" },
+    { name: "get_acknowledgements", level: "read", description: "Ознайомлення зі сторінкою: хто має і хто вже ознайомився" },
     { name: "add_comment", level: "comment", description: "Додати коментар" },
     { name: "propose_edit", level: "propose", description: "Запропонувати нову версію сторінки" },
     { name: "propose_new_page", level: "propose", description: "Запропонувати нову сторінку" },

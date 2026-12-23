@@ -33,6 +33,7 @@ export const WEBHOOK_EVENTS = [
     "proposal.accept",
     "proposal.reject",
     "comment.add",
+    "page.acknowledge",
     "attachment.upload",
     "diagram.create",
 ] as const;

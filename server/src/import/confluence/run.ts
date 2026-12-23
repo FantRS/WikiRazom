@@ -7,17 +7,19 @@ import { maxUploadBytes } from "../../attachments.js";
 import type { CommentAnchor, Services, SpaceDto } from "../../contract.js";
 import type { Db } from "../../db.js";
 import { addFavorite } from "../../discovery.js";
+import { importAcknowledgements, type ImportedMark } from "../../page-acknowledgements.js";
 import { ANCHOR_QUOTE_MAX, cleanAnchorQuote, MAX_PINNED, MAX_TAG_CHARS } from "../../services.js";
 import { settingsFor } from "../../settings/store.js";
 import { type Actor, AppError, COMMENT_MAX_CHARS, codePointLength, type Level, maxLevel, SPACE_DESCRIPTION_MAX_CHARS, SPACE_NAME_MAX_CHARS } from "../../types.js";
 import { attributeComment, attributePage } from "../attribution.js";
 import { ImportSources, type SourceKind, type SourceRecord } from "../sources.js";
-import { type CfAttachment, type CfComment, type CfPage, type CfPageRestrictions, type CfPageSummary, type CfSpacePermissionSet, type CfUser, type ConfluenceSource, ConfluenceError, collect } from "./client.js";
+import { type CfAttachment, type CfComment, type CfPage, type CfPageRestrictions, type CfPageSummary, type CfSpacePermissionSet, type CfUser, type ConfluenceSource, ConfluenceError, collect, groupBy } from "./client.js";
 import { IMPORT_LABELS, type ImportLabels, importLocale } from "./labels.js";
 import type { MacroRegistry } from "./macros.js";
 import { type Context, groupPrincipal, type PageContexts, type PageRestrictions, pageContexts, principalOf, type Restriction, sameContext, spacePermissionLevel, userPrincipal } from "./permissions.js";
 import type { ConfluenceDirectory } from "./directory.js";
 import { isAllUsersGroup, Principals, type UserPolicy } from "./principals.js";
+import { signedAt } from "./signatures.js";
 import { type ImportWarning, type PageRef, type StorageContext, storageToMarkdown, type UserRef } from "./storage.js";
 
 /** Pages to import: whole spaces, listed page ids and the result of a CQL query, each with its ancestors. */
@@ -37,6 +39,8 @@ export interface ConfluenceImportOptions {
     dryRun?: boolean;
     sourceNote?: boolean;
     recreateDeleted?: boolean;
+    /** Convert again the pages unchanged in Confluence and not edited in WikiRazom, after the conversion improved. */
+    reconvert?: boolean;
     /** Try again the files the wiki refused before, for instance after a type was allowed. */
     retryRefused?: boolean;
     /** Import space permissions and page restrictions as grants. */
@@ -47,6 +51,8 @@ export interface ConfluenceImportOptions {
     userMap?: ReadonlyMap<string, string>;
     /** People, groups and permissions exported from Confluence's database: every person gets an account, before any page. */
     directory?: ConfluenceDirectory;
+    /** IANA zone of the Confluence server, for the signing times the Digital Signature app writes with a zone name; UTC by default. */
+    timeZone?: string;
     labels?: ImportLabels;
     macros?: MacroRegistry;
     prefetch?: number;
@@ -101,6 +107,8 @@ export interface ImportSummary {
     comments: number;
     /** With a directory: Confluence favourites of the imported pages that are in the wiki. */
     favourites?: number;
+    /** With a directory: signatures of the imported pages' signature blocks, added as acknowledgements. */
+    acknowledgements?: number;
 }
 
 /** Records key: the importer and the base URL without a trailing slash, so each Confluence instance has its own. */
@@ -145,6 +153,8 @@ interface Item {
     written?: number;
     /** Changed in WikiRazom since the last import: Confluence changes become a proposal. */
     editedHere?: boolean;
+    /** Unchanged in Confluence and converted again for --reconvert. */
+    reconverted?: boolean;
     /** Wiki files replaced by a new version, removed once the page text no longer points at them. */
     replaced: string[];
     mode: Mode;
@@ -227,6 +237,7 @@ class ConfluenceImport {
         await this.uploadFiles();
         await this.writeContent();
         await this.writeFavourites();
+        await this.writeAcknowledgements();
         await this.reportRemoved(targets);
         const unknown = [...this.users].filter(([, name]) => name === undefined).map(([key]) => key);
         this.summary.unknownUsers = [...new Set([...unknown, ...(this.people?.unknown ?? [])])];
@@ -493,7 +504,8 @@ class ConfluenceImport {
         item.spaceId = target.spaceId;
         item.baseVersion = target.version;
         item.editedHere = target.version !== record.targetVersion;
-        item.mode = record.sourceVersion === item.page.version?.number ? "skip" : item.editedHere ? "conflict" : "update";
+        item.reconverted = record.sourceVersion === item.page.version?.number && !item.editedHere && this.options.reconvert === true;
+        item.mode = record.sourceVersion !== item.page.version?.number ? (item.editedHere ? "conflict" : "update") : item.reconverted ? "update" : "skip";
         // A page edited in WikiRazom keeps its place too: the people who changed it decide where it lives.
         if (target.parentId !== parentId && target.spaceId === spaceId && !item.editedHere) {
             if (!this.dryRun) await this.services.movePage(this.actor, target.id, { parentId });
@@ -701,6 +713,11 @@ class ConfluenceImport {
             sourceCreatedAt: page.history?.createdDate ?? null,
             sourceUpdatedAt: page.version?.when ?? null,
         };
+        // Converted again to the same text: nothing to write.
+        if (item.reconverted && (await this.services.getPage(this.actor, item.targetId!)).contentMd === contentMd) {
+            item.mode = "skip";
+            return;
+        }
         if (item.mode === "conflict") {
             await this.services.createProposal(this.actor, { kind: "edit", pageId: item.targetId!, baseVersion: item.baseVersion!, title: page.title, contentMd, rationale: `${this.labels.revisionMessage}: ${item.url}` });
         } else {
@@ -779,6 +796,42 @@ class ConfluenceImport {
             }
         }
         this.summary.favourites = added;
+    }
+
+    /**
+     * With a directory: each imported page's signature blocks as its acknowledgement. Everyone a block asked is asked,
+     * each signature is a mark with its time and the text signed, and the request reads like the latest signed block.
+     */
+    private async writeAcknowledgements(): Promise<void> {
+        const { directory, db } = this.options;
+        if (!directory || this.dryRun) return;
+        if (directory.unreadableSignatures) this.summary.warnings["signature-unreadable"] = directory.unreadableSignatures;
+        const timeZone = this.options.timeZone ?? "UTC";
+        let added = 0;
+        for (const [pageId, blocks] of groupBy(directory.signatures, (block) => block.pageId)) {
+            const item = this.items.get(pageId);
+            if (!item || !this.live(item)) continue;
+            const marks: ImportedMark[] = [];
+            const asked = new Set<string>();
+            for (const block of blocks) {
+                const signed = new Map(block.signatures);
+                for (const username of new Set([...signed.keys(), ...block.missing])) {
+                    const userId = await this.people!.user({ username });
+                    if (!userId) continue;
+                    asked.add(userId);
+                    const raw = signed.get(username);
+                    if (raw) marks.push({ userId, at: signedAt(raw, timeZone), statement: block.statement });
+                }
+            }
+            const latest = marks.reduce<ImportedMark | undefined>((a, b) => (!a || b.at > a.at ? b : a), undefined);
+            added += await importAcknowledgements(db, item.targetId!, {
+                statement: latest?.statement ?? blocks.at(-1)!.statement,
+                audience: [...asked].map((id) => ({ type: "user", id })),
+                marks,
+                by: this.actor.id,
+            });
+        }
+        this.summary.acknowledgements = added;
     }
 
     private context(item: Item): StorageContext {

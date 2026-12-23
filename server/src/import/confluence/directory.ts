@@ -9,6 +9,7 @@ import { z } from "zod";
 import { isPasswordHash } from "../../auth.js";
 import { plausibleEmail } from "../../identity.js";
 import type { CfSpacePermissionSet, CfUser } from "./client.js";
+import { parseSignatureBlock, type SignatureBlock } from "./signatures.js";
 
 const line = z.discriminatedUnion("kind", [
     z.object({
@@ -25,6 +26,7 @@ const line = z.discriminatedUnion("kind", [
     }),
     z.object({ kind: z.literal("member"), group: z.string(), username: z.string() }),
     z.object({ kind: z.literal("favourite"), username: z.string(), pageId: z.string() }),
+    z.object({ kind: z.literal("signature"), value: z.string() }),
     z.object({ kind: z.literal("permission"), space: z.string().nullable(), type: z.string(), group: z.string().nullable(), username: z.string().nullable() }),
 ]);
 type Line = z.infer<typeof line>;
@@ -68,6 +70,9 @@ export class ConfluenceDirectory {
     private readonly permissions: PermissionLine[] = [];
     /** Pages people marked as favourite in Confluence. */
     readonly favourites: { username: string; pageId: string }[] = [];
+    /** Signature blocks of the Digital Signature app; records it cannot read are counted, not kept. */
+    readonly signatures: SignatureBlock[] = [];
+    unreadableSignatures = 0;
 
     static async read(file: string): Promise<ConfluenceDirectory> {
         return ConfluenceDirectory.parse(await readFile(file, "utf8"));
@@ -83,6 +88,7 @@ export class ConfluenceDirectory {
             if (item.kind === "user") users.push(item);
             else if (item.kind === "permission") this.permissions.push(item);
             else if (item.kind === "favourite") this.favourites.push(item);
+            else if (item.kind === "signature") this.addSignature(item.value);
             else {
                 const group = this.groupMembers.get(item.group.toLowerCase()) ?? { name: item.group, usernames: [] };
                 group.usernames.push(item.username);
@@ -136,6 +142,14 @@ export class ConfluenceDirectory {
     }
 
     /** Names of the groups that have members. */
+    private addSignature(value: string): void {
+        try {
+            this.signatures.push(parseSignatureBlock(value));
+        } catch {
+            this.unreadableSignatures++;
+        }
+    }
+
     groups(): string[] {
         return [...this.groupMembers.values()].map((group) => group.name);
     }

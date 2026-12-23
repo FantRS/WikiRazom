@@ -77,6 +77,7 @@ Validation: zod schema generated from the registry; unknown keys refused (400); 
 - `content.maxPageKb`: integer 64..4096 = 1024
 - `content.maxTagsPerPage`: integer 1..100 = 20
 - `content.commentsEnabled`: boolean = true
+- `content.acknowledgementsEnabled`: boolean = true (false: the acknowledgement button is hidden, marks given stay)
 - `content.attachmentsEnabled`: boolean = true
 - `content.maxUploadMb`: integer 1..200 = env MAX_UPLOAD_MB or 20
 - `content.allowedUploadTypes`: multiselect of the attachment allowlist = all

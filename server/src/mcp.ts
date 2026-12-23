@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { getAcknowledgement } from "./page-acknowledgements.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult, JSONRPCMessage, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
@@ -247,6 +248,8 @@ function buildServer(ctx: McpContext, actor: Actor, toolKeys: Map<string, Readon
     };
 
     const need = (name: string) => { if (!toolAllowed(me,name)) throw forbidden("Потрібен також інструмент " + name); };
+    addTool("get_acknowledgements",{description:"Чи ввімкнено ознайомлення зі сторінкою, а для токена з правом редагування — кого просили і хто вже ознайомився. Агент не підтверджує ознайомлення.",input: () => ({pageId:id}),annotations:READ},
+        async a=>JSON.stringify(await getAcknowledgement(db,me,a.pageId)));
     addTool("get_links",{description:"Доступні вхідні та вихідні посилання /p/id. Приватні статті відфільтровано.",input: () => ({pageId:id}),annotations:READ},
         async a=>JSON.stringify(await linkedPages(db,me,a.pageId)));
     addTool("read_revision",{description:"Повертає текст, автора і назву конкретної версії.",input: () => ({pageId:id,version}),annotations:READ},

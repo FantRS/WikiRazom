@@ -79,6 +79,13 @@
     gap: 4px;
 }
 
+/* ---- Acknowledgement: the same layout as feedback, above it ---- */
+
+.ack-bar {
+    display: grid;
+    gap: 12px;
+}
+
 /* ---- Owner ---- */
 
 .page-owner {

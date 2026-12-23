@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
-import { directoryExport, HASH } from "./helpers/confluence-directory.js";
+import { directoryExport, HASH, signatureRecord } from "./helpers/confluence-directory.js";
+import { parseSignatureBlock, signedAt } from "../src/import/confluence/signatures.js";
 import { type Context, EVERYONE, groupPrincipal, levelIn, pageContexts, principalOf, sameContext, spacePermissionLevel, userPrincipal } from "../src/import/confluence/permissions.js";
 import type { Level } from "../src/types.js";
 
@@ -95,6 +96,25 @@ describe("Confluence directory export", () => {
     it("gives admin rights through a group or directly, and disables who could not sign in", () => {
         const flags = Object.fromEntries(directory.people.map((p) => [p.email.split("@")[0], [p.admin, p.disabled]]));
         expect(flags).toEqual({ ann: [false, false], bob: [false, true], carl: [false, true], dan: [true, false], eve: [true, false] });
+    });
+
+    it("reads a Digital Signature record, raw line breaks in its text included", () => {
+        const value = signatureRecord({ pageId: 42, title: "Старий заголовок", body: "Завірено\nревізію 3", signatures: { ann: "2024-07-18T15:33:22EEST" }, missingSignatures: ["bob"], notify: [] });
+        expect(parseSignatureBlock(value.replace("\\n", "\n"))).toEqual({ pageId: "42", statement: "Завірено ревізію 3", signatures: [["ann", "2024-07-18T15:33:22EEST"]], missing: ["bob"] });
+        expect(parseSignatureBlock(signatureRecord({ pageId: "7", title: "Лише заголовок" })).statement).toBe("Лише заголовок");
+    });
+
+    it("reads signing times in UTC, with an offset, or as the server's wall clock across daylight saving", () => {
+        const kyiv = (raw: string) => signedAt(raw, "Europe/Kyiv");
+        expect(kyiv("2023-11-27T11:49:35GMT")).toBe("2023-11-27T11:49:35.000Z");
+        expect(kyiv("2026-12-22T15:44:52EET")).toBe("2026-12-22T13:44:52.000Z");
+        expect(kyiv("2024-07-18T15:33:22EEST")).toBe("2024-07-18T12:33:22.000Z");
+        expect(kyiv("2024-03-31T02:30:00EET")).toBe("2024-03-31T00:30:00.000Z");
+        expect(kyiv("2024-07-18T15:33:22+0300")).toBe("2024-07-18T12:33:22.000Z");
+        expect(kyiv("2024-07-18T15:33:22-05:30")).toBe("2024-07-18T21:03:22.000Z");
+        expect(kyiv("2024-07-18T15:33:22")).toBe("2024-07-18T12:33:22.000Z");
+        expect(signedAt("2024-07-18T15:33:22EDT", "America/New_York")).toBe("2024-07-18T19:33:22.000Z");
+        expect(() => kyiv("вчора")).toThrow();
     });
 
     it("carries no admin rights over from an account nobody can sign in with any more", () => {

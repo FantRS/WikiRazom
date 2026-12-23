@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { readCapped } from "../../routes/attachments-from-url.js";
 import type { CfAttachment, CfComment, CfPage, CfPageRestrictions, CfPageSummary, CfUser, ConfluenceSource } from "./client.js";
-import { ConfluenceError } from "./client.js";
+import { ConfluenceError, groupBy } from "./client.js";
 import { parseJsonLines } from "./directory.js";
 
 const id = z.string().regex(/^\d+$/);
@@ -58,17 +58,6 @@ const OPERATION = { View: "read", Edit: "update" } as const;
 
 /** Confluence's folder of an id: the last three digits and the three before them, each modulo 250, then the id. */
 const hashed = (n: string): string[] => [String(Number(n) % 250), String(Math.floor(Number(n) / 1000) % 250), n];
-
-/** Items by key, in the order they came. */
-function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
-    const groups = new Map<string, T[]>();
-    for (const item of items) {
-        const group = groups.get(key(item));
-        if (group) group.push(item);
-        else groups.set(key(item), [item]);
-    }
-    return groups;
-}
 
 async function* listOf<T>(items: readonly T[]): AsyncIterable<T> {
     yield* items;

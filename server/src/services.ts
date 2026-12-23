@@ -756,7 +756,7 @@ function scope(db: Db, actor: Actor): Scope {
     return { db, actor, names: new Names(db), access: new Access(db, actor) };
 }
 
-async function audit(
+export async function audit(
     db: Db,
     actor: Actor,
     action: string,
