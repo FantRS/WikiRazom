@@ -47,7 +47,7 @@ export async function listStudio(ctx: RouteCtx, studio: StudioBridge | undefined
     const rows = await ctx.db.query<{ project_id: string }>("SELECT project_id FROM studio_projects WHERE space_id = $1 ORDER BY created_at", [space.id]);
     const out: DiagramDto[] = [];
     for (const r of rows) {
-        const info = studio.projectInfo(r.project_id);
+        const info = await studio.projectInfo(r.project_id);
         if (!info || info.deleted) continue;
         out.push({
             id: r.project_id,
@@ -77,7 +77,7 @@ export async function createStudioDiagram(ctx: RouteCtx, studio: StudioBridge | 
          VALUES ($1, $2, $3, 'diagram.create', 'diagram', $4, $5)`,
         [actor.type, actor.id, actor.type === "agent" ? (actor.token?.id ?? null) : null, id, JSON.stringify({ spaceId: space.id, name: body.name })],
     );
-    const info = studio.projectInfo(id);
+    const info = await studio.projectInfo(id);
     const dto: DiagramDto = {
         id,
         spaceId: space.id,

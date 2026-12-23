@@ -4,7 +4,7 @@
  * kept, and a write that still does not fit is reported with false, so the editor can warn the author.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DRAFT_MAX_AGE_MS, readDraft, writeDraft, type EditorDraft } from "../../web/src/editor/drafts.js";
+import { clearDraft, draftCopies, DRAFT_MAX_AGE_MS, newDraftSession, readDraft, writeDraft, type EditorDraft } from "../../web/src/editor/drafts.js";
 
 /** Stand-in for window.localStorage with room for a fixed number of entries: a new entry past that throws, as a full browser does. */
 class LimitedStorage {
@@ -61,6 +61,31 @@ afterEach(() => {
 });
 
 describe("writeDraft", () => {
+    it("keeps drafts in concurrent editors separate, including legacy drafts", () => {
+        const first = newDraftSession();
+        const second = newDraftSession();
+        const now = Date.now();
+        writeDraft(USER, "p", draft(now, "Стара"));
+        writeDraft(USER, "p", draft(now + 1, "Перша"), first);
+        writeDraft(USER, "p", draft(now + 2, "Друга"), second);
+        writeDraft(USER, "p-other", draft(now, "Інша"), first);
+        writeDraft("other", "p", draft(now, "Чужа"), second);
+        expect(draftCopies(USER, "p").map(copy => copy.draft.markdown)).toEqual(["Друга", "Перша", "Стара"]);
+        clearDraft(USER, "p", first);
+        expect(readDraft(USER, "p", second)?.markdown).toBe("Друга");
+        expect(readDraft(USER, "p")?.markdown).toBe("Стара");
+    });
+
+    it("preserves a newer autosave in a tab whose draft was restored elsewhere", () => {
+        const old = draft(Date.now(), "Стара");
+        const current = draft(Date.now(), "Нова");
+        writeDraft(USER, "p", old, "other");
+        writeDraft(USER, "p", current, "other");
+        clearDraft(USER, "p", "other", old);
+        expect(readDraft(USER, "p", "other")).toEqual(current);
+        clearDraft(USER, "p", "other", current);
+        expect(readDraft(USER, "p", "other")).toBeNull();
+    });
     it("saves and reads a draft while the browser has room", () => {
         expect(writeDraft(USER, "page-a", draft(Date.now(), "Текст"))).toBe(true);
         expect(readDraft(USER, "page-a")?.markdown).toBe("Текст");

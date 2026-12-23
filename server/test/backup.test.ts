@@ -202,6 +202,37 @@ describe.skipIf(skipPg)("backup/restore: PostgreSQL", () => {
         rmSync(dir, { recursive: true, force: true });
     }, 60_000);
 
+    it("Studio перечитує збережену схему після втрати окремого тестового з’єднання", async () => {
+        const { createStudio } = await import("../src/studio.js");
+        const { vi } = await import("vitest");
+        await createDatabase("wrz_bkp_studio");
+        const url = dbUrl("wrz_bkp_studio");
+        const db = await openDb({ url });
+        const dataDir = join(dir, "recovery-studio");
+        try {
+            await db.query("INSERT INTO spaces(id,key,name) VALUES ('test','test','Тест')");
+            const studio = await createStudio({ db, dataDir, postgresUrl: url });
+            try {
+                const project = await studio.createProject("test", { name: "До збою" }, null);
+                const ownSession = " FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'wikirazom-studio'";
+                const previous = await db.one("SELECT pid" + ownSession);
+                expect(previous?.pid).toBeTruthy();
+                // Цей кластер створений beforeAll на вільному порту, тут лише тестові дані.
+                expect(await db.one("SELECT pg_terminate_backend(pid) AS ended" + ownSession + " AND pid=$1", [previous!.pid]))
+                    .toEqual({ ended: true });
+                await vi.waitFor(async () => {
+                    const current = await db.one("SELECT pid" + ownSession);
+                    expect(current?.pid).toBeTruthy();
+                    expect(current?.pid).not.toBe(previous!.pid);
+                    expect(await studio.ready()).toBe(true);
+                }, { timeout: 20000, interval: 200 });
+                expect((await studio.projectInfo(project.id))?.name).toBe("До збою");
+                await studio.createProject("test", { name: "Після збою" }, null);
+                expect(await db.one("SELECT count(*)::int AS n FROM studio_projects")).toEqual({ n: 2 });
+            } finally { await studio.close(); }
+        } finally { await db.close(); }
+    }, 60000);
+
     it("refuses to restore over a non-empty database without --force", async () => {
         await createDatabase("wrz_bkp_full");
         const url = dbUrl("wrz_bkp_full");

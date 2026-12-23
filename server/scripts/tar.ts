@@ -41,7 +41,12 @@ export function tarHeader(file: string, size: number): Buffer {
     writeOctal(header, 100, 8, 0o644);
     writeOctal(header, 108, 8, 0);
     writeOctal(header, 116, 8, 0);
-    writeOctal(header, 124, 12, size);
+    if (!Number.isSafeInteger(size) || size < 0) throw new Error("Некоректний розмір файлу tar");
+    // Числове поле GNU base-256 дає місце великим дампам без додаткових записів у tar.
+    if (size >= 8 * 1024 ** 3) {
+        header[124] = 0x80;
+        header.writeBigUInt64BE(BigInt(size), 128);
+    } else writeOctal(header, 124, 12, size);
     writeOctal(header, 136, 12, Math.floor(Date.now() / 1000));
     header.fill(0x20, 148, 156); // checksum field counts as spaces while summing
     header.write("0", 156, 1, "ascii"); // regular file
@@ -88,38 +93,51 @@ export function readTar(buf: Buffer): Map<string, Buffer> {
             sawEnd = true;
             break;
         }
-        const magic = header.toString("ascii", 257, 262);
-        if (magic !== "ustar") throw new Error("Це не архів tar (немає заголовка ustar)");
-        const stored = parseInt(header.toString("ascii", 148, 154).replace(/\0.*$/s, "").trim(), 8);
-        const check = Buffer.from(header);
-        check.fill(0x20, 148, 156);
-        let sum = 0;
-        for (const byte of check) sum += byte;
-        if (sum !== stored) throw new Error("Пошкоджений заголовок tar (контрольна сума не збігається)");
-        const cut = (start: number, end: number): string => header.toString("utf8", start, end).replace(/\0.*$/s, "");
-        const prefix = cut(345, 500);
-        const name = prefix ? `${prefix}/${cut(0, 100)}` : cut(0, 100);
-        const size = parseInt(header.toString("ascii", 124, 135).replace(/\0.*$/s, "").trim() || "0", 8);
-        const typeByte = header[156];
+        const { name, size, directory } = parseTarHeader(header);
         offset += BLOCK;
-        if (offset + size > buf.length) throw new Error(`Архів обірвано посеред файлу ${name}`);
-        const body = Math.ceil(size / BLOCK) * BLOCK;
-        if (typeByte === 0x30 || typeByte === 0x00) {
+        if (size > buf.length - offset) throw new Error(`Архів обірвано посеред файлу ${name}`);
+        if (!directory) {
             if (out.has(name)) throw new Error(`Повторний запис у архіві: ${name}`);
             out.set(name, Buffer.from(buf.subarray(offset, offset + size)));
-        } else if (typeByte === 0x35) {
-            // directory: nothing to restore, the files under it carry their own names
-        } else if (typeByte === 0x31 || typeByte === 0x32) {
-            throw new Error(`Архів містить ${typeByte === 0x31 ? "жорсткі посилання" : "символічні посилання"} (${name}); такі записи не підтримуються і відхиляються`);
-        } else if (typeByte === 0x33 || typeByte === 0x34 || typeByte === 0x36) {
-            throw new Error(`Архів містить пристрій або канал (${name}); такі записи не підтримуються і відхиляються`);
-        } else if (typeByte === 0x78 || typeByte === 0x67 || typeByte === 0x4c || typeByte === 0x4b) {
-            throw new Error(`Архів містить розширений заголовок tar (${name}; pax або GNU long name); такі архіви не підтримуються`);
-        } else {
-            throw new Error(`Архів містить запис невідомого типу (${name}, typeflag ${String.fromCharCode(typeByte)}); такі записи відхиляються`);
         }
-        offset += body;
+        offset += Math.ceil(size / BLOCK) * BLOCK;
     }
     if (!sawEnd) throw new Error("Архів обірвано: відсутній кінець архіву (end-of-archive marker)");
     return out;
+}
+
+/** Спільна перевірка заголовків для потокового та буферного читання. */
+export function parseTarHeader(header: Buffer) {
+    if (header.length !== BLOCK) throw new Error("Архів обірвано: неповний заголовок tar");
+    const magic = header.toString("ascii", 257, 262);
+    if (magic !== "ustar") throw new Error("Це не архів tar (немає заголовка ustar)");
+    const stored = parseInt(header.toString("ascii", 148, 154).replace(/\0.*$/s, "").trim(), 8);
+    const check = Buffer.from(header);
+    check.fill(0x20, 148, 156);
+    let sum = 0;
+    for (const byte of check) sum += byte;
+    if (sum !== stored) throw new Error("Пошкоджений заголовок tar (контрольна сума не збігається)");
+    const cut = (start: number, end: number): string => header.toString("utf8", start, end).replace(/\0.*$/s, "");
+    const prefix = cut(345, 500);
+    const name = prefix ? `${prefix}/${cut(0, 100)}` : cut(0, 100);
+    let size: number;
+    if (header[124] === 0x80 && header.readUIntBE(125, 3) === 0) {
+        size = Number(header.readBigUInt64BE(128));
+    } else {
+        const field = header.toString("latin1", 124, 136).replace(/\0+$/, "").trim();
+        if (!/^[0-7]*$/.test(field)) throw new Error("Некоректне поле розміру tar");
+        size = parseInt(field || "0", 8);
+    }
+    if (!Number.isSafeInteger(size)) throw new Error("Завеликий розмір файлу tar");
+    const typeByte = header[156];
+    if (typeByte === 0x30 || typeByte === 0x00 || typeByte === 0x35) return { name, size, directory: typeByte === 0x35 };
+    if (typeByte === 0x31 || typeByte === 0x32) {
+        throw new Error(`Архів містить ${typeByte === 0x31 ? "жорсткі посилання" : "символічні посилання"} (${name}); такі записи не підтримуються і відхиляються`);
+    } else if (typeByte === 0x33 || typeByte === 0x34 || typeByte === 0x36) {
+        throw new Error(`Архів містить пристрій або канал (${name}); такі записи не підтримуються і відхиляються`);
+    } else if (typeByte === 0x78 || typeByte === 0x67 || typeByte === 0x4c || typeByte === 0x4b) {
+        throw new Error(`Архів містить розширений заголовок tar (${name}; pax або GNU long name); такі архіви не підтримуються`);
+    } else {
+        throw new Error(`Архів містить запис невідомого типу (${name}, typeflag ${String.fromCharCode(typeByte)}); такі записи відхиляються`);
+    }
 }

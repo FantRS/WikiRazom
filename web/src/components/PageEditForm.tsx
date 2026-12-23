@@ -3,8 +3,8 @@ import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Alert, Box, Button, Group, Stack, Textarea, TextInput } from "@mantine/core";
 import { IconGitPullRequest } from "@tabler/icons-react";
 import type { PageDto } from "../api";
-import { clearDraft, readDraft, writeDraft } from "../editor/drafts";
-import { canUploadFiles, offeredDraft, submittedText, type OfferedDraft } from "../editor/pageEditRules";
+import { clearDraft, draftCopies, newDraftSession, writeDraft, type DraftCopy } from "../editor/drafts";
+import { canUploadFiles, offeredDraft, submittedText } from "../editor/pageEditRules";
 import { useMe } from "./AuthContext";
 import { RichEditor, type RichEditorHandle } from "./RichEditor";
 
@@ -36,7 +36,12 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
     const [title, setTitle] = useState(page.title);
     const [contentMd, setContentMd] = useState(page.contentMd);
     const [message, setMessage] = useState("");
-    const [draft, setDraft] = useState<OfferedDraft | null>(() => offeredDraft(readDraft(userId, page.id), page));
+    const [session] = useState(newDraftSession);
+    const [copies, setCopies] = useState(() => draftCopies(userId, page.id).flatMap(({ session, draft }) => {
+        const offer = offeredDraft(draft, page);
+        return offer ? [{ ...offer, session }] : [];
+    }));
+    const [restored, setRestored] = useState<DraftCopy | null>(null);
     // Version the text in the form was written against. It is the page's version, unless a draft from an older version was restored.
     const [textVersion, setTextVersion] = useState(page.version);
     const [draftStatus, setDraftStatus] = useState<"typing" | "saved" | "failed" | null>(null);
@@ -46,7 +51,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
     const editorRef = useRef<RichEditorHandle>(null);
     const isProposal = mode === "propose";
     // A found draft must be restored or discarded first: saving over it would remove it without the user seeing it.
-    const pending = draft !== null;
+    const pending = copies.length > 0;
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -60,25 +65,27 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
             markdown: values.contentMd,
             savedAt: new Date().toISOString(),
             baseVersion: textVersion,
-        });
+        }, session);
         submitting.current = true;
         void onSubmit({ ...values, baseVersion: textVersion }).then((saved) => {
-            if (saved) clearDraft(userId, page.id);
-            else submitting.current = false;
+            if (saved) {
+                clearDraft(userId, page.id, session);
+                if (restored) clearDraft(userId, page.id, restored.session, restored.draft);
+            } else submitting.current = false;
         });
     };
 
-    const restore = () => {
-        if (!draft) return;
+    const restore = (draft: DraftCopy) => {
         setTitle(draft.draft.title);
         setContentMd(draft.draft.markdown);
         setTextVersion(draft.draft.baseVersion);
-        setDraft(null);
+        setRestored(draft);
+        setCopies([]);
     };
 
-    const discard = () => {
-        clearDraft(userId, page.id);
-        setDraft(null);
+    const discard = (copy: DraftCopy) => {
+        clearDraft(userId, page.id, copy.session, copy.draft);
+        setCopies((list) => list.filter((item) => item.session !== copy.session));
     };
 
     const textIsOld = textVersion !== page.version;
@@ -113,25 +120,30 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                     </Alert>
                 )}
 
-                {draft && (
-                    <Alert variant="light" color="brand" title="Знайдено незбережену чернетку">
+                {copies.map((draft) => (
+                    <Alert key={draft.session} variant="light" color="brand" title="Знайдено незбережену чернетку">
                         <Stack gap={8}>
+                            <span>{draft.draft.title} — {draft.draft.markdown.slice(0, 120)}</span>
                             <span>
                                 {draft.stale
                                     ? `Чернетку збережено ${formatDraftTime(draft.draft.savedAt)} на цьому пристрої, але її написано для версії ${draft.draft.baseVersion}, а сторінка вже має версію ${page.version}. Відновити її?`
                                     : `Чернетку збережено ${formatDraftTime(draft.draft.savedAt)} на цьому пристрої. Відновити її?`}
                             </span>
                             <Group gap={8}>
-                                <Button size="xs" onClick={restore}>
+                                <Button type="button" size="xs" onClick={() => restore(draft)}>
                                     Відновити
                                 </Button>
-                                <Button size="xs" variant="default" onClick={discard}>
+                                <Button type="button" size="xs" variant="default" onClick={() => discard(draft)}>
                                     Відхилити
                                 </Button>
                             </Group>
-                            <span>Зберегти сторінку можна після того, як ви відновите або відхилите чернетку.</span>
                         </Stack>
                     </Alert>
+                ))}
+                {pending && (
+                    <Button type="button" variant="subtle" onClick={() => setCopies([])}>
+                        {ui("Редагувати поточну версію, зберігши інші чернетки", "Edit the current version and keep other drafts")}
+                    </Button>
                 )}
 
                 {textIsOld && (
@@ -149,6 +161,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                 )}
 
                 <Textarea
+                    readOnly={busy || pending}
                     autosize
                     minRows={1}
                     maxRows={6}
@@ -168,10 +181,12 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                     data-autofocus
                 />
 
-                <Box className="page-body">
+                <Box className="page-body" inert={busy || pending}>
                     <RichEditor
                         ref={editorRef}
                         submittingRef={submitting}
+                        draftSession={session}
+                        locked={busy || pending}
                         markdown={contentMd}
                         editable
                         pageId={page.id}
@@ -188,6 +203,7 @@ export function PageEditForm({ page, mode, busy, onCancel, onSubmit }: PageEditF
                 </Box>
 
                 <TextInput
+                    readOnly={busy}
                     label={isProposal ? ui("Обґрунтування","Reason") : ui("Коментар до зміни","Change summary")}
                     placeholder={isProposal ? ui("Чому варто внести цю зміну","Why this change is needed") : ui("Що саме змінено","What changed")}
                     value={message}

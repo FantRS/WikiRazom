@@ -18,7 +18,7 @@
  *
  * Restore order and guarantees:
  *   1. Read and verify the whole archive: gzip, tar (checksums, no truncation, no duplicate names, no links or
- *      devices), manifest, database section, and every studio entry name. Nothing is written yet.
+ *      devices), manifest, database section, and every studio entry name. Only the temporary directory is written.
  *   2. Preflight both targets: PGlite directory or PostgreSQL emptiness; studio directory is a directory (or can be
  *      created inside a writable parent), is writable, and is empty or --force is given.
  *   3. Write the studio files to a staging directory next to the studio directory. A failure here leaves the
@@ -31,14 +31,17 @@
  * Studio snapshot: taken with SQLite's VACUUM INTO, so it is consistent even while the server is running.
  * PostgreSQL: pg_dump / pg_restore must be available (PATH or PG_BIN).
  */
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdtempSync, accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, copyFileSync, openAsBlob } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createReadStream, createWriteStream } from "node:fs";
-import { gunzipSync, createGzip } from "node:zlib";
-import { readTar, type TarEntry, tarHeader } from "./tar.js";
+import { createGzip } from "node:zlib";
+import { verifyStudioFile } from "./backup-studio.js";
+import { unpack, prefix, type StagedEntry } from "./backup-stream.js";
+import { type TarEntry, tarHeader } from "./tar.js";
 import { PID_FILE, isHolderAlive, readPidFile } from "../src/stop-channel.js";
 
 export type Target = { kind: "pglite"; dir: string } | { kind: "postgres"; url: string };
@@ -47,6 +50,7 @@ export type DbFormat = "pglite-tar.gz" | "pg-custom";
 export const ARCHIVE_FORMAT = "wikirazom-backup";
 export const ARCHIVE_VERSION = 2;
 const MANIFEST = "manifest.json";
+const MANIFEST_MAX_BYTES = 64 * 1024 ** 2;
 const PG_DUMP_MAGIC = "PGDMP";
 /** Studio files restored by name, directly inside the studio directory (attachments live under files/). */
 const STUDIO_FILES = ["studio.db", "webhooks.json", "settings.json"];
@@ -127,21 +131,33 @@ function damaged(detail: string): Error {
 type BackupPart = TarEntry | { name: string; path: string };
 
 // Потокова передача дампа і вкладень без одночасного утримання tar та gzip в оперативній пам’яті.
-async function* archiveParts(entries: BackupPart[]) {
+async function* archiveParts(entries: BackupPart[], manifest: object) {
+    const studioSha256: Record<string, string> = {};
     for (const entry of entries) {
         const size = "data" in entry ? entry.data.length : statSync(entry.path).size;
         yield tarHeader(entry.name, size);
-        if ("data" in entry) yield entry.data;
-        else {
+        const hash = entry.name.startsWith("studio/files/") ? createHash("sha256") : undefined;
+        if ("data" in entry) {
+            hash?.update(entry.data);
+            yield entry.data;
+        } else {
             let written = 0;
             for await (const chunk of createReadStream(entry.path)) {
                 written += chunk.length;
+                hash?.update(chunk);
                 yield chunk;
             }
             if (written !== size) throw new Error("Файл змінився під час копіювання: " + entry.name);
         }
+        if (hash) studioSha256[entry.name] = hash.digest("hex");
         if (size % 512) yield Buffer.alloc(512 - size % 512);
     }
+    // Маніфест пишемо останнім, щоб рахувати SHA-256 без повторного читання вкладень.
+    const data = Buffer.from(JSON.stringify({ ...manifest, studioSha256 }));
+    if (data.length > MANIFEST_MAX_BYTES) throw new Error("Завеликий manifest.json");
+    yield tarHeader(MANIFEST, data.length);
+    yield data;
+    if (data.length % 512) yield Buffer.alloc(512 - data.length % 512);
     yield Buffer.alloc(1024);
 }
 
@@ -181,9 +197,8 @@ export async function backup(opts: { target: Target; out: string; pgBin?: string
             database: { kind: opts.target.kind === "pglite" ? "pglite" : "postgres", format: dbFormat },
             studio: { included: studio.entries.length > 0, files: studio.files },
         };
-        entries.unshift({ name: MANIFEST, data: Buffer.from(JSON.stringify(manifest, null, 2), "utf8") });
 
-        await pipeline(archiveParts(entries), createGzip({ level: 6 }), createWriteStream(tmp, { flags: "wx" }));
+        await pipeline(archiveParts(entries, manifest), createGzip({ level: 6 }), createWriteStream(tmp, { flags: "wx" }));
         renameSync(tmp, out);
         return {
             path: out,
@@ -280,38 +295,38 @@ interface RestoreOpts {
 export async function restore(opts: RestoreOpts): Promise<RestoreResult> {
     const input = resolve(opts.in);
     if (!existsSync(input)) throw new Error(`Файл бекапу не знайдено: ${input}`);
-    const raw = readFileSync(input);
-    const isPgCustom = raw.subarray(0, 5).toString("latin1") === PG_DUMP_MAGIC;
-    if (isPgCustom) return restoreLegacyPostgres(opts, raw);
-    const isGzip = raw[0] === 0x1f && raw[1] === 0x8b;
-    if (!isGzip) throw new Error("Невідомий формат бекапу: очікується .tar.gz або pg_dump --format=custom (.dump).");
+    const head = prefix(input);
+    if (head.toString("latin1") === PG_DUMP_MAGIC) return restoreLegacyPostgres(opts, input);
+    if (head[0] !== 0x1f || head[1] !== 0x8b) throw new Error("Невідомий формат бекапу: очікується .tar.gz або pg_dump --format=custom (.dump).");
 
-    // The outer archive is verified completely before deciding between v2 and legacy, so a damaged v2 archive
-    // is reported as damaged and never mistaken for a legacy PGlite archive.
-    const entries = readArchiveEntries(gunzipOrDamaged(raw, "зовнішній gzip"));
-    if (entries.has(MANIFEST)) return restoreArchive(entries, opts);
-    return restoreLegacyPglite(opts, raw);
-}
-
-function gunzipOrDamaged(data: Buffer, what: string): Buffer {
+    const temp = mkdtempSync(join(tmpdir(), "wrz-restore-"));
     try {
-        return gunzipSync(data);
-    } catch (err) {
-        throw damaged(`${what}: не вдалося розпакувати gzip, ${errText(err)}`);
+        const entries = await checkedUnpack(input, temp);
+        if (entries.has(MANIFEST)) return await restoreArchive(entries, opts);
+        if (entries.has("db/wikirazom.dump") || entries.has("db/pglite.tar.gz")) throw damaged("відсутній manifest.json");
+        return await restoreLegacyPglite(opts, input);
+    } finally {
+        try {
+            rmSync(temp, { recursive: true, force: true, maxRetries: 4 });
+        } catch {
+            console.warn(`Не вдалося прибрати тимчасові файли відновлення ${temp}.`);
+        }
     }
 }
 
-function readArchiveEntries(inner: Buffer): Map<string, Buffer> {
+async function checkedUnpack(input: string, dir?: string) {
     try {
-        return readTar(inner);
+        return await unpack(input, dir);
     } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOSPC") throw new Error("Недостатньо місця для розпакування архіву");
         throw damaged(errText(err));
     }
 }
 
-/** Archive v2: database and studio, checked as a whole before anything is written. */
-async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): Promise<RestoreResult> {
-    const manifest = parseManifest(entries.get(MANIFEST)!);
+async function restoreArchive(entries: Map<string, StagedEntry>, opts: RestoreOpts): Promise<RestoreResult> {
+    const meta = entries.get(MANIFEST)!;
+    if (meta.size > MANIFEST_MAX_BYTES) throw damaged("Завеликий manifest.json");
+    const manifest = parseManifest(readFileSync(meta.path));
     const kind = manifest.database.kind;
     if (kind !== opts.target.kind) {
         throw new Error(
@@ -323,8 +338,8 @@ async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): 
     const dbData = entries.get(dbEntry);
     if (!dbData) throw damaged(`у бекапі немає ${dbEntry}`);
     if (kind === "pglite") {
-        readArchiveEntries(gunzipOrDamaged(dbData, dbEntry));
-    } else if (dbData.subarray(0, 5).toString("latin1") !== PG_DUMP_MAGIC) {
+        await checkedUnpack(dbData.path);
+    } else if (prefix(dbData.path).toString("latin1") !== PG_DUMP_MAGIC) {
         throw damaged(`${dbEntry} не є дампом pg_dump`);
     }
 
@@ -343,12 +358,20 @@ async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): 
 
     // The studio is prepared first: if that fails, the database has not been touched.
     const staging = studio && studioDir ? await stageStudio(studioDir, studio.files) : null;
+    if (staging && kind === "pglite" && existsSync(join(staging, "studio.db"))) {
+        try {
+            await verifySqliteFiles(staging);
+        } catch (err) {
+            cleanupStudio(staging);
+            throw err;
+        }
+    }
     const rollback = staging && studioDir ? installStudio(studioDir, staging) : undefined;
     try {
         if (opts.target.kind === "pglite") {
-            await restorePgliteData(resolve(opts.target.dir), dbData);
+            await restorePgliteData(resolve(opts.target.dir), dbData.path);
         } else {
-            await restorePostgresDump(opts.target.url, dbData, opts.pgBin);
+            await restorePostgresDump(opts.target.url, dbData.path, opts.pgBin);
         }
     } catch (err) {
         rollback?.();
@@ -364,7 +387,22 @@ async function restoreArchive(entries: Map<string, Buffer>, opts: RestoreOpts): 
     };
 }
 
+async function verifySqliteFiles(dir: string) {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(dir, "studio.db"), { readOnly: true });
+    try {
+        // Попередні схеми без колонки col не містять колекцій вкладень.
+        if (!db.prepare("PRAGMA table_info(docs)").all().some((r) => r.name === "col")) return;
+        for (const row of db.prepare("SELECT col,id,data FROM docs WHERE col LIKE 'projects/%/files'").iterate()) {
+            verifyStudioFile(dir, String(row.col), String(row.id), JSON.parse(String(row.data)).size);
+        }
+    } finally {
+        db.close();
+    }
+}
+
 function parseManifest(data: Buffer): {
+    studioSha256?: Record<string, string>;
     database: { kind: "pglite" | "postgres"; format: DbFormat };
     studio: { included: boolean; files: number };
 } {
@@ -390,9 +428,9 @@ function parseManifest(data: Buffer): {
  * (restoring only the database would be a silent partial restore).
  */
 function studioPlan(
-    entries: Map<string, Buffer>,
-    manifest: { studio: { included: boolean; files: number } },
-): { files: { rel: string; data: Buffer }[]; attachments: number } | null {
+    entries: Map<string, StagedEntry>,
+    manifest: ReturnType<typeof parseManifest>,
+): { files: { rel: string; path: string }[]; attachments: number } | null {
     const studioEntries = [...entries].filter(([name]) => name.startsWith("studio/"));
     if (manifest.studio.included && studioEntries.length === 0) {
         throw new Error("Архів несумісний: маніфест каже, що дані студії схем включено, але записів studio/ в архіві немає. Нічого не відновлено.");
@@ -405,7 +443,10 @@ function studioPlan(
         const rel = studioRelPath(name);
         const known = STUDIO_FILES.includes(rel) || (rel.startsWith("files/") && rel.length > "files/".length);
         if (!known) throw new Error(`Невідомий запис студії у бекапі: ${name}. Нічого не відновлено.`);
-        return { rel, data };
+        if (rel.startsWith("files/") && manifest.studioSha256 !== undefined && manifest.studioSha256?.[name] !== data.sha256) {
+            throw damaged(`контрольна сума вкладення Studio не збігається: ${rel}`);
+        }
+        return { rel, path: data.path };
     });
     const attachments = files.filter((f) => f.rel.startsWith("files/")).length;
     if (attachments !== manifest.studio.files) {
@@ -499,14 +540,14 @@ function assertStudioFree(dir: string, force?: boolean): void {
  * into place, and only after that is the parked copy removed. If the move into place fails, the parked copy is moved back
  * and the staged copy is kept, because the error names it.
  */
-async function restorePgliteData(dir: string, data: Buffer): Promise<void> {
+async function restorePgliteData(dir: string, path: string): Promise<void> {
     const staging = `${dir}.restoring-${process.pid}`;
     const previous = pglitePreviousDir(dir);
     rmSync(staging, { recursive: true, force: true });
     mkdirSync(dirname(dir), { recursive: true }); // before the load: PGlite creates its staging directory only inside an existing parent
     let parked = false;
     try {
-        await loadPglite(staging, new Blob([Uint8Array.from(data)]));
+        await loadPglite(staging, await openAsBlob(path));
         // Checked again right before the swap: a server may have started since the preflight.
         assertNoRunningServer(dir);
         if (existsSync(dir)) { // an empty directory, or --force was given
@@ -554,15 +595,9 @@ async function restorePgliteData(dir: string, data: Buffer): Promise<void> {
     }
 }
 
-async function restorePostgresDump(url: string, dump: Buffer, pgBin?: string): Promise<void> {
+async function restorePostgresDump(url: string, file: string, pgBin?: string): Promise<void> {
     const bin = findPgBin("pg_restore", pgBin);
-    const file = join(tmpdir(), `wrz-restore-${process.pid}-${Date.now()}.dump`);
-    writeFileSync(file, dump);
-    try {
-        await run(bin, ["--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--dbname", url, file]);
-    } finally {
-        rmSync(file, { force: true });
-    }
+    await run(bin, ["--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--dbname", url, file]);
 }
 
 /** Relative path inside the studio directory for an archive entry; rejects anything that could leave it. */
@@ -576,14 +611,14 @@ function studioRelPath(name: string): string {
 }
 
 /** Writes the studio files into a staging directory next to the studio directory. Nothing in the studio dir changes. */
-async function stageStudio(dir: string, files: { rel: string; data: Buffer }[]): Promise<string> {
+async function stageStudio(dir: string, files: { rel: string; path: string }[]): Promise<string> {
     mkdirSync(dirname(dir), { recursive: true });
     const staging = mkdtempSync(`${dir}.restoring-`);
     try {
-        for (const { rel, data } of files) {
+        for (const { rel, path } of files) {
             const dest = join(staging, ...rel.split("/"));
             mkdirSync(dirname(dest), { recursive: true });
-            writeFileSync(dest, data);
+            copyFileSync(path, dest, constants.COPYFILE_EXCL);
         }
         return staging;
     } catch (err) {
@@ -632,24 +667,24 @@ function installStudio(dir: string, staging: string): () => void {
 
 /* ---------- legacy archives (before format v2) ---------- */
 
-async function restoreLegacyPglite(opts: { target: Target; force?: boolean }, raw: Buffer): Promise<RestoreResult> {
+async function restoreLegacyPglite(opts: { target: Target; force?: boolean }, input: string): Promise<RestoreResult> {
     if (opts.target.kind !== "pglite") {
         throw new Error("Це бекап PGlite (старий формат), а налаштовано PostgreSQL: відновлення між різними базами не підтримується.");
     }
     const dir = resolve(opts.target.dir);
     assertPgliteFree(dir, opts.force);
-    await restorePgliteData(dir, raw);
+    await restorePgliteData(dir, input);
     return { target: dir, format: "pglite-tar.gz", archive: "legacy", studio: { restored: false, files: 0 } };
 }
 
-async function restoreLegacyPostgres(opts: { target: Target; force?: boolean; pgBin?: string }, raw: Buffer): Promise<RestoreResult> {
+async function restoreLegacyPostgres(opts: { target: Target; force?: boolean; pgBin?: string }, input: string): Promise<RestoreResult> {
     if (opts.target.kind !== "postgres") {
         throw new Error("Це бекап PostgreSQL (старий формат), а налаштовано PGlite: відновлення між різними базами не підтримується.");
     }
     if (!(await pgIsEmpty(opts.target.url)) && !opts.force) {
         throw new Error("База PostgreSQL не порожня. Щоб перезаписати її, додайте --force (pg_restore --clean --if-exists; об'єкти, яких немає в бекапі, лишаються).");
     }
-    await restorePostgresDump(opts.target.url, raw, opts.pgBin);
+    await restorePostgresDump(opts.target.url, input, opts.pgBin);
     return { target: "PostgreSQL (DATABASE_URL)", format: "pg-custom", archive: "legacy", studio: { restored: false, files: 0 } };
 }
 

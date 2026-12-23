@@ -4,6 +4,8 @@
  * absolute time (not calendar days), checked around a DST change.
  */
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,9 +98,19 @@ describe("ISO week keys", () => {
 describe("digest scheduler across the year boundary", () => {
     it("sends once per ISO week on the configured day, including the first Monday of 2027", async () => {
         const db = await openDb({ pgliteDir: "memory" });
+        let deliveries = 0;
+        const hook = createServer((req, res) => {
+            req.resume();
+            deliveries++;
+            res.writeHead(204).end();
+        });
         try {
-            // A channel that fails fast: the scheduler still records the week before it sends.
-            const digest = new Digest(db, { webhookUrl: "http://127.0.0.1:9/hook", allowPrivateWebhook: true, timeoutMs: 2_000 });
+            // Невдалі канали мають окремий розклад повторів. Тут перевіряємо успішну доставку.
+            hook.listen(0, "127.0.0.1");
+            await once(hook, "listening");
+            const address = hook.address();
+            if (!address || typeof address === "string") throw new Error("Немає порту тестового webhook");
+            const digest = new Digest(db, { webhookUrl: `http://127.0.0.1:${address.port}/hook`, allowPrivateWebhook: true });
             const scheduler = new DigestScheduler(db, digest, { day: 1, hour: 9 }, () => undefined);
             const sent = [
                 await scheduler.tick(new Date(2026, 11, 28, 9, 0)), // Monday, W53
@@ -109,7 +121,9 @@ describe("digest scheduler across the year boundary", () => {
                 await scheduler.tick(new Date(2027, 0, 4, 12, 0)), // same week again
             ];
             expect(sent).toEqual([true, false, false, false, true, false]);
+            expect(deliveries).toBe(2);
         } finally {
+            if (hook.listening) await new Promise<void>(resolve => hook.close(() => resolve()));
             await db.close();
         }
     }, 60_000);

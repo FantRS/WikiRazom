@@ -11,6 +11,7 @@
  *  - a project in an archived space grants nothing to anyone, workspace admins included (permissions.ts rule 0);
  *  - studio logins, setup, SSO, users and tokens are disabled: they are managed in the wiki.
  */
+import { createStudioThread } from "./studio-thread.js";
 import { scanFile } from "./scanner.js";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -78,13 +79,16 @@ const COMMENT_TOOLS = ["add_comment", "resolve_comment"];
 const toolsAllowWrite = (p: StudioPrincipal, comments: boolean): boolean =>
     p.kind !== "token" || !Array.isArray(p.tools) || p.tools.some((t) => (comments ? COMMENT_TOOLS : EDIT_TOOLS).includes(t));
 
+type ProjectInfo = { name: string; desc: string; nodeCount: number; updatedAt: number | null; deleted: boolean } | null;
+
 export interface StudioBridge {
     /** Handles a raw request whose URL starts with /studio. */
     handle(req: IncomingMessage, res: ServerResponse): void;
     /** Creates a studio project linked to a space (caller has already checked "edit" on the space). */
     createProject(spaceId: string, input: { name: string; desc?: string; text?: string }, createdBy: string | null): Promise<{ id: string }>;
     /** Basic info about projects (name, node count, update time) straight from the studio store. */
-    projectInfo(projectId: string): { name: string; desc: string; nodeCount: number; updatedAt: number | null; deleted: boolean } | null;
+    projectInfo(projectId: string): Promise<ProjectInfo>;
+    ready(): Promise<boolean>;
     /**
      * Ends the open change streams and the long polls now, without closing the studio. The wiki calls it before its http
      * server drains: a long poll can run for 25 s, and the drain waits for every open request.
@@ -178,19 +182,9 @@ export function projectLinkReader(db: Pick<Db, "query">) {
     };
 }
 
-export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir: string; publicUrl?: string; log?: Pick<Console, "log" | "error"> }): Promise<StudioBridge> {
-    const { db } = opts;
+// Тільки API має доступ до БД вікі. Перевірка сесій та прав використовує той самий кеш у всіх режимах.
+function wikiHost(db: Db) {
     const readLinks = projectLinkReader(db);
-    mkdirSync(opts.dataDir, { recursive: true });
-    const { createApp } = require(STUDIO_ROOT + "app.js");
-    const { projectOf, SEG } = require(STUDIO_ROOT + "lib/util.js");
-    const env = { ...process.env, PUBLIC_URL: trimTrailingSlashes(opts.publicUrl ?? "") + STUDIO_PREFIX, STUDIO_PASSWORD: "", API_TOKENS: "", OIDC_CLIENT_ID: "" };
-    const needsImport = opts.postgresUrl && !(await db.one("SELECT to_regclass('public.studio_state') AS existing"))?.existing;
-    const store = opts.postgresUrl ? new (require(STUDIO_ROOT + "lib/pg-store.js").PgStore)(opts.dataDir, opts.postgresUrl, needsImport) : undefined;
-    const studio = createApp({ scanFile, store, wikiManaged: true, dataDir: opts.dataDir, env, log: opts.log ?? console });
-    const auth = studio.auth;
-    const handler = studio.server.listeners("request")[0] as (req: IncomingMessage, res: ServerResponse) => void;
-
     /**
      * The actor's level on every linked project, and which of them sit in an archived space. One studio_projects read and
      * one batched space check: the cost is the same whatever the number of linked spaces (see spaceLevels).
@@ -207,6 +201,47 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
         }
         return { levels, archived };
     }
+
+    return {
+        accessFor,
+        agent: (raw: string) => agentFromToken(db, raw),
+        user: (cookie?: string) => userFromSession(db, cookie),
+        logout: (cookie: string) => destroySession(db, cookie),
+        revalidate: async (ref: WikiRef, id: string) => {
+            if (ref.tokenId) return agentFromTokenId(db, ref.tokenId, ref.agentId);
+            return ref.session ? userFromSessionHash(db, ref.session, id) : null;
+        },
+        needsImport: async () => !(await db.one("SELECT to_regclass('public.studio_state') AS existing"))?.existing,
+        link: (id: string, spaceId: string, creator: string | null) =>
+            db.query("INSERT INTO studio_projects (project_id, space_id, created_by) VALUES ($1, $2, $3)", [id, spaceId, creator]),
+    };
+}
+
+export type StudioHost = ReturnType<typeof wikiHost>;
+export interface StudioOptions {
+    postgresUrl?: string;
+    dataDir: string;
+    publicUrl?: string;
+    log?: Pick<Console, "log" | "error">;
+}
+
+export async function createStudio(opts: StudioOptions & { db: Db; isolated?: boolean }): Promise<StudioBridge> {
+    const { db, isolated, ...options } = opts;
+    const host = wikiHost(db);
+    if (options.postgresUrl || isolated) return createStudioThread(options, host);
+    return createStudioRuntime(options, host);
+}
+
+export async function createStudioRuntime(opts: StudioOptions, host: StudioHost, onDisconnect?: () => void): Promise<StudioBridge> {
+    mkdirSync(opts.dataDir, { recursive: true });
+    const { createApp } = require(STUDIO_ROOT + "app.js");
+    const { projectOf, SEG } = require(STUDIO_ROOT + "lib/util.js");
+    const env = { ...process.env, PUBLIC_URL: trimTrailingSlashes(opts.publicUrl ?? "") + STUDIO_PREFIX, STUDIO_PASSWORD: "", API_TOKENS: "", OIDC_CLIENT_ID: "" };
+    const needsImport = opts.postgresUrl && await host.needsImport();
+    const store = opts.postgresUrl ? new (require(STUDIO_ROOT + "lib/pg-store.js").PgStore)(opts.dataDir, opts.postgresUrl, needsImport, onDisconnect) : undefined;
+    const studio = createApp({ scanFile, store, wikiManaged: true, dataDir: opts.dataDir, env, log: opts.log ?? console });
+    const auth = studio.auth;
+    const handler = studio.server.listeners("request")[0] as (req: IncomingMessage, res: ServerResponse) => void;
 
     /** Names in the studio (comments, presence, history) come from its user/token directory; mirror wiki identities there. */
     function mirror(p: StudioPrincipal): void {
@@ -238,9 +273,9 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
     async function principalFor(req: IncomingMessage): Promise<StudioPrincipal | null> {
         const raw = bearer(req);
         const cookie = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-        const actor = raw ? await agentFromToken(db, raw) : await userFromSession(db, cookie);
+        const actor = raw ? await host.agent(raw) : await host.user(cookie);
         if (!actor) return null;
-        const access = await accessFor(actor);
+        const access = await host.accessFor(actor);
         const ref: WikiRef = actor.type === "user" ? { session: sha256(cookie ?? "") } : { agentId: actor.id, tokenId: actor.token?.id };
         const p = principalOf(actor, access, ref);
         mirror(p);
@@ -288,11 +323,9 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
         if (!p) return null;
         const ref: WikiRef | undefined = p.wikiRef ?? (p.kind === "token" && p.tokenId ? { tokenId: p.tokenId } : undefined);
         if (!ref) return null;
-        let actor: Actor | null = null;
-        if (ref.tokenId) actor = await agentFromTokenId(db, ref.tokenId, ref.agentId);
-        else if (ref.session) actor = await userFromSessionHash(db, ref.session, p.id);
+        const actor = await host.revalidate(ref, p.id);
         if (!actor) return null;
-        return principalOf(actor, await accessFor(actor), ref);
+        return principalOf(actor, await host.accessFor(actor), ref);
     };
     // Wiki grants can change without a studio event: re-check every open stream every few seconds.
     const sweeper = setInterval(() => studio.hub?.recheck?.(), 5000);
@@ -335,7 +368,7 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
                 return;
             }
             if (path === "/api/auth/logout" && req.method === "POST") {
-                if (cookies[SESSION_COOKIE]) await destroySession(db, cookies[SESSION_COOKIE]);
+                if (cookies[SESSION_COOKIE]) await host.logout(cookies[SESSION_COOKIE]);
                 studio.hub?.recheck?.(); // streams opened with this session close now, not at the next sweep
                 res.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` });
                 res.end(JSON.stringify({ ok: true }));
@@ -343,7 +376,7 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
             }
             // The editor page itself: without a wiki session go to the wiki login and come back.
             if (req.method === "GET" && (path === "/" || path === "/index.html") && !bearer(req)) {
-                const who = await userFromSession(db, cookies[SESSION_COOKIE]);
+                const who = await host.user(cookies[SESSION_COOKIE]);
                 if (!who) {
                     res.writeHead(302, { Location: "/login?next=" + encodeURIComponent(STUDIO_PREFIX + "/"), "Cache-Control": "no-store" });
                     res.end();
@@ -391,11 +424,11 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
         const text: string = result?.content?.[0]?.text ?? "";
         if (status !== 200 || result?.isError) throw new Error("Студія не створила схему: " + text);
         const id = JSON.parse(text).id as string;
-        if (!store) await db.query("INSERT INTO studio_projects (project_id, space_id, created_by) VALUES ($1, $2, $3)", [id, spaceId, createdBy]);
+        if (!store) await host.link(id, spaceId, createdBy);
         return { id };
     }
 
-    function projectInfo(projectId: string) {
+    async function projectInfo(projectId: string) {
         const p = studio.store.get("projects", projectId);
         if (!p) return null;
         return { name: String(p.name ?? ""), desc: String(p.desc ?? ""), nodeCount: studio.store.count(`projects/${projectId}/nodes`), updatedAt: p.updatedAt ?? null, deleted: !!p.deletedAt };
@@ -405,6 +438,7 @@ export async function createStudio(opts: { postgresUrl?: string; db: Db; dataDir
         handle,
         createProject,
         projectInfo,
+        ready: async () => !store || store.call("probe") === true,
         endStreams: () => studio.endStreams(),
         close: async () => {
             clearInterval(sweeper);

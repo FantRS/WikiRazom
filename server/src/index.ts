@@ -120,8 +120,11 @@ async function main(): Promise<void> {
             // below does not sit out its full budget waiting for them.
             studio?.endStreams();
             // app.close() stops accepting connections and waits for in-flight requests; the drain is capped below.
-            const drained = await Promise.race([app.close().then(() => true), sleep(SHUTDOWN_DRAIN_MS).then(() => false)]);
-            if (!drained) app.log.warn("не всі запити завершились за 10 с, перериваю їх");
+            const drained = await Promise.race([
+                Promise.all([app.close(), dispatcher.idle()]).then(() => true),
+                sleep(SHUTDOWN_DRAIN_MS).then(() => false),
+            ]);
+            if (!drained) app.log.warn("не всі запити та доставки webhook завершились за 10 с");
             await markdownPool?.close();
             await textPool?.close();
             // A purge pass stops after its current batch, so the database closes with no write left running.

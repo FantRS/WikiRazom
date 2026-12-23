@@ -67,6 +67,8 @@ export interface BlockEditorProps {
     /** Version the local draft is stored against. Undefined: no draft is saved. */
     baseVersion?: number;
     submittingRef?: RefObject<boolean>;
+    draftSession?: string;
+    locked?: boolean;
     /**
      * The page title. A leading level-1 heading with this text is not shown, because the page header (reading) or the
      * title field (editing) already shows it. It is put back in front of the Markdown on save, so the stored content
@@ -94,6 +96,8 @@ export function BlockEditor({
     spaceId,
     baseVersion,
     submittingRef,
+    draftSession,
+    locked = false,
     omitLeadingTitle,
     diagrams,
     pageTitle,
@@ -206,7 +210,7 @@ export function BlockEditor({
         if (!editable || !pageId || !userId || baseVersion === undefined) return;
         const saveDraft = () => {
             // Nothing changed since the last check: the page is not serialised at all.
-            if (!dirtyRef.current) return;
+            if (!dirtyRef.current || submittingRef?.current) return;
             const markdownNow = serialize();
             const key = snapshotKey(titleRef.current, markdownNow);
             if (key === savedSnapshotRef.current) {
@@ -219,7 +223,7 @@ export function BlockEditor({
                 markdown: markdownNow,
                 savedAt: now.toISOString(),
                 baseVersion,
-            });
+            }, draftSession);
             if (saved) {
                 dirtyRef.current = false;
                 savedSnapshotRef.current = key;
@@ -240,7 +244,7 @@ export function BlockEditor({
             window.removeEventListener("pagehide", saveDraft);
             document.removeEventListener("visibilitychange", onHidden);
         };
-    }, [editable, pageId, userId, baseVersion, editor, serialize, onDraftStatus]);
+    }, [editable, pageId, userId, baseVersion, editor, serialize, onDraftStatus, draftSession, submittingRef]);
 
     // Focus mode hides the sidebar and the rail through a class on <body>; it is removed when the editor goes away.
     useEffect(() => {
@@ -337,7 +341,7 @@ export function BlockEditor({
                     />
                 </div>
             )}
-            <BlockNoteView editor={editor} editable={editable} theme={scheme === "dark" ? "dark" : "light"} className="page-bn" slashMenu={false} sideMenu={false}>
+            <BlockNoteView editor={editor} editable={editable && !locked} theme={scheme === "dark" ? "dark" : "light"} className="page-bn" slashMenu={false} sideMenu={false}>
                 {editable && <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />}
                 {editable && <SideMenuController floatingUIOptions={SIDE_MENU_OPTIONS} />}
             </BlockNoteView>

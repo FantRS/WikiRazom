@@ -58,6 +58,8 @@ const WEEK_MS = 7 * DAY_MS;
 const LIST_LIMIT = 20;
 const TELEGRAM_PART = 4000;
 const STATE_KEY = "digest.state";
+const RETRIES_MS = [5 * 60_000, 30 * 60_000];
+type DigestState = Partial<DigestSendResult> & { retries?: number };
 
 const assertAdmin = (a: Actor): void => {
     if (a.type !== "user" || !a.isAdmin) throw forbidden();
@@ -441,11 +443,19 @@ export class Digest {
      * Builds the digest and sends it to each channel. The week is written to settings before the first send,
      * so a crash in the middle never leads to a repeat for the same week.
      */
-    async dispatch(now: Date, trigger: "manual" | "schedule"): Promise<DigestSendResult> {
+    async dispatch(now: Date, trigger: "manual" | "schedule", previous?: DigestState): Promise<DigestSendResult> {
         const content = await buildDigest(this.db, now);
         await setSetting(this.db, STATE_KEY, { week: content.week, startedAt: now.toISOString(), trigger, results: null });
         const results: ChannelResult[] = [];
         for (const channel of this.channels()) {
+            if (previous) {
+                const result = previous.results?.find(item => item.channel === channel);
+                if (!result) continue;
+                if (result.ok) {
+                    results.push(result);
+                    continue;
+                }
+            }
             try {
                 await this.sendTo(channel, content);
                 results.push({ channel, ok: true, error: null });
@@ -454,7 +464,7 @@ export class Digest {
             }
         }
         const out: DigestSendResult = { week: content.week, sentAt: now.toISOString(), trigger, results };
-        await setSetting(this.db, STATE_KEY, out);
+        await setSetting(this.db, STATE_KEY, previous ? { ...out, retries: (previous.retries ?? 0) + 1 } : out);
         return out;
     }
 
@@ -512,11 +522,20 @@ export class DigestScheduler {
         if (this.busy || this.digest.channels().length === 0) return false;
         if (isoDay(now) !== this.schedule.day || now.getHours() < this.schedule.hour) return false;
         const week = isoWeekKey(now);
-        const state = await getSetting<{ week?: string }>(this.db, STATE_KEY);
-        if (state?.week === week) return false;
         this.busy = true;
         try {
-            await this.digest.dispatch(now, "schedule");
+            const state = await getSetting<DigestState>(this.db, STATE_KEY);
+            if (state?.week === week) {
+                // Невідомий результат після збою залишаємо для ручної перевірки.
+                if (state.trigger !== "schedule" || !state.sentAt || !Array.isArray(state.results)) return false;
+                const delay = RETRIES_MS[state.retries ?? 0];
+                if (delay === undefined || !(now.getTime() - Date.parse(state.sentAt) >= delay)) return false;
+                const configured = this.digest.channels();
+                if (!state.results.some(result => result.ok === false && configured.includes(result.channel))) return false;
+                await this.digest.dispatch(now, "schedule", state);
+            } else {
+                await this.digest.dispatch(now, "schedule");
+            }
             return true;
         } finally {
             this.busy = false;

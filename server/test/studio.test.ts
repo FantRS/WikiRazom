@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "../src/auth.js";
 import type { Services } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
@@ -85,7 +85,7 @@ beforeAll(async () => {
     svc = createServices(db);
     await allowDirectAgentWrites(db);
     dir = mkdtempSync(join(tmpdir(), "wrz-studio-"));
-    studio = await createStudio({ db, postgresUrl, dataDir: dir, log: { log: () => undefined, error: console.error } });
+    studio = await createStudio({ db, postgresUrl, isolated: true, dataDir: dir, log: { log: () => undefined, error: console.error } });
     app = await buildApp({ db, services: svc, studio });
     await app.listen({ port: 0, host: "127.0.0.1" });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -322,7 +322,7 @@ describe("every studio project is linked to a space: a studio write cannot creat
         const data = { name: "Схема Q3", nodeCount: 0, createdAt: Date.now(), updatedAt: Date.now(), thumb: [], rolesM: {} };
         const batch = await call("/studio/api/batch", { method: "POST", headers: { cookie }, body: { ops: [{ op: "set", path: `projects/${pid}`, data }] } });
         expect(batch.status).toBe(403);
-        expect(studio.projectInfo(pid)).toBeNull();
+        expect(await studio.projectInfo(pid)).toBeNull();
         const rest = await call("/studio/api/projects", { method: "POST", headers: { cookie }, body: { name: "Схема Q3" } });
         expect(rest.status).toBe(403);
     });
@@ -339,5 +339,27 @@ describe("every studio project is linked to a space: a studio write cannot creat
         expect(created.status).toBe(201);
         const listed = await call(`/api/spaces/${spaceA}/diagrams`, { headers: asUser("reader") });
         expect(listed.json.map((d: any) => d.id)).toContain(created.json.id);
+    });
+});
+
+
+describe("готовність WikiRazom зі Studio", () => {
+    it("лишає процес доступним і повертає 503, доки БД або Studio недоступні", async () => {
+        const ready = () => app.inject({ method: "GET", url: "/api/health/ready" });
+        expect((await ready()).statusCode).toBe(200);
+        const probe = vi.spyOn(studio, "ready").mockResolvedValueOnce(false);
+        try {
+            expect((await ready()).statusCode).toBe(503);
+            expect((await app.inject({ method: "GET", url: "/api/health" })).statusCode).toBe(200);
+        } finally { probe.mockRestore(); }
+        const original = db.one.bind(db);
+        const query = vi.spyOn(db, "one").mockImplementation((sql, params) =>
+            sql === "SELECT 1 AS alive" ? Promise.reject(Error("offline")) : original(sql, params));
+        try {
+            const result = await ready();
+            expect(result.statusCode).toBe(503);
+            expect(result.json()).toEqual({ ok: false });
+        } finally { query.mockRestore(); }
+        expect((await ready()).statusCode).toBe(200);
     });
 });

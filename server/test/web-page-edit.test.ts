@@ -108,9 +108,7 @@ describe("PageEditForm wiring", () => {
     });
 
     it("clears the local draft only after the server confirms the save", () => {
-        // Two places remove a draft: the explicit discard, and the save's result once the server has answered with success.
-        const clears = formSource.match(/clearDraft\(userId, page\.id\)/g) ?? [];
-        expect(clears.length).toBe(2);
-        expect(formSource).toMatch(/\.then\(\(saved\) => \{\s*if \(saved\) clearDraft\(userId, page\.id\);/);
+        expect(formSource).toMatch(/\.then\(\(saved\) => \{\s*if \(saved\) \{\s*clearDraft\(userId, page\.id, session\);/);
+        expect(formSource).not.toContain("clearDraft(userId, page.id)");
     });
 });
