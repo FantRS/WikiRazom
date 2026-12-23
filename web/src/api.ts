@@ -135,6 +135,8 @@ export interface AudienceRefDto {
 export interface AcknowledgementPersonDto {
     userId: string;
     name: string;
+    /** In the audience; false for someone who acknowledged without being asked. */
+    asked: boolean;
     marks: AcknowledgementMarkDto[];
 }
 
@@ -386,7 +388,7 @@ export const api = {
     setAcknowledgement: (pageId: string, input: { statement?: string; audience: AudienceRefDto[] }) =>
         put<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement`, input),
     removeAcknowledgement: (pageId: string) => del(`/pages/${encodeURIComponent(pageId)}/acknowledgement`),
-    acknowledge: (pageId: string) => post<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement/confirm`),
+    acknowledge: (pageId: string, version: number) => post<AcknowledgementDto>(`/pages/${encodeURIComponent(pageId)}/acknowledgement/confirm`, { version }),
     relatedPages: (pageId: string, limit = 5) => get<RelatedPageDto[]>(`/pages/${encodeURIComponent(pageId)}/related${query({ limit })}`),
 
     // ---- comments

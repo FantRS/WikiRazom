@@ -3,7 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 docker compose config --quiet
 docker compose build server web
-docker compose up -d --wait postgres
+# Containers of services the compose file no longer has go first, the single app of older versions among them: it holds
+# the site's port and would keep writing to the database the setup is about to update. The volumes stay.
+docker compose up -d --wait --remove-orphans postgres
 # The first deploy creates the administrator; later ones only update, so they ask for nothing.
 status=0
 docker compose run --rm --no-deps -T server node --import tsx server/src/setup.ts --needed || status=$?

@@ -326,8 +326,8 @@ each imported page's blocks become its acknowledgement (docs/API.md, "Acknowledg
 - each signature is a mark carried over (`imported`) with its time and the text of its block, so a person who signed
   several revisions has several marks; a repeat run adds only new ones;
 - the request reads like the latest signed block;
-- only the first import turns acknowledgement on and asks people: a page turned off or asked differently in WikiRazom
-  stays so, and later imports add only new signatures.
+- the import turns acknowledgement on and asks people only on a page nobody has set it up for or turned it off in
+  WikiRazom (the audit log tells): such a page stays as it is, and later imports add only new signatures.
 
 The app writes times with the short zone name of the Confluence server ("EEST"); `--time-zone` gives that zone (IANA,
 e.g. `Europe/Kyiv`, UTC by default), so they are read right across daylight saving. A record the import cannot read is
@@ -378,8 +378,11 @@ CREATE INDEX IF NOT EXISTS import_sources_target_idx ON import_sources(target_id
 | Moved in Confluence | Edited in WikiRazom since the import | Left where it is: the people who edit it decide where it lives |
 | Deleted in Confluence (whole-space import only) | — | Left as is; reported as `removed-at-source` |
 
+After a proposal no revision of the page is the import's any more: none takes the author and date of a later Confluence
+version, and every later Confluence change is a proposal too.
+
 Deleted WikiRazom pages that are in the table are not re-created unless `--recreate-deleted` is given; they are reported as
-`deleted-here`. A page moved in WikiRazom without an edit is moved back on the next run that finds it under another parent
+`deleted-here`. A re-created page gets its Confluence comments again: those imported before stay on the deleted page. A page moved in WikiRazom without an edit is moved back on the next run that finds it under another parent
 than the import put it: the table keeps no Confluence parent to tell a local move from a Confluence one.
 
 Attachments are recorded with their Confluence version. A new file version does not change the page version in Confluence,
@@ -392,7 +395,9 @@ The record key is the Confluence address given with `--url`. A space that alread
 address is refused, so the same Confluence reached as `http://` and `https://`, or under a new domain, is never copied twice.
 
 A failure stays local: an unreadable page or ancestor, a space key taken by an archived space, or a page that cannot be
-written is reported as `failed` and the rest of the import goes on.
+written is reported as `failed` and the rest of the import goes on. A page that fails after its files and before its text
+loses the files the run uploaded for it, and the next run writes it again even when Confluence kept its version, so its
+text never stays on old files.
 
 ## Writes
 

@@ -24,4 +24,3 @@ export function directoryExport(
         .map((line) => JSON.stringify(line))
         .join("\n");
 }
-

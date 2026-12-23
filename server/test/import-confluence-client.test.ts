@@ -142,4 +142,3 @@ describe("ConfluenceClient", () => {
         expect(fake.requests).toHaveLength(0);
     });
 });
-

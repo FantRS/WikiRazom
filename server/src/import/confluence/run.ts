@@ -7,7 +7,7 @@ import { maxUploadBytes } from "../../attachments.js";
 import type { CommentAnchor, Services, SpaceDto } from "../../contract.js";
 import type { Db } from "../../db.js";
 import { addFavorite } from "../../discovery.js";
-import { importAcknowledgements, type ImportedMark } from "../../page-acknowledgements.js";
+import { type ImportedAcknowledgement, importAcknowledgements, type ImportedMark } from "../../page-acknowledgements.js";
 import { ANCHOR_QUOTE_MAX, cleanAnchorQuote, MAX_PINNED, MAX_TAG_CHARS } from "../../services.js";
 import { settingsFor } from "../../settings/store.js";
 import { type Actor, AppError, COMMENT_MAX_CHARS, codePointLength, type Level, maxLevel, SPACE_DESCRIPTION_MAX_CHARS, SPACE_NAME_MAX_CHARS } from "../../types.js";
@@ -157,6 +157,8 @@ interface Item {
     reconverted?: boolean;
     /** Wiki files replaced by a new version, removed once the page text no longer points at them. */
     replaced: string[];
+    /** Files this run uploaded, with the record each replaced: undone when the page fails before its text. */
+    uploaded: { id: string; previous?: SourceRecord }[];
     mode: Mode;
     report: PageReport;
 }
@@ -278,7 +280,7 @@ class ConfluenceImport {
         for (const page of ordered) {
             const space = page.space?.key ?? "";
             const url = this.client.webUrl(page._links?.webui);
-            const item: Item = { page, space, url, record: pages.get(page.id), replaced: [], mode: "skip", report: newReport(page.id, page.title, space, url) };
+            const item: Item = { page, space, url, record: pages.get(page.id), replaced: [], uploaded: [], mode: "skip", report: newReport(page.id, page.title, space, url) };
             this.items.set(page.id, item);
             this.byTitle.set(titleKey(space, page.title), item);
         }
@@ -563,7 +565,7 @@ class ConfluenceImport {
             try {
                 await this.uploadPageFiles(item, stored);
             } catch (error) {
-                this.fail(item, error);
+                await this.failBeforeText(item, error);
             }
         }
     }
@@ -594,6 +596,7 @@ class ConfluenceImport {
                 if (download.status === "rejected") throw download.reason;
                 const uploaded = await this.services.uploadAttachment(this.actor, item.targetId!, { fileName: file.title, mimeType: mediaType(file), data: download.value });
                 const previous = records.get(file.id);
+                item.uploaded.push({ id: uploaded.id, previous });
                 if (previous && stored.get(previous.targetId) === item.targetId) item.replaced.push(previous.targetId);
                 await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: uploaded.id, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
                 files.set(file.title, uploaded.url);
@@ -674,7 +677,7 @@ class ConfluenceImport {
                     if (page.status === "rejected") throw page.reason;
                     await this.writePage(item, page.value);
                 } catch (error) {
-                    this.fail(item, error);
+                    await this.failBeforeText(item, error);
                 }
             }
             if (thread && this.live(item)) {
@@ -720,6 +723,8 @@ class ConfluenceImport {
         }
         if (item.mode === "conflict") {
             await this.services.createProposal(this.actor, { kind: "edit", pageId: item.targetId!, baseVersion: item.baseVersion!, title: page.title, contentMd, rationale: `${this.labels.revisionMessage}: ${item.url}` });
+            // No revision of the page is this Confluence version, so none takes its author and date.
+            record.targetVersion = null;
         } else {
             const written = await this.services.updatePage(this.actor, item.targetId!, { baseVersion: item.baseVersion, title: page.title, contentMd, tags, message: this.labels.revisionMessage });
             record.targetVersion = written.version;
@@ -751,7 +756,8 @@ class ConfluenceImport {
      * no threads: a reply follows the comments before it, on the same text as the comment it answers.
      */
     private async writeComments(item: Item, comments: CfComment[]): Promise<void> {
-        const done = this.records.get("comment")!;
+        // A page recreated in place of a deleted one gets every comment again: those imported before stay on the deleted page.
+        const done = item.record && item.record.targetId !== item.targetId ? new Map<string, SourceRecord>() : this.records.get("comment")!;
         const anchors = new Map<string, CommentAnchor | null>();
         for (const comment of [...comments].sort((a, b) => (a.history?.createdDate ?? "").localeCompare(b.history?.createdDate ?? ""))) {
             const parent = [...(comment.ancestors ?? [])].reverse().find((a) => anchors.has(a.id))?.id;
@@ -807,7 +813,7 @@ class ConfluenceImport {
         if (!directory || this.dryRun) return;
         if (directory.unreadableSignatures) this.summary.warnings["signature-unreadable"] = directory.unreadableSignatures;
         const timeZone = this.options.timeZone ?? "UTC";
-        let added = 0;
+        const pages: ImportedAcknowledgement[] = [];
         for (const [pageId, blocks] of groupBy(directory.signatures, (block) => block.pageId)) {
             const item = this.items.get(pageId);
             if (!item || !this.live(item)) continue;
@@ -824,14 +830,9 @@ class ConfluenceImport {
                 }
             }
             const latest = marks.reduce<ImportedMark | undefined>((a, b) => (!a || b.at > a.at ? b : a), undefined);
-            added += await importAcknowledgements(db, item.targetId!, {
-                statement: latest?.statement ?? blocks.at(-1)!.statement,
-                audience: [...asked].map((id) => ({ type: "user", id })),
-                marks,
-                by: this.actor.id,
-            });
+            pages.push({ pageId: item.targetId!, statement: latest?.statement ?? blocks.at(-1)!.statement, audience: [...asked].map((id) => ({ type: "user", id })), marks });
         }
-        this.summary.acknowledgements = added;
+        this.summary.acknowledgements = await importAcknowledgements(db, pages, this.actor.id);
     }
 
     private context(item: Item): StorageContext {
@@ -900,6 +901,24 @@ class ConfluenceImport {
     private fail(item: Item, error: unknown): void {
         item.mode = "failed";
         item.report.error = errorText(error);
+    }
+
+    /**
+     * A page that failed before its text was written: the files this run uploaded for it are removed and their records put
+     * back, and the next run writes the page again even when Confluence kept its version.
+     */
+    private async failBeforeText(item: Item, error: unknown): Promise<void> {
+        this.fail(item, error);
+        if (this.dryRun) return;
+        for (const { id, previous } of item.uploaded) {
+            try {
+                await this.services.deleteAttachment(this.actor, id);
+                if (previous) await this.sources.save(previous);
+            } catch (undo) {
+                item.report.warnings.push({ code: "file-not-removed", detail: errorText(undo) });
+            }
+        }
+        if (item.record && item.record.targetId === item.targetId) await this.sources.save({ ...item.record, sourceVersion: null });
     }
 
     private async emit(report: PageReport): Promise<void> {

@@ -48,7 +48,7 @@ const call = (method: string, url: string, auth: { cookie?: string; token?: stri
         payload: payload as string | undefined,
     });
 const state = (page: PageDto, who: Human) => call("GET", `/api/pages/${page.id}/acknowledgement`, { cookie: who.cookie });
-const confirm = (page: PageDto, who: Human) => call("POST", `/api/pages/${page.id}/acknowledgement/confirm`, { cookie: who.cookie });
+const confirm = (page: PageDto, who: Human, body?: { version: number }) => call("POST", `/api/pages/${page.id}/acknowledgement/confirm`, { cookie: who.cookie }, body);
 const setUp = (page: PageDto, who: Human, body: unknown) => call("PUT", `/api/pages/${page.id}/acknowledgement`, { cookie: who.cookie }, body);
 const marksOf = (page: PageDto) => db.query("SELECT user_id, page_version, imported FROM page_acknowledgements WHERE page_id = $1 ORDER BY acknowledged_at", [page.id]);
 
@@ -107,8 +107,8 @@ describe("page acknowledgement", () => {
                 { type: "group", id: teamId, name: "Команда" },
             ],
             people: [
-                { userId: member.id, name: "Алла", marks: [] },
-                { userId: reader.id, name: "Богдан", marks: [] },
+                { userId: member.id, name: "Алла", asked: true, marks: [] },
+                { userId: reader.id, name: "Богдан", asked: true, marks: [] },
             ],
         });
         expect((await state(policy, reader)).json()).toEqual({ enabled: true, statement: "Ознайомлений з правилами", mine: null, report: null });
@@ -124,6 +124,13 @@ describe("page acknowledgement", () => {
         expect(edited.version).toBeGreaterThan(policy.version);
         expect(await marksOf(policy)).toEqual([{ user_id: reader.id, page_version: policy.version, imported: false }]);
         expect(await db.query("SELECT actor_id FROM audit_log WHERE action = 'page.acknowledge' AND resource_id = $1", [policy.id])).toEqual([{ actor_id: reader.id }]);
+    });
+
+    it("records the version the reader had open, not one published while they read", async () => {
+        const opened = (await svc.getPage(admin, policy.id)).version;
+        await svc.updatePage(admin, policy.id, { baseVersion: opened, contentMd: "Ще новіші правила." });
+        expect((await confirm(policy, member, { version: opened + 2 })).statusCode).toBe(400);
+        expect((await confirm(policy, member, { version: opened })).json().mine.pageVersion).toBe(opened);
     });
 
     it("lets only the people who look after the page set it up, and only people confirm", async () => {
@@ -146,7 +153,10 @@ describe("page acknowledgement", () => {
         expect((await call("DELETE", `/api/pages/${policy.id}/acknowledgement`, { cookie: editor.cookie })).statusCode).toBe(204);
         expect((await state(policy, reader)).json()).toMatchObject({ enabled: false, mine: { pageVersion: policy.version } });
         const back = await setUp(policy, editor, { audience: [{ type: "user", id: reader.id }] });
-        expect(back.json().report.people).toEqual([{ userId: reader.id, name: "Богдан", marks: [expect.objectContaining({ pageVersion: policy.version })] }]);
+        expect(back.json().report.people).toEqual([
+            { userId: member.id, name: "Алла", asked: false, marks: [expect.any(Object)] },
+            { userId: reader.id, name: "Богдан", asked: true, marks: [expect.objectContaining({ pageVersion: policy.version })] },
+        ]);
     });
 
     it("asks every active person when the audience is the built-in everyone group", async () => {
@@ -178,9 +188,9 @@ describe("acknowledgements carried over from another wiki", () => {
     ];
 
     it("records every mark with its date and text, and a repeat import adds nothing", async () => {
-        const input = { statement: "Даним підписом завірено", audience: [{ type: "group" as const, id: teamId }], marks: marks(), by: admin.id };
-        expect(await importAcknowledgements(db, carried.id, input)).toBe(3);
-        expect(await importAcknowledgements(db, carried.id, input)).toBe(0);
+        const input = [{ pageId: carried.id, statement: "Даним підписом завірено", audience: [{ type: "group" as const, id: teamId }], marks: marks() }];
+        expect(await importAcknowledgements(db, input, admin.id)).toBe(3);
+        expect(await importAcknowledgements(db, input, admin.id)).toBe(0);
         const report = (await state(carried, editor)).json().report;
         expect(report.people.map((p: { name: string; marks: { statement: string; imported: boolean; pageVersion: number | null }[] }) => [p.name, p.marks.map((m) => [m.statement.length, m.imported, m.pageVersion])])).toEqual([
             ["Алла", []],

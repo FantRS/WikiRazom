@@ -11,6 +11,8 @@ const setupBody = z.object({
     audience: z.array(z.object({ type: z.enum(["user", "group"]), id: z.string().min(1).max(128) })).max(ACK_AUDIENCE_MAX),
 });
 
+const confirmBody = z.object({ version: z.number().int().positive().optional() });
+
 interface PageIdRoute {
     Params: { id: string };
 }
@@ -26,5 +28,5 @@ export function registerPageAcknowledgementRoutes(app: FastifyInstance, { db }: 
         return reply.code(204).send();
     });
 
-    app.post<PageIdRoute>("/api/pages/:id/acknowledgement/confirm", async (req) => acknowledge(db, actorOf(req), req.params.id));
+    app.post<PageIdRoute>("/api/pages/:id/acknowledgement/confirm", async (req) => acknowledge(db, actorOf(req), req.params.id, parseWith(confirmBody, req.body ?? {}).version));
 }

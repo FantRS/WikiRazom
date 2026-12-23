@@ -84,6 +84,8 @@ export interface FakeRequest {
 
 export interface FakeFailure {
     status: number;
+    /** Only the request for exactly this path, not the ones under it. */
+    exact?: boolean;
     headers?: Record<string, string>;
 }
 
@@ -148,7 +150,7 @@ export class FakeConfluence {
             if (!rawPath.startsWith(`${this.basePath}/`)) return send(404, { message: "outside the context path" });
             const url = new URL(rawPath.slice(this.basePath.length), "http://fake");
             if (this.authorization && headers.authorization !== this.authorization) return send(401, { message: "unauthorized" });
-            const failure = this.failures.findIndex((f) => url.pathname.startsWith(f.prefix));
+            const failure = this.failures.findIndex((f) => (f.failure.exact ? url.pathname === f.prefix : url.pathname.startsWith(f.prefix)));
             if (failure >= 0) {
                 const [{ failure: scripted }] = this.failures.splice(failure, 1);
                 return send(scripted.status, { message: "scripted" }, scripted.headers);

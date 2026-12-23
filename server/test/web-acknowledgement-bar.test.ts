@@ -57,7 +57,7 @@ if (!("fonts" in document)) {
 async function mount(state: AcknowledgementDto) {
     current = state;
     await act(async () => {
-        root!.render(createElement(MantineProvider, null, createElement(AcknowledgementBar, { pageId: PAGE })));
+        root!.render(createElement(MantineProvider, null, createElement(AcknowledgementBar, { pageId: PAGE, version: 3 })));
         await settle();
     });
 }
@@ -80,7 +80,7 @@ beforeEach(() => {
     globalThis.fetch = (async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET";
         const path = new URL(input, ORIGIN).pathname;
-        requests.push(`${method} ${path}`);
+        requests.push(`${method} ${path}${init?.body ? ` ${String(init.body)}` : ""}`);
         if (path === `/api/pages/${PAGE}/acknowledgement/confirm`) current = { ...current, mine: MARK };
         else if (path === "/api/directory") return json(200, { users: [], agents: [], groups: [] });
         else if (path !== `/api/pages/${PAGE}/acknowledgement`) return json(404, { error: { code: "not_found", message: "Немає" } });
@@ -104,7 +104,7 @@ describe("AcknowledgementBar", () => {
         await mount({ enabled: true, statement: "Ознайомлений з політикою", mine: null, report: null });
         expect(container!.textContent).toContain("Ознайомлений з політикою");
         await press("Ознайомлений");
-        expect(requests).toContain(`POST /api/pages/${PAGE}/acknowledgement/confirm`);
+        expect(requests).toContain(`POST /api/pages/${PAGE}/acknowledgement/confirm {"version":3}`);
         expect(container!.textContent).toContain("Ви ознайомились");
         expect([...container!.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Ознайомлений");
     });
@@ -125,7 +125,7 @@ describe("AcknowledgementBar", () => {
     });
 
     it("counts only those who acknowledged while nobody in particular is asked", async () => {
-        await mount({ enabled: true, statement: "", mine: null, report: { audience: [], people: [{ userId: "u2", name: "Богдан", marks: [MARK] }] } });
+        await mount({ enabled: true, statement: "", mine: null, report: { audience: [], people: [{ userId: "u2", name: "Богдан", asked: false, marks: [MARK] }] } });
         expect(container!.textContent).toContain("Ознайомились 1");
         expect(container!.textContent).not.toContain("з 1");
     });
@@ -138,8 +138,9 @@ describe("AcknowledgementBar", () => {
             report: {
                 audience: [{ type: "group", id: "g1", name: "Команда" }],
                 people: [
-                    { userId: "u1", name: "Алла", marks: [] },
-                    { userId: "u2", name: "Богдан", marks: [MARK, { at: "2024-05-01T10:00:00.000Z", pageVersion: null, imported: true, statement: "Завірено ревізію 2" }] },
+                    { userId: "u1", name: "Алла", asked: true, marks: [] },
+                    { userId: "u2", name: "Богдан", asked: true, marks: [MARK, { at: "2024-05-01T10:00:00.000Z", pageVersion: null, imported: true, statement: "Завірено ревізію 2" }] },
+                    { userId: "u3", name: "Віра", asked: false, marks: [MARK] },
                 ],
             },
         });
@@ -153,7 +154,8 @@ describe("AcknowledgementBar", () => {
         await press("Звіт");
         await press("Завантажити CSV");
         const text = await csv!.text();
-        expect(text).toContain("Алла;Ще ні;");
+        expect(text).toContain("Алла;Так;Ще ні;");
+        expect(text).toContain("Віра;Ні;");
         expect(text).toContain("Версія 3");
         expect(text).toContain("Перенесено: Завірено ревізію 2");
     });

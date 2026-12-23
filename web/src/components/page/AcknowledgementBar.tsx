@@ -18,11 +18,12 @@ export function openAcknowledgementSetup(pageId: string): void {
 }
 
 /**
- * Acknowledgement under an article: the reader confirms once with "Ознайомлений", and sees when they did. The people who
- * look after the page also see how many of those asked have acknowledged, the report with its CSV, and the settings.
- * Nothing is shown while the state cannot be loaded or the page does not ask, unless the settings are open.
+ * Acknowledgement under an article: the reader confirms once with "Ознайомлений", at the version on screen, and sees when
+ * they did. The people who look after the page also see how many of those asked have acknowledged, the report with its
+ * CSV, and the settings. Nothing is shown while the state cannot be loaded or the page does not ask, unless the settings
+ * are open.
  */
-export function AcknowledgementBar({ pageId }: { pageId: string }) {
+export function AcknowledgementBar({ pageId, version }: { pageId: string; version: number }) {
     const ui = useText();
     const state = useAsync(() => api.pageAcknowledgement(pageId), [pageId]);
     const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ export function AcknowledgementBar({ pageId }: { pageId: string }) {
     const confirm = async () => {
         setBusy(true);
         try {
-            state.setData(await api.acknowledge(pageId));
+            state.setData(await api.acknowledge(pageId, version));
         } catch (error) {
             notifyError(error, ui("Не вдалося підтвердити ознайомлення", "Could not confirm"));
         } finally {
@@ -54,7 +55,8 @@ export function AcknowledgementBar({ pageId }: { pageId: string }) {
     };
 
     const report = ack.report;
-    const done = report?.people.filter((p) => p.marks.length > 0).length ?? 0;
+    const acknowledged = (people: AcknowledgementPersonDto[]) => people.filter((p) => p.marks.length > 0).length;
+    const asked = report?.people.filter((p) => p.asked) ?? [];
     return (
         <section className="ack-bar" aria-labelledby={titleId}>
             <div className="feedback-head">
@@ -64,8 +66,8 @@ export function AcknowledgementBar({ pageId }: { pageId: string }) {
                 {report && (
                     <span className="feedback-totals" title={ui("Видно редакторам", "Shown to editors")}>
                         {report.audience.length
-                            ? ui(`Ознайомились ${done} з ${report.people.length}`, `${done} of ${report.people.length} acknowledged`)
-                            : ui(`Ознайомились ${done}`, `${done} acknowledged`)}
+                            ? ui(`Ознайомились ${acknowledged(asked)} з ${asked.length}`, `${acknowledged(asked)} of ${asked.length} acknowledged`)
+                            : ui(`Ознайомились ${acknowledged(report.people)}`, `${acknowledged(report.people)} acknowledged`)}
                     </span>
                 )}
             </div>
@@ -107,8 +109,9 @@ function AcknowledgementReport({ people, onClose }: { people: AcknowledgementPer
     const ui = useText();
     const markText = useMarkText();
     const exportCsv = () => {
-        const rows = people.flatMap((p) => (p.marks.length ? p.marks.map((m) => [p.name, formatDateTime(m.at), markText(m)]) : [[p.name, ui("Ще ні", "Not yet"), ""]]));
-        downloadCsv(csvFileName("acknowledgements", localDayStamp(), false), buildCsv([ui("Людина", "Person"), ui("Коли", "When"), ui("Що", "What")], rows));
+        const listed = (p: AcknowledgementPersonDto) => (p.asked ? ui("Так", "Yes") : ui("Ні", "No"));
+        const rows = people.flatMap((p) => (p.marks.length ? p.marks.map((m) => [p.name, listed(p), formatDateTime(m.at), markText(m)]) : [[p.name, listed(p), ui("Ще ні", "Not yet"), ""]]));
+        downloadCsv(csvFileName("acknowledgements", localDayStamp(), false), buildCsv([ui("Людина", "Person"), ui("Просили", "Asked"), ui("Коли", "When"), ui("Що", "What")], rows));
     };
     return (
         <Modal opened onClose={onClose} title={ui("Хто ознайомився", "Who has acknowledged")} size="lg">
@@ -124,7 +127,14 @@ function AcknowledgementReport({ people, onClose }: { people: AcknowledgementPer
                     <Table.Tbody>
                         {people.map((p) => (
                             <Table.Tr key={p.userId}>
-                                <Table.Td>{p.name}</Table.Td>
+                                <Table.Td>
+                                    {p.name}
+                                    {!p.asked && (
+                                        <Text span size="sm" c="dimmed">
+                                            {ui(" · не просили", " · not asked")}
+                                        </Text>
+                                    )}
+                                </Table.Td>
                                 <Table.Td>{p.marks[0] ? formatDateTime(p.marks[0].at) : <Text size="sm" c="dimmed">{ui("Ще ні", "Not yet")}</Text>}</Table.Td>
                                 <Table.Td>{p.marks.map((m, i) => <div key={i}>{markText(m)}</div>)}</Table.Td>
                             </Table.Tr>

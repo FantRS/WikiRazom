@@ -14,6 +14,7 @@ import { settingsFor } from "../src/settings/store.js";
 import { verifyPassword } from "../src/auth.js";
 import { ConfluenceDirectory } from "../src/import/confluence/directory.js";
 import { ConfluenceArchive } from "../src/import/confluence/archive.js";
+import { removeAcknowledgement, setAcknowledgement } from "../src/page-acknowledgements.js";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -579,6 +580,27 @@ describe("Confluence import authors, comments and favourites", () => {
         }
         expect(await db.query("SELECT user_id FROM favorites WHERE page_id = $1", [page])).toEqual([{ user_id: ids.writer }]);
     });
+
+    it("keeps the author of the revision the import wrote when a later Confluence version became a proposal", async () => {
+        const id = (await svc.getSpace(admin, "AU")).id;
+        const page = (await svc.getTree(admin, id)).find((n) => n.title === "Авторська")!.id;
+        Object.assign(fakePage("au1"), { version: 4, editor: "writer", when: "2025-07-01T08:00:00.000Z", storage: "<p>Нова версія</p>" });
+        for (const action of ["conflict", "skipped"]) expect((await runImport({ select: { spaces: ["AU"] }, directory: directory() })).byTitle("Авторська").action).toBe(action);
+        expect((await revisions(page)).slice(0, 2)).toEqual([
+            [1, ids.writer, "2025-03-01T10:00:00.000Z"],
+            [2, ids.editor, "2025-04-02T11:00:00.000Z"],
+        ]);
+    });
+
+    it("brings the comments back with a page recreated in place of a deleted one", async () => {
+        fake.pages.push({ id: "au2", space: "AU", title: "Відновлена", storage: "<p>Текст</p>" });
+        fake.comments.push({ id: "cm6", pageId: "au2", author: "writer", created: "2025-05-05T09:00:00.000Z", body: "<p>Про відновлену</p>" });
+        const first = (await runImport({ select: { spaces: ["AU"] }, directory: directory() })).byTitle("Відновлена").targetId!;
+        await svc.deletePage(admin, first);
+        const again = (await runImport({ select: { spaces: ["AU"] }, directory: directory(), recreateDeleted: true })).byTitle("Відновлена");
+        expect(again.targetId).not.toBe(first);
+        expect((await svc.listComments(admin, again.targetId!)).map((c) => [c.author.id, c.body])).toEqual([[ids.writer, "Про відновлену"]]);
+    });
 });
 
 describe("Confluence import of Digital Signature blocks", () => {
@@ -590,6 +612,7 @@ describe("Confluence import of Digital Signature blocks", () => {
                 { pageId: "sig1", title: "Підпис", body: "Завірено ревізію 1", signatures: { signer: "2024-02-01T10:00:00EET" }, missingSignatures: ["asked"] },
                 { pageId: "sig1", title: "Підпис", body: "Завірено ревізію 2", signatures: { signer: "2024-07-01T10:00:00EEST", later: "2024-07-02T09:00:00GMT", ghost: "2024-07-03T09:00:00GMT" }, missingSignatures: [] },
                 { pageId: "elsewhere", body: "Не імпортована сторінка", signatures: { signer: "2024-07-01T10:00:00GMT" } },
+                { pageId: "sig2", body: "Ще ніхто не підписав", missingSignatures: ["asked"] },
                 ...extra,
                 { pageId: "sig1", body: "Без часу", signatures: { signer: "вчора" } },
             ]).concat('\n{"kind":"signature","value":"<string>не JSON</string>"}'),
@@ -598,7 +621,10 @@ describe("Confluence import of Digital Signature blocks", () => {
     beforeAll(async () => {
         for (const name of people) ids[name] = (await svc.createUser(admin, { email: `${name}@sig.test`, name, password: "user-pass-12345" })).id;
         fake.spaces.push({ key: "SIG", name: "Підписи" });
-        fake.pages.push({ id: "sig1", space: "SIG", title: "Політика з підписом", storage: '<p>Текст політики.</p><ac:structured-macro ac:name="signature"><ac:parameter ac:name="title">Підпис</ac:parameter></ac:structured-macro>' });
+        fake.pages.push(
+            { id: "sig1", space: "SIG", title: "Політика з підписом", storage: '<p>Текст політики.</p><ac:structured-macro ac:name="signature"><ac:parameter ac:name="title">Підпис</ac:parameter></ac:structured-macro>' },
+            { id: "sig2", space: "SIG", title: "Без підписів", storage: "<p>Новий регламент.</p>" },
+        );
     });
 
     it("turns the blocks of a page into its acknowledgement: everyone asked, every signature at its time, the latest text", async () => {
@@ -643,13 +669,16 @@ describe("Confluence import of Digital Signature blocks", () => {
     });
 
     it("leaves what the wiki decided: a repeat import neither turns acknowledgement back on nor asks again", async () => {
-        const page = (await db.one<{ target_id: string }>("SELECT target_id FROM import_sources WHERE kind = 'page' AND source_id = 'sig1'"))!.target_id;
-        await db.query("DELETE FROM acknowledgement_audience WHERE page_id = $1 AND principal_id = $2", [page, ids.asked]);
+        const target = async (source: string) => (await db.one<{ target_id: string }>("SELECT target_id FROM import_sources WHERE kind = 'page' AND source_id = $1", [source]))!.target_id;
+        const [page, unsigned] = [await target("sig1"), await target("sig2")];
+        const asked = (id: string) => db.query("SELECT principal_id FROM acknowledgement_audience WHERE page_id = $1", [id]);
+        expect(await asked(unsigned)).toEqual([{ principal_id: ids.asked }]);
+        await setAcknowledgement(db, admin, page, { statement: "Свій текст", audience: [{ type: "user", id: ids.signer }] });
         await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
-        expect(await db.one("SELECT 1 FROM acknowledgement_audience WHERE page_id = $1 AND principal_id = $2", [page, ids.asked])).toBeUndefined();
-        await db.query("DELETE FROM acknowledgement_requests WHERE page_id = $1", [page]);
+        expect(await asked(page)).toEqual([{ principal_id: ids.signer }]);
+        for (const id of [page, unsigned]) await removeAcknowledgement(db, admin, id);
         await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
-        expect(await db.one("SELECT 1 FROM acknowledgement_requests WHERE page_id = $1", [page])).toBeUndefined();
+        expect(await db.query("SELECT page_id FROM acknowledgement_requests WHERE page_id = ANY($1::text[])", [[page, unsigned]])).toEqual([]);
     });
 });
 
@@ -716,7 +745,7 @@ describe("Confluence import from a page export", () => {
 describe("Confluence import files", () => {
     beforeAll(() => {
         fake.spaces.push({ key: "FILES", name: "Файли" });
-        fake.pages.push({ id: "fl1", space: "FILES", title: "Файли" });
+        fake.pages.push({ id: "fl1", space: "FILES", title: "Файли", storage: '<p><ac:image><ri:attachment ri:filename="photo.png" /></ac:image></p><p><ac:link><ri:attachment ri:filename="doc.pdf" /></ac:link></p>' });
         fake.attachments.push(
             { id: "fa1", pageId: "fl1", title: "photo.png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]), mediaType: "image/png" },
             { id: "fa2", pageId: "fl1", title: "doc.pdf", data: Buffer.from("%PDF-1.4 test"), mediaType: "application/pdf" },
@@ -738,6 +767,33 @@ describe("Confluence import files", () => {
             expect((await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").action).toBe("skipped");
             const retried = (await runImport({ select: { spaces: ["FILES"] }, retryRefused: true })).byTitle("Файли");
             expect(retried).toMatchObject({ action: "updated", attachments: { imported: 1, refused: [{ fileName: "lost.png" }] } });
+        } finally {
+            await settings.update(admin, { "content.allowedUploadTypes": types });
+        }
+    });
+
+    it("writes the page again after a run that took a new file version in and failed before the page text", async () => {
+        const page = (await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").targetId!;
+        Object.assign(fake.attachments.find((file) => file.id === "fa1")!, { version: 2, data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 2, 2]) });
+        fake.fail("/rest/api/content/fl1", { status: 400, exact: true });
+        expect((await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").action).toBe("failed");
+        expect((await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").action).toBe("updated");
+        const photos = (await svc.listAttachments(admin, page)).filter((file) => file.fileName === "photo.png");
+        expect(photos).toHaveLength(1);
+        expect((await svc.getPage(admin, page)).contentMd).toContain(photos[0]!.id);
+    });
+
+    it("writes the page again after a run that had a new file version refused and failed before the page text", async () => {
+        const settings = settingsFor(db);
+        const types = settings.get("content.allowedUploadTypes");
+        await settings.update(admin, { "content.allowedUploadTypes": types.filter((t) => t !== "application/pdf") });
+        try {
+            Object.assign(fake.attachments.find((file) => file.id === "fa2")!, { version: 2, data: Buffer.from("%PDF-1.4 second") });
+            fake.fail("/rest/api/content/fl1", { status: 400, exact: true });
+            expect((await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли").action).toBe("failed");
+            const again = (await runImport({ select: { spaces: ["FILES"] } })).byTitle("Файли");
+            expect(again.action).toBe("updated");
+            expect((await svc.getPage(admin, again.targetId!)).contentMd).toContain("doc.pdf?version=2");
         } finally {
             await settings.update(admin, { "content.allowedUploadTypes": types });
         }

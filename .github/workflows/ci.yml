@@ -93,3 +93,18 @@ jobs:
           grep -x 'Already set up: updating' /tmp/redeploy.log
           curl -fsS "$PUBLIC_URL/api/health"
           docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT count(*) FROM users WHERE is_admin' | grep -x 1
+      - name: Перевірити оновлення інсталяції з одним контейнером app
+        run: |
+          set -o pipefail
+          docker compose down -v
+          export COMPOSE_PROJECT_NAME=wikirazom-upgrade POSTGRES_PASSWORD="$(openssl rand -hex 24)" PUBLIC_URL=http://127.0.0.1:3000
+          export WIKIRAZOM_ADMIN_EMAIL=ci@example.org WIKIRAZOM_ADMIN_NAME=CI WIKIRAZOM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          # The last version where one app container served both the site and the API.
+          git fetch --depth=1 origin d31b7c2d9496cc6f83e9c0658184ab3fc0e5891e
+          mkdir /tmp/single-app && git archive FETCH_HEAD | tar -x -C /tmp/single-app
+          bash /tmp/single-app/scripts/deploy.sh
+          curl -fsS "$PUBLIC_URL/api/health"
+          env -u WIKIRAZOM_ADMIN_EMAIL -u WIKIRAZOM_ADMIN_NAME -u WIKIRAZOM_ADMIN_PASSWORD bash scripts/deploy.sh </dev/null
+          curl -fsS "$PUBLIC_URL/api/health"
+          if docker compose ps -a --format '{{.Service}}' | grep -qx app; then echo 'The old app container is still there' >&2; exit 1; fi
+          docker compose exec -T postgres psql -U wikirazom -Atc 'SELECT count(*) FROM users WHERE is_admin' | grep -x 1
