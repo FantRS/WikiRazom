@@ -151,6 +151,7 @@ interface Item {
     baseVersion?: number;
     /** The version pass 3 wrote. */
     written?: number;
+    proposed?: boolean;
     /** Changed in WikiRazom since the last import: Confluence changes become a proposal. */
     editedHere?: boolean;
     /** Unchanged in Confluence and converted again for --reconvert. */
@@ -196,6 +197,7 @@ class ConfluenceImport {
     private readonly dryRun: boolean;
     private readonly prefetch: number;
     private labels!: ImportLabels;
+    private readonly commentPages = new Map<string, string>();
     private records = new Map<SourceKind, Map<string, SourceRecord>>();
     /** Selected pages by Confluence id, in tree order: parents before children, siblings in Confluence order. */
     private readonly items = new Map<string, Item>();
@@ -229,6 +231,13 @@ class ConfluenceImport {
     async run(): Promise<ImportSummary> {
         this.labels = this.options.labels ?? (await this.workspaceLabels());
         for (const kind of ["space", "page", "attachment", "comment"] as const) this.records.set(kind, await this.sources.all(kind));
+        if (!this.dryRun && this.records.get("comment")!.size) {
+            const rows = await this.options.db.query<{ id: string; page_id: string }>(
+                "SELECT id, page_id FROM comments WHERE id = ANY($1::text[])",
+                [[...this.records.get("comment")!.values()].map((record) => record.targetId)],
+            );
+            for (const row of rows) this.commentPages.set(row.id, row.page_id);
+        }
         await this.select();
         await this.prepareSpaces();
         await this.loadPeople();
@@ -590,17 +599,14 @@ class ConfluenceImport {
             for (const file of pending) files.set(file.title, this.client.webUrl(file._links?.download));
             return;
         }
+        // A stopped process cannot run failBeforeText. Mark the page pending before publishing file mappings.
+        if (item.record && item.record.targetId === item.targetId) await this.sources.save({ ...item.record, sourceVersion: null });
         const limit = maxUploadBytes();
         for await (const [file, download] of ahead(pending, this.prefetch, (f) => this.client.download(f, limit))) {
+            let uploaded;
             try {
                 if (download.status === "rejected") throw download.reason;
-                const uploaded = await this.services.uploadAttachment(this.actor, item.targetId!, { fileName: file.title, mimeType: mediaType(file), data: download.value });
-                const previous = records.get(file.id);
-                item.uploaded.push({ id: uploaded.id, previous });
-                if (previous && stored.get(previous.targetId) === item.targetId) item.replaced.push(previous.targetId);
-                await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: uploaded.id, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
-                files.set(file.title, uploaded.url);
-                item.report.attachments.imported++;
+                uploaded = await this.services.uploadAttachment(this.actor, item.targetId!, { fileName: file.title, mimeType: mediaType(file), data: download.value });
             } catch (error) {
                 const missing = error instanceof ConfluenceError && error.status === 404;
                 // A refused file stays reachable: the page links to the original.
@@ -608,7 +614,15 @@ class ConfluenceImport {
                 files.set(file.title, this.client.webUrl(file._links?.download));
                 // A refusal by the wiki (type, size, antivirus) or a file Confluence lost is remembered; a network failure is tried again next run.
                 if (error instanceof AppError || missing) await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: REFUSED, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
+                continue;
             }
+            // A database failure is not a file refusal. Roll back the unfinished page instead of publishing a fallback link.
+            const previous = records.get(file.id);
+            item.uploaded.push({ id: uploaded.id, previous });
+            if (previous && stored.get(previous.targetId) === item.targetId) item.replaced.push(previous.targetId);
+            await this.sources.save({ kind: "attachment", sourceId: file.id, targetId: uploaded.id, sourceVersion: file.version?.number ?? null, targetVersion: null, sourceUrl: this.client.webUrl(file._links?.download) });
+            files.set(file.title, uploaded.url);
+            item.report.attachments.imported++;
         }
     }
 
@@ -625,12 +639,20 @@ class ConfluenceImport {
         return new Map(rows.map((row) => [row.id, row.pageId]));
     }
 
+    private async fileInUse(id: string): Promise<boolean> {
+        const linked = await this.options.db.one(
+            `SELECT 1 FROM pages WHERE deleted_at IS NULL AND position($1 IN content_md) > 0
+             UNION ALL SELECT 1 FROM proposals WHERE status = 'open' AND position($1 IN content_md) > 0 LIMIT 1`,
+            [attachmentHref(id)],
+        );
+        return Boolean(linked);
+    }
+
     /** Old versions of replaced files, once no live page links to them: a page that was not rewritten may still do. */
     private async dropReplaced(item: Item): Promise<void> {
         for (const id of item.replaced) {
             try {
-                const linked = await this.options.db.one("SELECT 1 FROM pages WHERE deleted_at IS NULL AND position($1 IN content_md) > 0 LIMIT 1", [attachmentHref(id)]);
-                if (!linked) await this.services.deleteAttachment(this.actor, id);
+                if (!(await this.fileInUse(id))) await this.services.deleteAttachment(this.actor, id);
             } catch (error) {
                 item.report.warnings.push({ code: "file-not-removed", detail: errorText(error) });
             }
@@ -718,12 +740,14 @@ class ConfluenceImport {
         };
         // Converted again to the same text: nothing to write.
         if (item.reconverted && (await this.services.getPage(this.actor, item.targetId!)).contentMd === contentMd) {
+            if (item.record) await this.sources.save(item.record);
             item.mode = "skip";
             return;
         }
         if (item.mode === "conflict") {
             await this.services.createProposal(this.actor, { kind: "edit", pageId: item.targetId!, baseVersion: item.baseVersion!, title: page.title, contentMd, rationale: `${this.labels.revisionMessage}: ${item.url}` });
             // No revision of the page is this Confluence version, so none takes its author and date.
+            item.proposed = true;
             record.targetVersion = null;
         } else {
             const written = await this.services.updatePage(this.actor, item.targetId!, { baseVersion: item.baseVersion, title: page.title, contentMd, tags, message: this.labels.revisionMessage });
@@ -757,14 +781,15 @@ class ConfluenceImport {
      */
     private async writeComments(item: Item, comments: CfComment[]): Promise<void> {
         // A page recreated in place of a deleted one gets every comment again: those imported before stay on the deleted page.
-        const done = item.record && item.record.targetId !== item.targetId ? new Map<string, SourceRecord>() : this.records.get("comment")!;
+        const done = this.records.get("comment")!;
         const anchors = new Map<string, CommentAnchor | null>();
         for (const comment of [...comments].sort((a, b) => (a.history?.createdDate ?? "").localeCompare(b.history?.createdDate ?? ""))) {
             const parent = [...(comment.ancestors ?? [])].reverse().find((a) => anchors.has(a.id))?.id;
             const quote = cleanAnchorQuote(comment.extensions?.inlineProperties?.originalSelection ?? "");
             const anchor = parent ? anchors.get(parent)! : quote ? { blockId: null, quote: clip(quote, ANCHOR_QUOTE_MAX) } : null;
             anchors.set(comment.id, anchor);
-            if (done.has(comment.id)) continue;
+            const previous = done.get(comment.id);
+            if (previous && this.commentPages.get(previous.targetId) === item.targetId) continue;
             await this.resolveUsers(comment);
             const markdown = storageToMarkdown(comment.body?.storage?.value ?? "", this.context(item)).markdown.trim();
             if (!markdown) continue;
@@ -909,9 +934,12 @@ class ConfluenceImport {
      */
     private async failBeforeText(item: Item, error: unknown): Promise<void> {
         this.fail(item, error);
-        if (this.dryRun) return;
+        if (this.dryRun || item.written !== undefined || item.proposed) return;
+        this.files.delete(item.page.id);
         for (const { id, previous } of item.uploaded) {
             try {
+                // An earlier page in this batch may already reference this file.
+                if (await this.fileInUse(id)) continue;
                 await this.services.deleteAttachment(this.actor, id);
                 if (previous) await this.sources.save(previous);
             } catch (undo) {

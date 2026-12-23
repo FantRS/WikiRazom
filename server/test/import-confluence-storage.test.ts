@@ -149,6 +149,11 @@ describe("links, files and people", () => {
         expect(md(html)).toBe("[plan.png](/api/attachments/att1) [x.pdf](/api/attachments/att2)");
     });
 
+    it("keeps a link around an image without alt text as a separate link", () => {
+        const result = convert('<p><a href="https://example.org"><img src="https://example.org/a.png"/></a></p>');
+        expect(result.markdown).toBe("[https://example.org](https://example.org)\n\n![](https://example.org/a.png)");
+    });
+
     it("renders images and reports the ones whose file is missing", () => {
         const html =
             '<p><ac:image ac:alt="схема"><ri:attachment ri:filename="plan.png"/></ac:image><ac:image><ri:attachment ri:filename="lost.png"/></ac:image><ac:image><ri:url ri:value="https://img.example.test/a b.png"/></ac:image></p>';

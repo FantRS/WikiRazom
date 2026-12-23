@@ -48,7 +48,7 @@ const call = (method: string, url: string, auth: { cookie?: string; token?: stri
         payload: payload as string | undefined,
     });
 const state = (page: PageDto, who: Human) => call("GET", `/api/pages/${page.id}/acknowledgement`, { cookie: who.cookie });
-const confirm = (page: PageDto, who: Human, body?: { version: number }) => call("POST", `/api/pages/${page.id}/acknowledgement/confirm`, { cookie: who.cookie }, body);
+const confirm = (page: PageDto, who: Human, body: { version: number } = { version: page.version }) => call("POST", `/api/pages/${page.id}/acknowledgement/confirm`, { cookie: who.cookie }, body);
 const setUp = (page: PageDto, who: Human, body: unknown) => call("PUT", `/api/pages/${page.id}/acknowledgement`, { cookie: who.cookie }, body);
 const marksOf = (page: PageDto) => db.query("SELECT user_id, page_version, imported FROM page_acknowledgements WHERE page_id = $1 ORDER BY acknowledged_at", [page.id]);
 
@@ -115,6 +115,7 @@ describe("page acknowledgement", () => {
     });
 
     it("records a reader's confirmation once, with the version read, and does not ask again after an edit", async () => {
+        expect((await call("POST", `/api/pages/${policy.id}/acknowledgement/confirm`, { cookie: reader.cookie }, {})).statusCode).toBe(400);
         const first = await confirm(policy, reader);
         expect(first.json().mine).toMatchObject({ pageVersion: policy.version, imported: false, statement: "" });
         await confirm(policy, reader);
@@ -138,7 +139,7 @@ describe("page acknowledgement", () => {
         expect((await setUp(policy, outsider, { audience: [] })).statusCode).toBe(404);
         expect((await setUp(policy, editor, { audience: [{ type: "user", id: "nobody" }] })).statusCode).toBe(400);
         expect((await setUp(policy, editor, { statement: "x".repeat(2000), audience: [] })).statusCode).toBe(400);
-        expect((await call("POST", `/api/pages/${policy.id}/acknowledgement/confirm`, { token: agentToken })).statusCode).toBe(403);
+        expect((await call("POST", `/api/pages/${policy.id}/acknowledgement/confirm`, { token: agentToken }, { version: policy.version })).statusCode).toBe(403);
         expect((await confirm(policy, outsider)).statusCode).toBe(404);
         expect((await confirm(plain, reader)).statusCode).toBe(409);
         expect((await state(plain, reader)).json()).toEqual({ enabled: false, statement: "", mine: null, report: null });

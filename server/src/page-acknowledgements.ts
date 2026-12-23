@@ -209,18 +209,23 @@ export async function setAcknowledgement(db: Db, actor: Actor, pageId: string, i
 /** Turns acknowledgement off. The marks given stay, and come back with it. Idempotent. */
 export async function removeAcknowledgement(db: Db, actor: Actor, pageId: string): Promise<void> {
     const page = await managedPage(db, actor, pageId);
-    const removed = await db.query("DELETE FROM acknowledgement_requests WHERE page_id = $1 RETURNING page_id", [page.id]);
-    if (removed.length) await audit(db, actor, STOPPED, "page", page.id, { pageId: page.id });
+    await db.tx(async (t) => {
+        await t.one("SELECT id FROM pages WHERE id = $1 FOR UPDATE", [page.id]);
+        const removed = await t.query("DELETE FROM acknowledgement_requests WHERE page_id = $1 RETURNING page_id", [page.id]);
+        if (!removed.length) return;
+        await t.query("INSERT INTO acknowledgement_opt_outs (page_id) VALUES ($1) ON CONFLICT DO NOTHING", [page.id]);
+        await audit(t, actor, STOPPED, "page", page.id, { pageId: page.id });
+    });
 }
 
 /**
- * The actor confirms they have read the page, at `version` (the one they had open; the current one when left out). Once:
+ * The actor confirms they have read the page, at `version` (the one they had open). Once:
  * a person with a mark already keeps it, and nothing is added.
  */
-export async function acknowledge(db: Db, actor: Actor, pageId: string, version?: number): Promise<PageAcknowledgement> {
+export async function acknowledge(db: Db, actor: Actor, pageId: string, version: number): Promise<PageAcknowledgement> {
     if (actor.type !== "user") throw forbidden(HUMANS_ONLY);
     const { page } = await readablePage(db, actor, pageId);
-    const read = version ?? Number(page.version);
+    const read = version;
     if (read < 1 || read > Number(page.version)) throw badRequest(NO_SUCH_VERSION);
     if (!(await switchedOn(db))) throw forbidden(SWITCHED_OFF);
     if (!(await db.one("SELECT 1 FROM acknowledgement_requests WHERE page_id = $1", [page.id]))) throw conflict(NOT_ASKED);
@@ -250,7 +255,8 @@ export async function importAcknowledgements(db: Db, pages: ImportedAcknowledgem
     let added = 0;
     for (const page of pages) {
         added += await db.tx(async (t) => {
-            if (!setUpHere.has(page.pageId)) {
+            await t.one("SELECT id FROM pages WHERE id = $1 FOR UPDATE", [page.pageId]);
+            if (!setUpHere.has(page.pageId) && !(await t.one("SELECT 1 FROM acknowledgement_opt_outs WHERE page_id = $1", [page.pageId]))) {
                 const created = await t.query(
                     "INSERT INTO acknowledgement_requests (page_id, statement, enabled_by) VALUES ($1, $2, $3) ON CONFLICT (page_id) DO NOTHING RETURNING page_id",
                     [page.pageId, cleanStatement(page.statement), by],

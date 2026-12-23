@@ -424,6 +424,10 @@ CREATE TABLE IF NOT EXISTS page_feedback (
 -- Acknowledgement of a page (server/src/page-acknowledgements.ts): the request with the text shown, whom it asks (people
 -- and groups), and the marks. A person acknowledges once (the unique index); marks carried over from another wiki keep
 -- the text they were given under and may be several per person. Turning the request off keeps the marks.
+-- Local opt-outs must outlive audit retention.
+CREATE TABLE IF NOT EXISTS acknowledgement_opt_outs (
+    page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS acknowledgement_requests (
     page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
     statement TEXT NOT NULL DEFAULT '',

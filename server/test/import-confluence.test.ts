@@ -3,7 +3,8 @@
  * scenario runs in order: first import, a repeat run, an update, an edit in the wiki that turns the next update into a
  * proposal, a move, a page removed in Confluence and one deleted in the wiki. All fixtures are invented.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ImportSources } from "../src/import/sources.js";
 import { hashPassword } from "../src/auth.js";
 import type { Services } from "../src/contract.js";
 import { type Db, newId, openDb } from "../src/db.js";
@@ -597,7 +598,11 @@ describe("Confluence import authors, comments and favourites", () => {
         fake.comments.push({ id: "cm6", pageId: "au2", author: "writer", created: "2025-05-05T09:00:00.000Z", body: "<p>Про відновлену</p>" });
         const first = (await runImport({ select: { spaces: ["AU"] }, directory: directory() })).byTitle("Відновлена").targetId!;
         await svc.deletePage(admin, first);
-        const again = (await runImport({ select: { spaces: ["AU"] }, directory: directory(), recreateDeleted: true })).byTitle("Відновлена");
+        fake.fail("/rest/api/content/au2/child/comment", { status: 400 });
+        const interrupted = (await runImport({ select: { spaces: ["AU"] }, directory: directory(), recreateDeleted: true })).byTitle("Відновлена");
+        expect(interrupted.action).toBe("failed");
+        const again = (await runImport({ select: { spaces: ["AU"] }, directory: directory() })).byTitle("Відновлена");
+        expect(again.targetId).toBe(interrupted.targetId);
         expect(again.targetId).not.toBe(first);
         expect((await svc.listComments(admin, again.targetId!)).map((c) => [c.author.id, c.body])).toEqual([[ids.writer, "Про відновлену"]]);
     });
@@ -677,6 +682,7 @@ describe("Confluence import of Digital Signature blocks", () => {
         await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
         expect(await asked(page)).toEqual([{ principal_id: ids.signer }]);
         for (const id of [page, unsigned]) await removeAcknowledgement(db, admin, id);
+        await db.query("DELETE FROM audit_log WHERE resource_id = ANY($1::text[])", [[page, unsigned]]);
         await runImport({ select: { spaces: ["SIG"] }, directory: directory(), timeZone: "Europe/Kyiv" });
         expect(await db.query("SELECT page_id FROM acknowledgement_requests WHERE page_id = ANY($1::text[])", [[page, unsigned]])).toEqual([]);
     });
@@ -796,6 +802,51 @@ describe("Confluence import files", () => {
             expect((await svc.getPage(admin, again.targetId!)).contentMd).toContain("doc.pdf?version=2");
         } finally {
             await settings.update(admin, { "content.allowedUploadTypes": types });
+        }
+    });
+
+    it("retries a failed attachment mapping without publishing a fallback link", async () => {
+        const select = { spaces: ["FILES"] };
+        const pageId = (await runImport({ select })).byTitle("Файли").targetId!;
+        const before = await svc.getPage(admin, pageId);
+        const original = ImportSources.prototype.save;
+        const save = vi.spyOn(ImportSources.prototype, "save").mockImplementation(async function (this: ImportSources, record) {
+            if (record.kind === "attachment" && record.sourceId === "fa2" && record.sourceVersion === 3) throw new Error("file mapping unavailable");
+            await original.call(this, record);
+        });
+        try {
+            Object.assign(fake.attachments.find((file) => file.id === "fa2")!, { version: 3, data: Buffer.from("%PDF-1.4 third") });
+            expect((await runImport({ select })).byTitle("Файли").action).toBe("failed");
+            expect((await svc.getPage(admin, pageId)).contentMd).toBe(before.contentMd);
+        } finally {
+            save.mockRestore();
+        }
+        expect((await runImport({ select })).byTitle("Файли").action).toBe("updated");
+        expect((await runImport({ select })).byTitle("Файли").action).toBe("skipped");
+    });
+
+    it("marks the page pending before recording a file, and keeps the file if the final mapping fails", async () => {
+        const select = { spaces: ["FILES"] };
+        const pageId = (await runImport({ select })).byTitle("Файли").targetId!;
+        const original = ImportSources.prototype.save;
+        let pending = false;
+        const save = vi.spyOn(ImportSources.prototype, "save").mockImplementation(async function (this: ImportSources, record) {
+            if (record.kind === "attachment" && record.sourceId === "fa1") {
+                const row = await db.one("SELECT source_version FROM import_sources WHERE kind = 'page' AND target_id = $1", [pageId]);
+                pending = row?.source_version === null;
+            }
+            if (record.kind === "page" && record.targetId === pageId && record.sourceVersion !== null) throw new Error("mapping unavailable");
+            await original.call(this, record);
+        });
+        try {
+            Object.assign(fake.attachments.find((file) => file.id === "fa1")!, { version: 3, data: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 3]) });
+            expect((await runImport({ select })).byTitle("Файли").action).toBe("failed");
+            expect(pending).toBe(true);
+            const file = await db.one("SELECT target_id FROM import_sources WHERE kind = 'attachment' AND source_id = 'fa1'");
+            expect((await svc.getPage(admin, pageId)).contentMd).toContain(file.target_id);
+            expect((await svc.listAttachments(admin, pageId)).map((a) => a.id)).toContain(file.target_id);
+        } finally {
+            save.mockRestore();
         }
     });
 });

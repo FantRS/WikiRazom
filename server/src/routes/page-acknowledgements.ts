@@ -11,7 +11,7 @@ const setupBody = z.object({
     audience: z.array(z.object({ type: z.enum(["user", "group"]), id: z.string().min(1).max(128) })).max(ACK_AUDIENCE_MAX),
 });
 
-const confirmBody = z.object({ version: z.number().int().positive().optional() });
+const confirmBody = z.object({ version: z.number().int().positive() });
 
 interface PageIdRoute {
     Params: { id: string };

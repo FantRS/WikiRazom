@@ -25,6 +25,16 @@ function readmeSection(heading: string): string {
     return next ? rest.slice(0, next.index) : rest;
 }
 
+it("upgrades with the old project still configured and checks both persistent volumes", () => {
+    const workflow = repoFile(".github/workflows/ci.yml");
+    const upgrade = workflow.slice(workflow.indexOf("export COMPOSE_PROJECT_NAME=wikirazom-upgrade"));
+    expect(upgrade).toContain("bash /tmp/single-app/scripts/deploy.sh");
+    expect(upgrade).toContain("test \"$admin_id\" =");
+    expect(upgrade).toContain("server cat /app/data/upgrade-marker");
+    expect(workflow).not.toMatch(/set -o pipefail\s+docker compose down -v/);
+    expect(repoFile("scripts/deploy.sh")).toContain("--remove-orphans postgres");
+});
+
 describe("docker-compose.yml forwards the settings key from .env", () => {
     it("passes SETTINGS_ENCRYPTION_KEY with an empty default, so an unset .env changes nothing", () => {
         expect(repoFile("docker-compose.yml")).toMatch(/^ {6}SETTINGS_ENCRYPTION_KEY: \$\{SETTINGS_ENCRYPTION_KEY:-\}\s*$/m);

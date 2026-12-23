@@ -136,7 +136,7 @@ class Renderer implements StorageRenderer {
     link(label: string, href: string): string {
         // A linked image becomes a link with the image's text, and the image follows it.
         const images = label.match(IMAGES) ?? [];
-        const text = label.replace(IMAGES, (image) => image.slice(2, image.lastIndexOf("]("))).trim() || label;
+        const text = label.replace(IMAGES, (image) => image.slice(2, image.lastIndexOf("]("))).trim() || (images.length ? this.text(href) : label);
         return `[${text}](${href.replace(/[ ()]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)})${images.join("")}`;
     }
 
